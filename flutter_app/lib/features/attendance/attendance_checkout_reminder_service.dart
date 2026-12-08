@@ -28,10 +28,22 @@ const checkoutNotificationDetails = NotificationDetails(
     category: AndroidNotificationCategory.reminder,
     actions: [
       AndroidNotificationAction(checkoutActionId, '下班签到',
-          showsUserInterface: false, cancelNotification: false)
+          titleColor: Color(0xFF1976D2),
+          showsUserInterface: false,
+          cancelNotification: false)
     ],
   ),
 );
+
+bool _isCheckoutRequest(NotificationResponse response) {
+  if (response.notificationResponseType ==
+      NotificationResponseType.selectedNotification) {
+    return response.actionId == null;
+  }
+  return response.notificationResponseType ==
+          NotificationResponseType.selectedNotificationAction &&
+      response.actionId == checkoutActionId;
+}
 
 class CheckoutReminderPayload {
   const CheckoutReminderPayload(
@@ -83,11 +95,9 @@ Future<bool> handleCheckoutNotificationAction(
   required String activeAccount,
   DateTime? now,
 }) async {
-  if (response.actionId != checkoutActionId ||
-      response.notificationResponseType !=
-          NotificationResponseType.selectedNotificationAction) {
-    await AttendanceNotificationLog.write(
-        'action_ignored', {'reason': 'not_checkout_action'});
+  if (!_isCheckoutRequest(response)) {
+    await AttendanceNotificationLog.write('action_ignored',
+        {'reason': 'not_checkout_action_or_notification_tap'});
     return false;
   }
   final payload = CheckoutReminderPayload.decode(response.payload);
@@ -296,10 +306,10 @@ class AttendanceCheckoutReminderService {
       'action': response.actionId,
       'responseType': response.notificationResponseType.name
     });
-    if (response.actionId != checkoutActionId ||
+    if (!_isCheckoutRequest(response) ||
         CheckoutReminderPayload.decode(response.payload) == null) {
       await AttendanceNotificationLog.write(
-          'response_ignored', {'reason': 'ordinary_tap_or_invalid_payload'});
+          'response_ignored', {'reason': 'invalid_action_or_payload'});
       return;
     }
     AppDatabase? db;
@@ -450,8 +460,8 @@ class AttendanceCheckoutReminderService {
         });
         await _notifications.zonedSchedule(
             checkoutNotificationId,
-            '该下班签到啦',
-            '已到下班时间，请在通知栏点击“下班签到”。',
+            '下班签到',
+            '点击通知即可签到',
             tz.TZDateTime.from(next.reminderAt, tz.UTC),
             checkoutNotificationDetails,
             androidScheduleMode: exact
