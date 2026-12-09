@@ -1,4 +1,7 @@
 import java.util.Properties
+import com.android.build.api.instrumentation.FramesComputationMode
+import com.android.build.api.instrumentation.InstrumentationScope
+import com.jiemei.diagnostics.CheckoutTraceFactory
 
 plugins {
     id("com.android.application")
@@ -80,6 +83,18 @@ android {
 
 flutter {
     source = "../.."
+}
+
+// Trace the plugin's original explicit receiver; no Pub-cache edits or receiver substitution.
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        variant.instrumentation.transformClassesWith(
+            CheckoutTraceFactory::class.java, InstrumentationScope.ALL,
+        ) {}
+        variant.instrumentation.setAsmFramesComputationMode(
+            FramesComputationMode.COMPUTE_FRAMES_FOR_INSTRUMENTED_METHODS,
+        )
+    }
 }
 
 dependencies {

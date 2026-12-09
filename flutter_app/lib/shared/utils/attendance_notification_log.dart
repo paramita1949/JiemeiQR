@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:qrscan_flutter/shared/utils/debug_event_log.dart';
 
@@ -172,11 +174,11 @@ class AttendanceNotificationLog {
                 .toString()
             : '查询失败';
         return '权限${_flag(e['permission'])}；精确闹钟${_flag(e['exactAlarmAllowed'])}；'
-            '渠道${importance ?? '未建/未知'}；待发送${count(e['pending'])}；通知栏${count(e['active'])}';
+            '渠道${importance ?? '未建/未知'}；插件缓存${count(e['pending'])}；通知栏${count(e['active'])}';
       case 'due_check':
         final status = switch (e['status']) {
           'active' => '通知栏有下班提醒（横幅需目测）',
-          'pending' => '待系统发送，可能延迟',
+          'pending' => '插件缓存仍在，不能确认系统是否已触发',
           'not_visible' => '当前无提醒，可能已清除，不能判断是否曾弹出',
           _ => '系统状态查询失败'
         };
@@ -206,6 +208,73 @@ class AttendanceNotificationLog {
     }
   }
 
+  /// Read-only native trace: cache entries cannot substitute for receiver/post evidence.
+  static Future<List<String>> _nativeReport(
+      String? due, String? arrangedAt) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return [];
+    try {
+      final data =
+          await const MethodChannel('com.jiemei.hualushui/checkout_diagnostics')
+              .invokeMapMethod<String, dynamic>('read')
+              .timeout(const Duration(seconds: 3));
+      if (data == null) return ['原生诊断读取失败：无返回'];
+      final state = data['state'];
+      final target = DateTime.tryParse(due ?? '');
+      final arranged = DateTime.tryParse(arrangedAt ?? '');
+      final events = <Map<String, dynamic>>[];
+      for (final line in const LineSplitter().convert('${data['log'] ?? ''}')) {
+        try {
+          final e = jsonDecode(line) as Map<String, dynamic>;
+          final time = DateTime.tryParse('${e['time']}');
+          if (target != null &&
+              e['id'] == 20261120 &&
+              DateTime.tryParse('${e['due']}') == target &&
+              (arranged == null ||
+                  (time != null && !time.isBefore(arranged)))) {
+            events.add(e);
+          }
+        } catch (_) {}
+      }
+      final failed = events.where((e) => e['event'] == 'native_failed');
+      final summary = failed.isNotEmpty
+          ? '已记录原生异常，请看失败阶段'
+          : events.any((e) => e['event'] == 'receiver_returned')
+              ? events.any((e) => e['event'] == 'post_returned')
+                  ? '原生链路完成，不代表横幅已显示'
+                  : '接收器结束，但未记录通知发送返回'
+              : events.isNotEmpty
+                  ? '已记录原生触发，但链路未完成'
+                  : '尚未记录到本次原生触发，原因未确认';
+      final rows = <String>['原生：$summary'];
+      if (state is Map) {
+        rows.add('当前空闲${_flag(state['idle'])}；省电${_flag(state['powerSave'])}；'
+            '电池豁免${_flag(state['batteryExempt'])}');
+      }
+      for (final e in events.skip(events.length > 6 ? events.length - 6 : 0)) {
+        final message = switch (e['event']) {
+          'receiver_enter' => '原生接收器进入；延迟${e['lateSeconds'] ?? '未知'}秒',
+          'post_begin' => '开始构造/发送通知',
+          'post_returned' =>
+            '通知发送调用返回；通知栏${e['active'] == true ? '有' : e['active'] == false ? '无' : '查询失败'}（即时查询）',
+          'receiver_returned' => '接收器处理结束',
+          'native_failed' =>
+            '${e['stage'] == 'post' ? '通知构造/发送' : '接收器'}失败：${briefError('${e['error']}')}',
+          _ => null
+        };
+        if (message != null) rows.add('${_time(e['time'])} $message');
+        if (e['event'] == 'receiver_enter' && e['state'] is Map) {
+          final s = e['state'] as Map;
+          rows.add('触发时空闲${_flag(s['idle'])}；省电${_flag(s['powerSave'])}；'
+              '电池豁免${_flag(s['batteryExempt'])}');
+        }
+      }
+      // Only whitelisted booleans/short errors are copied, never raw native payloads.
+      return rows;
+    } catch (error) {
+      return ['原生诊断读取失败：${briefError('$error')}'];
+    }
+  }
+
   /// 最近12条关键中文记录，兼容旧文件；没有堆栈、测试通知或账号数据。
   static Future<String> readReport() async {
     final raw = await readRawReport();
@@ -213,6 +282,7 @@ class AttendanceNotificationLog {
     final rows = <String>[];
     String? version;
     String? due;
+    String? arrangedAt;
     for (final line in const LineSplitter().convert(raw)) {
       try {
         final e = jsonDecode(line) as Map<String, dynamic>;
@@ -220,6 +290,7 @@ class AttendanceNotificationLog {
           version = e['appVersion'] as String;
         }
         if (e['due'] is String) due = e['due'] as String;
+        if (e['event'] == 'schedule_input') arrangedAt = e['time'] as String?;
         final message = _message(e);
         if (message == null) continue;
         final row = '${_time(e['observedAt'] ?? e['time'])} $message';
@@ -231,9 +302,10 @@ class AttendanceNotificationLog {
     final recent = rows.skip(rows.length > 12 ? rows.length - 12 : 0).toList();
     final header = '下班提醒日志${version == null ? '' : ' v$version'}\n'
         '目标：${due == null ? '未安排' : _time(due, date: true)}（秒数00）';
-    const note = '检查时间是观测时间，不是横幅弹出时间；后台需返回首页后抓取。';
+    final native = await _nativeReport(due, arrangedAt);
+    const note = '插件缓存≠系统闹钟队列；通知栏≠横幅。原生触发后台落盘，返回首页抓取。';
     String report() =>
-        '$header\n${recent.isEmpty ? '暂无关键日志，请设置未来下班时间并开启提醒。' : recent.join('\n')}\n$note';
+        '$header\n${recent.isEmpty ? '暂无关键日志，请设置未来下班时间并开启提醒。' : recent.join('\n')}\n${native.isEmpty ? '' : '${native.join('\n')}\n'}$note';
     while (recent.length > 1 && report().length > 1500) {
       recent.removeAt(0);
     }

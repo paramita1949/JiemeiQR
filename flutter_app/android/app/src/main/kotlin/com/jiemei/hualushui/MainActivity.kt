@@ -32,6 +32,20 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
+            "com.jiemei.hualushui/checkout_diagnostics",
+        ).setMethodCallHandler { call, result ->
+            if (call.method == "read") {
+                try {
+                    result.success(CheckoutDeliveryLog.read(applicationContext))
+                } catch (error: Throwable) {
+                    result.error("CHECKOUT_LOG_READ_FAILED", error.javaClass.simpleName, null)
+                }
+            } else {
+                result.notImplemented()
+            }
+        }
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
             "com.jiemei.hualushui/backup_import",
         ).setMethodCallHandler { call, result ->
             if (call.method == "consumePendingImportPath") {
