@@ -28,22 +28,10 @@ const checkoutNotificationDetails = NotificationDetails(
     category: AndroidNotificationCategory.reminder,
     actions: [
       AndroidNotificationAction(checkoutActionId, '下班签到',
-          titleColor: Color(0xFF1976D2),
-          showsUserInterface: false,
-          cancelNotification: false)
+          showsUserInterface: false, cancelNotification: false)
     ],
   ),
 );
-
-bool _isCheckoutRequest(NotificationResponse response) {
-  if (response.notificationResponseType ==
-      NotificationResponseType.selectedNotification) {
-    return response.actionId == null;
-  }
-  return response.notificationResponseType ==
-          NotificationResponseType.selectedNotificationAction &&
-      response.actionId == checkoutActionId;
-}
 
 class CheckoutReminderPayload {
   const CheckoutReminderPayload(
@@ -88,16 +76,18 @@ class CheckoutReminderPayload {
   }
 }
 
-/// A checkout action or reminder tap uses the same account/record/time guards.
+/// Only an explicit action can write attendance; an ordinary notification tap cannot.
 Future<bool> handleCheckoutNotificationAction(
   NotificationResponse response, {
   required AppDatabase database,
   required String activeAccount,
   DateTime? now,
 }) async {
-  if (!_isCheckoutRequest(response)) {
-    await AttendanceNotificationLog.write('action_ignored',
-        {'reason': 'not_checkout_action_or_notification_tap'});
+  if (response.actionId != checkoutActionId ||
+      response.notificationResponseType !=
+          NotificationResponseType.selectedNotificationAction) {
+    await AttendanceNotificationLog.write(
+        'action_ignored', {'reason': 'not_checkout_action'});
     return false;
   }
   final payload = CheckoutReminderPayload.decode(response.payload);
@@ -278,19 +268,6 @@ class AttendanceCheckoutReminderService {
       );
       await AttendanceNotificationLog.write(
           'initialize_returned', {'initialized': initialized});
-      try {
-        final launch =
-            await notificationClient.getNotificationAppLaunchDetails();
-        final response = launch?.notificationResponse;
-        if (launch?.didNotificationLaunchApp == true && response != null) {
-          // Do not await: the success receipt also awaits this initialization.
-          unawaited(processResponse(response));
-        }
-      } catch (error) {
-        // A failed launch-detail query must not prevent normal scheduling.
-        await AttendanceNotificationLog.write(
-            'action_failed', {'stage': 'cold_launch', 'error': '$error'});
-      }
     } catch (error) {
       await AttendanceNotificationLog.write(
           'initialize_failed', {'error': '$error'});
@@ -319,10 +296,10 @@ class AttendanceCheckoutReminderService {
       'action': response.actionId,
       'responseType': response.notificationResponseType.name
     });
-    if (!_isCheckoutRequest(response) ||
+    if (response.actionId != checkoutActionId ||
         CheckoutReminderPayload.decode(response.payload) == null) {
       await AttendanceNotificationLog.write(
-          'response_ignored', {'reason': 'invalid_action_or_payload'});
+          'response_ignored', {'reason': 'ordinary_tap_or_invalid_payload'});
       return;
     }
     AppDatabase? db;
@@ -375,8 +352,6 @@ class AttendanceCheckoutReminderService {
     _pending = _pending.then((_) async {
       if (_disposed || defaultTargetPlatform != TargetPlatform.android) return;
       try {
-        // Cached/past-due schedules still need the cold-launch tap callback.
-        await initializeNotifications();
         if (!_loaded) {
           final file = await _stateFile();
           if (await file.exists()) _scheduled = await file.readAsString();
@@ -421,23 +396,9 @@ class AttendanceCheckoutReminderService {
         if (_disposed) return;
         final encoded = next?.encode();
         if (encoded != null && encoded == _scheduled) {
-          try {
-            final pending = await _notifications.pendingNotificationRequests();
-            if (pending.any((request) =>
-                request.id == checkoutNotificationId &&
-                request.payload == encoded)) {
-              await _decision('cached_schedule_unchanged',
-                  {...context, 'due': next!.reminderAt.toIso8601String()});
-              return;
-            }
-          } catch (error) {
-            // Unknown is not missing: preserve the schedule instead of replaying.
-            await AttendanceNotificationLog.write('schedule_failed',
-                {'stage': 'cached_schedule_query', 'error': '$error'});
-            return;
-          }
-          await _decision('cached_schedule_missing',
+          await _decision('cached_schedule_unchanged',
               {...context, 'due': next!.reminderAt.toIso8601String()});
+          return;
         }
         // Leave an already-delivered reminder actionable until checkout or expiry.
         final old = CheckoutReminderPayload.decode(_scheduled);
@@ -469,6 +430,7 @@ class AttendanceCheckoutReminderService {
           'due': next?.reminderAt.toIso8601String(),
           'recordId': next?.recordId
         });
+        await initializeNotifications();
         await captureSystemState('schedule_before');
         await _notifications.cancel(checkoutNotificationId);
         await AttendanceNotificationLog.write(
@@ -489,7 +451,7 @@ class AttendanceCheckoutReminderService {
         await _notifications.zonedSchedule(
             checkoutNotificationId,
             '下班签到',
-            '点击通知即可签到',
+            '请点击下班签到按钮',
             tz.TZDateTime.from(next.reminderAt, tz.UTC),
             checkoutNotificationDetails,
             androidScheduleMode: exact

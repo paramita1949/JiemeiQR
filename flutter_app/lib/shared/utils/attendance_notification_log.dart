@@ -25,7 +25,6 @@ class AttendanceNotificationLog {
     'system_state',
     'due_check',
     'response_received',
-    'response_ignored',
     'checkout_result',
     'checkout_rejected',
     'action_rejected',
@@ -187,19 +186,12 @@ class AttendanceNotificationLog {
           'reminder_disabled' => '未安排：提醒已关闭',
           'no_open_record' => '未安排：没有未签退的上班记录',
           'outside_future_window_or_past_due' => '未安排：时间已过或不在有效范围',
-          'cached_schedule_missing' => '系统排期丢失或不匹配，重新安排',
           _ => null
         };
       case 'response_received':
-        if (e['action'] == 'attendance_checkout_now') {
-          return '收到下班签到按钮操作';
-        }
-        return e['responseType'] == 'selectedNotification' &&
-                e['id'] == 20261120
-            ? '收到下班通知点击签到'
-            : '收到其他通知操作';
-      case 'response_ignored':
-        return '忽略通知操作：${briefError('${e['reason']}')}';
+        return e['action'] == 'attendance_checkout_now'
+            ? '收到下班签到按钮操作'
+            : '收到通知点击（不自动签到）';
       case 'checkout_result':
         return e['changed'] == true ? '下班签到成功' : '未修改签到（重复/校验拒绝）';
       case 'checkout_rejected':
