@@ -4,15 +4,20 @@
     android:layout_height="48dp">
     <Button
         android:id="@+id/checkout_button"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:layout_marginStart="8dp"
-        android:layout_marginEnd="8dp"
-        android:background="?android:attr/selectableItemBackground"
+        android:layout_width="wrap_content"
+        android:layout_height="48dp"
+        android:layout_gravity="end|center_vertical"
+        android:layout_marginEnd="4dp"
+        android:background="@drawable/checkout_button_background"
+        android:fontFamily="sans-serif-medium"
         android:gravity="center"
+        android:includeFontPadding="false"
+        android:minWidth="112dp"
         android:minHeight="48dp"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
         android:text="下班签到"
         android:textAllCaps="false"
-        android:textColor="#1976D2"
-        android:textSize="16sp" />
+        android:textColor="#1D4ED8"
+        android:textSize="14sp" />
 </FrameLayout>
