@@ -40,11 +40,30 @@ public abstract class CheckoutTraceFactory
         String descriptor = "(" + CONTEXT + input + ")V";
         return new ClassVisitor(Opcodes.ASM9, next) {
             boolean found;
+            boolean layoutFound;
 
             @Override
             public MethodVisitor visitMethod(int access, String methodName, String desc,
                                              String signature, String[] exceptions) {
                 MethodVisitor original = super.visitMethod(access, methodName, desc, signature, exceptions);
+                if (!receiver && "createNotification".equals(methodName) &&
+                        ("(" + CONTEXT + DETAILS + ")Landroid/app/Notification;").equals(desc)) {
+                    layoutFound = true;
+                    return new AdviceAdapter(Opcodes.ASM9, original, access, methodName, desc) {
+                        @Override
+                        protected void onMethodExit(int opcode) {
+                            if (opcode != ARETURN) return;
+                            int notification = newLocal(Type.getObjectType("android/app/Notification"));
+                            storeLocal(notification);
+                            loadArg(0);
+                            loadArg(1);
+                            loadLocal(notification);
+                            invokeStatic(Type.getObjectType("com/jiemei/hualushui/CheckoutNotificationLayout"),
+                                    new Method("apply", "(" + CONTEXT + DETAILS +
+                                            "Landroid/app/Notification;)Landroid/app/Notification;"));
+                        }
+                    };
+                }
                 if (!name.equals(methodName) || !descriptor.equals(desc)) return original;
                 found = true;
                 return new AdviceAdapter(Opcodes.ASM9, original, access, methodName, desc) {
@@ -92,6 +111,7 @@ public abstract class CheckoutTraceFactory
             @Override
             public void visitEnd() {
                 if (!found) throw new IllegalStateException("Checkout trace target changed: " + className);
+                if (!receiver && !layoutFound) throw new IllegalStateException("Checkout layout target changed: " + className);
                 super.visitEnd();
             }
         };

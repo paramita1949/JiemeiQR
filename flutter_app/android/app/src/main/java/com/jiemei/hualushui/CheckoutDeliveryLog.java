@@ -55,6 +55,11 @@ public final class CheckoutDeliveryLog {
         row.put("event", event);
         row.put("id", id);
         row.put("due", due);
+        try {
+            row.put("dueUtc", LocalDateTime.parse(due).atZone(
+                    zone == null || zone.isEmpty() ? ZoneId.systemDefault() : ZoneId.of(zone))
+                    .toInstant().toString());
+        } catch (Throwable ignored) { }
         row.put("stage", stage);
         if ("receiver_enter".equals(event)) {
             try {

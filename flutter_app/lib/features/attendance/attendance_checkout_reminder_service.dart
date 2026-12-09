@@ -451,7 +451,7 @@ class AttendanceCheckoutReminderService {
         await _notifications.zonedSchedule(
             checkoutNotificationId,
             '下班签到',
-            '请点击下班签到按钮',
+            null,
             tz.TZDateTime.from(next.reminderAt, tz.UTC),
             checkoutNotificationDetails,
             androidScheduleMode: exact

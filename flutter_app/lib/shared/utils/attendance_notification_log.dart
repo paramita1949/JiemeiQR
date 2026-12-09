@@ -226,9 +226,15 @@ class AttendanceNotificationLog {
         try {
           final e = jsonDecode(line) as Map<String, dynamic>;
           final time = DateTime.tryParse('${e['time']}');
+          // The schedule uses tz.UTC. v4.7.14 native rows store that UTC wall time
+          // without a suffix; treating it as local discarded genuine delivery events.
+          final rawDue = '${e['due']}';
+          final nativeDue = DateTime.tryParse('${e['dueUtc'] ?? ''}') ??
+              DateTime.tryParse(rawDue.endsWith('Z') ? rawDue : '${rawDue}Z');
           if (target != null &&
               e['id'] == 20261120 &&
-              DateTime.tryParse('${e['due']}') == target &&
+              nativeDue != null &&
+              nativeDue.isAtSameMomentAs(target) &&
               (arranged == null ||
                   (time != null && !time.isBefore(arranged)))) {
             events.add(e);
@@ -259,6 +265,7 @@ class AttendanceNotificationLog {
           'receiver_returned' => '接收器处理结束',
           'native_failed' =>
             '${e['stage'] == 'post' ? '通知构造/发送' : '接收器'}失败：${briefError('${e['error']}')}',
+          'compact_layout_failed' => '紧凑布局回退：${briefError('${e['error']}')}',
           _ => null
         };
         if (message != null) rows.add('${_time(e['time'])} $message');
