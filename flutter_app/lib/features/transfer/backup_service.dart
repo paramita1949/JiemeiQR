@@ -4,7 +4,7 @@ import 'dart:math';
 
 import 'package:archive/archive.dart';
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
+import 'package:qrscan_flutter/shared/platform/app_storage_paths.dart';
 import 'package:sqflite/sqflite.dart' show getDatabasesPath;
 import 'package:sqlite3/sqlite3.dart' as sqlite;
 
@@ -785,7 +785,7 @@ class BackupService {
     if (provider != null) {
       return provider();
     }
-    return getApplicationDocumentsDirectory();
+    return appDocumentsDirectory();
   }
 
   Future<Directory> _databaseDirectory() async {

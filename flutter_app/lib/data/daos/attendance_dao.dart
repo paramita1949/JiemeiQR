@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:drift/drift.dart';
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
+import 'package:qrscan_flutter/shared/platform/app_storage_paths.dart';
 import 'package:qrscan_flutter/data/app_database.dart';
 import 'package:qrscan_flutter/shared/utils/attendance_notification_log.dart';
 
@@ -711,7 +711,7 @@ class AttendanceDao {
   }
 
   Future<Directory> _attendanceBackupDir() async {
-    final docs = await getApplicationDocumentsDirectory();
+    final docs = await appDocumentsDirectory();
     final dir = Directory(p.join(docs.path, 'attendance_backups'));
     if (!await dir.exists()) {
       await dir.create(recursive: true);

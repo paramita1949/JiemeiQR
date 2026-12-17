@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:qrscan_flutter/shared/platform/platform_capabilities.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
@@ -44,12 +45,14 @@ class _QrRangeScreenState extends State<QrRangeScreen> {
   String? _stableEndSerial;
   final List<QrRangeHistoryEntry> _history = <QrRangeHistoryEntry>[];
   final ImagePicker _picker = ImagePicker();
-  final MobileScannerController _galleryAnalyzeController =
-      MobileScannerController();
+  MobileScannerController? _galleryAnalyzeController;
 
   @override
   void initState() {
     super.initState();
+    if (!isWindowsDesktop) {
+      _galleryAnalyzeController = MobileScannerController();
+    }
     _ownsDatabase = widget.database == null;
     _database = widget.database ?? AppDatabase();
     _productDao = ProductDao(_database);
@@ -66,7 +69,7 @@ class _QrRangeScreenState extends State<QrRangeScreen> {
 
   @override
   void dispose() {
-    _galleryAnalyzeController.dispose();
+    _galleryAnalyzeController?.dispose();
     if (_ownsDatabase) {
       _database.close();
     }
@@ -144,6 +147,11 @@ class _QrRangeScreenState extends State<QrRangeScreen> {
   }
 
   Future<void> _importMultipleImagesAndParse() async {
+    final controller = _galleryAnalyzeController;
+    if (controller == null) {
+      _showMessage('Windows 暂不支持二维码图片识别，请使用扫码枪或输入');
+      return;
+    }
     if (_predicting) {
       return;
     }
@@ -157,7 +165,7 @@ class _QrRangeScreenState extends State<QrRangeScreen> {
     var invalid = 0;
 
     for (final file in files) {
-      final capture = await _galleryAnalyzeController.analyzeImage(file.path);
+      final capture = await controller.analyzeImage(file.path);
       if (capture == null || capture.barcodes.isEmpty) {
         invalid += 1;
         continue;

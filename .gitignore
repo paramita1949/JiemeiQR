@@ -4,6 +4,7 @@
 !.github/
 !.github/workflows/
 !.github/workflows/flutter-android-build.yml
+!.github/workflows/flutter-windows-build.yml
 !flutter_app/
 !flutter_app/**
 !CHANGELOG.md

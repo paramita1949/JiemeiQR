@@ -5,7 +5,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:path_provider/path_provider.dart';
+import 'package:qrscan_flutter/shared/platform/app_storage_paths.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:qrscan_flutter/models/qr_record.dart';
 import 'package:qrscan_flutter/services/qr_parser.dart';
@@ -39,7 +39,7 @@ class FileQrSizeStore implements QrSizeStore {
   }
 
   Future<File> _file() async {
-    final directory = await getApplicationSupportDirectory();
+    final directory = await appSupportDirectory();
     return File('${directory.path}/qr_preview_size.txt');
   }
 
@@ -90,7 +90,7 @@ class FilePreviewProgressStore implements PreviewProgressStore {
   }
 
   Future<File> _file() async {
-    final directory = await getApplicationSupportDirectory();
+    final directory = await appSupportDirectory();
     return File('${directory.path}/qr_preview_progress.json');
   }
 }

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:qrscan_flutter/shared/platform/platform_capabilities.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:qrscan_flutter/data/app_database.dart';
 import 'package:qrscan_flutter/data/daos/order_dao.dart';
@@ -676,8 +677,8 @@ class _OrderEditScreenState extends State<OrderEditScreen> {
                             label: const Text('相册识别'),
                           ),
                         ),
-                        const SizedBox(width: 10),
-                        Expanded(
+                        if (!isWindowsDesktop) const SizedBox(width: 10),
+                        if (!isWindowsDesktop) Expanded(
                           child: FilledButton.icon(
                             style: FilledButton.styleFrom(
                               minimumSize: const Size(0, 46),

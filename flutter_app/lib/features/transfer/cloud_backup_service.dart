@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
+import 'package:qrscan_flutter/shared/platform/app_storage_paths.dart';
 
 typedef CloudDocumentsDirectoryProvider = Future<Directory> Function();
 typedef CloudNowProvider = DateTime Function();
@@ -853,7 +853,7 @@ class CloudBackupService {
     if (provider != null) {
       return provider();
     }
-    return getApplicationDocumentsDirectory();
+    return appDocumentsDirectory();
   }
 
   String _fileStamp(DateTime value) {

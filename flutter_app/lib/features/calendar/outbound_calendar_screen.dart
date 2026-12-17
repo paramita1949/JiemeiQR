@@ -1999,8 +1999,12 @@ class _OutboundDetailCard extends StatelessWidget {
         border: Border.all(color: const Color(0xFFE5E7EB)),
       ),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
@@ -2017,15 +2021,12 @@ class _OutboundDetailCard extends StatelessWidget {
                   ),
                 ),
               ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  group.waybillTitle,
-                  style: const TextStyle(
-                    color: AppTheme.textPrimary,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w900,
-                  ),
+              Text(
+                group.waybillTitle,
+                style: const TextStyle(
+                  color: AppTheme.textPrimary,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w900,
                 ),
               ),
               Container(
@@ -2046,10 +2047,13 @@ class _OutboundDetailCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 5),
-          Row(
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               if (group.merchantName != null &&
-                  group.merchantName!.isNotEmpty) ...[
+                  group.merchantName!.isNotEmpty)
                 Text.rich(
                   TextSpan(
                     text: group.merchantName!,
@@ -2060,8 +2064,6 @@ class _OutboundDetailCard extends StatelessWidget {
                     fontWeight: FontWeight.w900,
                   ),
                 ),
-                const SizedBox(width: 8),
-              ],
               Text(
                 '${group.rows.length}个批号',
                 style: const TextStyle(

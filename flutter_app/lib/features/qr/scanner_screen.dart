@@ -1,10 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:qrscan_flutter/shared/platform/platform_capabilities.dart';
+import 'package:qrscan_flutter/features/qr/desktop_scanner_view.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
-class ScannerScreen extends StatefulWidget {
+class ScannerScreen extends StatelessWidget {
   const ScannerScreen({
     super.key,
     this.startFromGallery = false,
@@ -35,10 +37,29 @@ class ScannerScreen extends StatefulWidget {
   final List<BarcodeFormat> formats;
 
   @override
-  State<ScannerScreen> createState() => _ScannerScreenState();
+  Widget build(BuildContext context) {
+    if (isWindowsDesktop) {
+      return DesktopScannerView(
+        title: title,
+        validateResult: validateResult,
+        showEndScanAction: showEndScanAction,
+        endScanResult: endScanResult,
+        startFromGallery: startFromGallery,
+      );
+    }
+    return _MobileScannerScreen(options: this);
+  }
 }
 
-class _ScannerScreenState extends State<ScannerScreen>
+class _MobileScannerScreen extends StatefulWidget {
+  const _MobileScannerScreen({required this.options});
+  final ScannerScreen options;
+
+  @override
+  State<_MobileScannerScreen> createState() => _ScannerScreenState();
+}
+
+class _ScannerScreenState extends State<_MobileScannerScreen>
     with SingleTickerProviderStateMixin {
   static const double _scanBoxSize = 280;
 
@@ -54,7 +75,7 @@ class _ScannerScreenState extends State<ScannerScreen>
   void initState() {
     super.initState();
     _controller = MobileScannerController(
-      formats: widget.formats,
+      formats: widget.options.formats,
       detectionSpeed: DetectionSpeed.normal,
     );
     _lineController = AnimationController(
@@ -62,9 +83,9 @@ class _ScannerScreenState extends State<ScannerScreen>
       duration: const Duration(milliseconds: 1500),
     )..repeat(reverse: true);
 
-    if (widget.startFromGallery) {
+    if (widget.options.startFromGallery) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (widget.allowGalleryImport) {
+        if (widget.options.allowGalleryImport) {
           _pickFromGallery();
         }
       });
@@ -92,7 +113,7 @@ class _ScannerScreenState extends State<ScannerScreen>
       return;
     }
 
-    final validator = widget.validateResult;
+    final validator = widget.options.validateResult;
     final value = validator == null
         ? values.first
         : values.firstWhere(
@@ -109,7 +130,7 @@ class _ScannerScreenState extends State<ScannerScreen>
       _lastRawValue = value;
       _continuousHitCount = 1;
     }
-    if (_continuousHitCount < widget.minContinuousDetections) {
+    if (_continuousHitCount < widget.options.minContinuousDetections) {
       return;
     }
 
@@ -201,17 +222,17 @@ class _ScannerScreenState extends State<ScannerScreen>
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.title),
+        title: Text(widget.options.title),
         actions: [
-          if (widget.allowGalleryImport)
+          if (widget.options.allowGalleryImport)
             IconButton(
               tooltip: '本地图片识别',
               onPressed: _pickFromGallery,
               icon: const Icon(Icons.photo_library_outlined),
             ),
-          if (widget.showEndScanAction)
+          if (widget.options.showEndScanAction)
             TextButton(
-              onPressed: () => Navigator.of(context).pop(widget.endScanResult),
+              onPressed: () => Navigator.of(context).pop(widget.options.endScanResult),
               child: const Text('结束扫描'),
             ),
         ],
@@ -224,7 +245,7 @@ class _ScannerScreenState extends State<ScannerScreen>
             onDetect: _onDetect,
           ),
           _buildOverlay(),
-          if (widget.allowGalleryImport && widget.showBottomGalleryButton)
+          if (widget.options.allowGalleryImport && widget.options.showBottomGalleryButton)
             Positioned(
               left: 20,
               right: 20,

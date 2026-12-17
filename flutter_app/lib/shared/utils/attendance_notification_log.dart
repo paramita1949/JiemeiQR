@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:path_provider/path_provider.dart';
+import 'package:qrscan_flutter/shared/platform/app_storage_paths.dart';
 import 'package:qrscan_flutter/shared/utils/debug_event_log.dart';
 
 /// 下班提醒的有界关键日志；持久化短字段，复制时只提供中文摘要。
@@ -62,7 +62,7 @@ class AttendanceNotificationLog {
       sha256.convert(utf8.encode(account)).toString().substring(0, 8);
 
   static Future<File> _file() async =>
-      File('${(await getApplicationDocumentsDirectory()).path}/$fileName');
+      File('${(await appDocumentsDirectory()).path}/$fileName');
 
   /// 写日志失败不得阻止排期或签到。单个isolate串行写入，文件大小受限。
   static Future<void> write(String event,

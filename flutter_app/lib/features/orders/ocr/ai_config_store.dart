@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
+import 'package:qrscan_flutter/shared/platform/app_storage_paths.dart';
 
 class AiOcrConfig {
   const AiOcrConfig({
@@ -330,7 +330,7 @@ class FileAiConfigStore {
 }
 
 Future<File> _defaultSettingsFile() async {
-  final directory = await getApplicationDocumentsDirectory();
+  final directory = await appDocumentsDirectory();
   return File(p.join(directory.path, 'ai_ocr_config.json'));
 }
 

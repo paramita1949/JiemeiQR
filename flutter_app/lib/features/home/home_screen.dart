@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:qrscan_flutter/shared/platform/platform_capabilities.dart';
 import 'package:flutter/services.dart';
 import 'package:drift/drift.dart' hide Column;
 import 'package:package_info_plus/package_info_plus.dart';
@@ -387,6 +388,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _runAttendanceReminderCheck() async {
+    if (isWindowsDesktop) return;
     try {
       final accountKey = await const AttendanceAccountResolver().resolve();
       final decision = await widget.attendanceAutoCheckInRunner(
@@ -401,6 +403,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _ensureNotificationPermissionHint() async {
+    if (isWindowsDesktop) return;
     if (!mounted || _notiHintShownInSession) return;
     try {
       final state =
@@ -544,6 +547,32 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<_DebugLogReport> _checkForUpdateFromLogPanel() async {
+    if (isWindowsDesktop) {
+      final open = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Windows 手动更新'),
+          content: const Text('请在发布页查看是否有 Windows ZIP。下载后退出应用，解压并手动替换程序。不要下载或安装 Android APK；Documents/JiemeiQR 中的数据应保留。'),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(context).pop(false),
+                child: const Text('取消')),
+            FilledButton(onPressed: () => Navigator.of(context).pop(true),
+                child: const Text('打开发布页')),
+          ],
+        ),
+      );
+      if (open == true) {
+        try {
+          await _appUpdateService.openReleasePage();
+        } catch (error) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+              content: Text('无法打开浏览器，请手动访问 ${_appUpdateService.releasePageUri}')));
+          }
+        }
+      }
+      return _buildDebugReport();
+    }
     var progress = 0.0;
     var downloadCurrentLine = '准备中';
     var downloadCurrentStatus = '准备下载更新包...';

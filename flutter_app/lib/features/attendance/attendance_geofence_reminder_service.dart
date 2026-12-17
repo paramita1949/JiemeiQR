@@ -1,3 +1,4 @@
+import 'package:qrscan_flutter/shared/platform/platform_capabilities.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:qrscan_flutter/data/app_database.dart';
@@ -16,6 +17,7 @@ class AttendanceGeofenceReminderService {
     required AppDatabase database,
     String accountKey = 'local',
   }) async {
+    if (isWindowsDesktop) return null;
     final dao = AttendanceDao(database, accountKey: accountKey);
     final rule = await dao.getRule();
     if (!rule.geofenceEnabled ||
@@ -83,6 +85,7 @@ class AttendanceGeofenceReminderService {
   }
 
   static Future<void> showAutoCheckinNotification({String? body}) async {
+    if (isWindowsDesktop) return;
     await _initNotification();
     const android = AndroidNotificationDetails(
       'attendance_checkin_channel',
@@ -112,6 +115,7 @@ class AttendanceGeofenceReminderService {
   }
 
   static Future<void> showDebugNotification() async {
+    if (isWindowsDesktop) return;
     await _initNotification();
     const android = AndroidNotificationDetails(
       'attendance_checkin_channel',
@@ -131,6 +135,7 @@ class AttendanceGeofenceReminderService {
   }
 
   static Future<void> showCheckinReminderNotification() async {
+    if (isWindowsDesktop) return;
     await _initNotification();
     const android = AndroidNotificationDetails(
       'attendance_checkin_channel',
@@ -154,6 +159,13 @@ class AttendanceGeofenceReminderService {
   static Future<AttendancePermissionState> ensureSystemPermissions({
     bool requestIfNeeded = true,
   }) async {
+    if (isWindowsDesktop) {
+      return const AttendancePermissionState(
+        locationServiceEnabled: false,
+        locationPermission: LocationPermission.denied,
+        notificationGranted: false,
+      );
+    }
     await _initNotification();
     DebugEventLog.add(
         'PERMISSION', 'ensureSystemPermissions request=$requestIfNeeded');

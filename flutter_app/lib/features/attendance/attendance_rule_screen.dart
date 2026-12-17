@@ -8,7 +8,8 @@ import 'package:qrscan_flutter/features/attendance/attendance_checkout_reminder_
 import 'package:qrscan_flutter/features/attendance/attendance_geofence_reminder_service.dart';
 import 'package:qrscan_flutter/features/transfer/cloud_backup_service.dart';
 import 'package:qrscan_flutter/shared/utils/debug_event_log.dart';
-import 'package:share_plus/share_plus.dart';
+import 'package:qrscan_flutter/shared/platform/platform_capabilities.dart';
+import 'package:qrscan_flutter/shared/platform/file_export.dart';
 
 const _defaultOfficeRadiusMeters = 500;
 const _defaultProviderSummary = '系统融合定位（GPS/北斗/网络）';
@@ -223,6 +224,7 @@ class _AttendanceRuleScreenState extends State<AttendanceRuleScreen> {
   }
 
   Future<void> _useCurrentLocation() async {
+    if (isWindowsDesktop) return;
     final messenger = ScaffoldMessenger.of(context);
     DebugEventLog.add('GEOFENCE_LOCATE', 'tap 获取当前位置');
     final state =
@@ -286,12 +288,7 @@ class _AttendanceRuleScreenState extends State<AttendanceRuleScreen> {
     _backups = await _dao.listAttendanceBackups();
     if (!mounted) return;
     setState(() {});
-    await SharePlus.instance.share(
-      ShareParams(
-        text: '考勤备份',
-        files: [XFile(file.filePath)],
-      ),
-    );
+    await exportAppFile(file.filePath, text: '考勤备份');
   }
 
   Future<void> _deleteBackup(AttendanceBackupSnapshot row) async {
@@ -302,12 +299,7 @@ class _AttendanceRuleScreenState extends State<AttendanceRuleScreen> {
   }
 
   Future<void> _shareBackup(AttendanceBackupSnapshot row) async {
-    await SharePlus.instance.share(
-      ShareParams(
-        text: '考勤备份',
-        files: [XFile(row.filePath)],
-      ),
-    );
+    await exportAppFile(row.filePath, text: '考勤备份');
   }
 
   Future<void> _uploadAttendanceToCloud() async {
@@ -492,9 +484,11 @@ class _AttendanceRuleScreenState extends State<AttendanceRuleScreen> {
             key: const Key('checkoutReminderSwitch'),
             contentPadding: EdgeInsets.zero,
             title: const Text('下班签到提醒'),
-            subtitle: const Text('到下班时间系统通知提醒，可在通知栏直接下班签到。需允许通知和横幅，省电模式可能延迟。'),
-            value: _checkoutReminderEnabled,
-            onChanged: (value) async {
+            subtitle: Text(isWindowsDesktop
+                ? 'Windows 暂不支持系统通知提醒，签到记录和计薪规则仍可使用。'
+                : '到下班时间系统通知提醒，可在通知栏直接下班签到。需允许通知和横幅，省电模式可能延迟。'),
+            value: !isWindowsDesktop && _checkoutReminderEnabled,
+            onChanged: isWindowsDesktop ? null : (value) async {
               if (value) {
                 try {
                   final granted = await AttendanceCheckoutReminderService.requestNotificationPermission();
@@ -512,7 +506,7 @@ class _AttendanceRuleScreenState extends State<AttendanceRuleScreen> {
               if (mounted) setState(() => _checkoutReminderEnabled = value);
             },
           ),
-          const Text('目标按整分00秒安排；系统可能延迟。日志在首页日志面板抓取。',
+          if (!isWindowsDesktop) const Text('目标按整分00秒安排；系统可能延迟。日志在首页日志面板抓取。',
               style: TextStyle(fontSize: 12)),
           const SizedBox(height: 12),
           _rowField(
@@ -621,9 +615,9 @@ class _AttendanceRuleScreenState extends State<AttendanceRuleScreen> {
             ),
           ),
           Switch(
-            value: _geofenceEnabled,
+            value: !isWindowsDesktop && _geofenceEnabled,
             activeThumbColor: const Color(0xFF1D4ED8),
-            onChanged: (v) async {
+            onChanged: isWindowsDesktop ? null : (v) async {
               setState(() => _geofenceEnabled = v);
               await _saveGeofenceOnly();
             },
@@ -635,7 +629,9 @@ class _AttendanceRuleScreenState extends State<AttendanceRuleScreen> {
         children: [
           _statusStrip(
             icon: Icons.radar_rounded,
-            text: _todayGeofenceState == null
+            text: isWindowsDesktop
+                ? 'Windows 暂不支持定位自动签到及系统通知；可手动签到、查看记录和设置计薪规则。'
+                : _todayGeofenceState == null
                 ? '打开APP定位到公司范围后自动记录上班，并系统通知反馈'
                 : '今日：${_todayGeofenceState!.wasInside ? '范围内' : '范围外'} · 已触发${_todayGeofenceState!.triggeredCount}次 · 打开APP后系统通知反馈',
           ),
@@ -644,6 +640,7 @@ class _AttendanceRuleScreenState extends State<AttendanceRuleScreen> {
             '自动签到通知内容',
             _autoCheckinPopupTextController,
             key: const Key('autoCheckinPopupTextField'),
+            enabled: !isWindowsDesktop,
           ),
           Row(
             children: [
@@ -651,7 +648,7 @@ class _AttendanceRuleScreenState extends State<AttendanceRuleScreen> {
                 child: _compactOutlineButton(
                   icon: Icons.my_location_rounded,
                   label: '当前位置',
-                  onPressed: _useCurrentLocation,
+                  onPressed: isWindowsDesktop ? null : _useCurrentLocation,
                 ),
               ),
               const SizedBox(width: 10),
@@ -659,7 +656,7 @@ class _AttendanceRuleScreenState extends State<AttendanceRuleScreen> {
                 child: _compactOutlineButton(
                   icon: Icons.verified_user_outlined,
                   label: '系统权限',
-                  onPressed: _checkSystemPermissions,
+                  onPressed: isWindowsDesktop ? null : _checkSystemPermissions,
                 ),
               ),
             ],
@@ -774,6 +771,7 @@ class _AttendanceRuleScreenState extends State<AttendanceRuleScreen> {
   }
 
   Future<void> _checkSystemPermissions() async {
+    if (isWindowsDesktop) return;
     final messenger = ScaffoldMessenger.of(context);
     final state =
         await AttendanceGeofenceReminderService.ensureSystemPermissions(
@@ -957,11 +955,13 @@ class _AttendanceRuleScreenState extends State<AttendanceRuleScreen> {
     Key? key,
     TextInputType? keyboardType,
     String? errorText,
+    bool enabled = true,
   }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: TextField(
         key: key,
+        enabled: enabled,
         controller: controller,
         keyboardType: keyboardType,
         decoration: InputDecoration(

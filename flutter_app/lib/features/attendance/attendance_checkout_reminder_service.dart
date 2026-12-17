@@ -1,3 +1,4 @@
+import 'package:qrscan_flutter/shared/platform/platform_capabilities.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -7,7 +8,7 @@ import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
-import 'package:path_provider/path_provider.dart';
+import 'package:qrscan_flutter/shared/platform/app_storage_paths.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:qrscan_flutter/data/app_database.dart';
 import 'package:qrscan_flutter/data/daos/attendance_dao.dart';
@@ -148,6 +149,10 @@ class AttendanceCheckoutReminderService {
 
   /// 采集实际系统权限、渠道及通知队列，不把API调用成功当作弹窗已展示。
   Future<Map<String, Object?>> captureSystemState(String stage) async {
+    if (isWindowsDesktop) {
+      return {'stage': stage, 'supported': false,
+        'reason': 'Windows 暂不支持考勤系统通知'};
+    }
     final result = <String, Object?>{
       'stage': stage,
       'os': Platform.operatingSystemVersion,
@@ -250,10 +255,12 @@ class AttendanceCheckoutReminderService {
   }
 
   Future<File> _stateFile() async => File(
-      '${(await getApplicationDocumentsDirectory()).path}/attendance_checkout_schedule.json');
+      '${(await appDocumentsDirectory()).path}/attendance_checkout_schedule.json');
 
-  static Future<void> initializeNotifications() =>
-      _initialization ??= _initialize();
+  static Future<void> initializeNotifications() {
+    if (isWindowsDesktop) return Future.value();
+    return _initialization ??= _initialize();
+  }
 
   static Future<void> _initialize() async {
     try {
@@ -277,6 +284,7 @@ class AttendanceCheckoutReminderService {
   }
 
   static Future<bool> requestNotificationPermission() async {
+    if (isWindowsDesktop) return false;
     await initializeNotifications();
     final android = notificationClient.resolvePlatformSpecificImplementation<
         AndroidFlutterLocalNotificationsPlugin>();
@@ -291,6 +299,7 @@ class AttendanceCheckoutReminderService {
     Future<String> Function()? resolveAccount,
     DateTime? now,
   }) async {
+    if (isWindowsDesktop) return;
     await AttendanceNotificationLog.write('response_received', {
       'id': response.id,
       'action': response.actionId,
@@ -338,7 +347,7 @@ class AttendanceCheckoutReminderService {
   }
 
   void start() {
-    if (_disposed || _updates != null) return;
+    if (isWindowsDesktop || _disposed || _updates != null) return;
     _updates = database
         .tableUpdates(TableUpdateQuery.onAllTables([
           database.attendanceRules,

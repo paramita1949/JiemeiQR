@@ -1,3 +1,4 @@
+import 'package:qrscan_flutter/shared/platform/platform_capabilities.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -7,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:qrscan_flutter/shared/platform/app_storage_paths.dart';
 
 class AppUpdateInfo {
   const AppUpdateInfo({
@@ -17,6 +19,7 @@ class AppUpdateInfo {
     required this.apkUrl,
     required this.apkName,
     required this.hasUpdate,
+    this.releasePageUrl = '',
   });
 
   final String currentVersion;
@@ -26,6 +29,7 @@ class AppUpdateInfo {
   final String apkUrl;
   final String apkName;
   final bool hasUpdate;
+  final String releasePageUrl;
 }
 
 class AppUpdateDownloadStatus {
@@ -270,6 +274,15 @@ class AppUpdateService {
 
   static const _channel = MethodChannel('com.jiemei.hualushui/app_update');
 
+  Uri get releasePageUri => Uri.https('github.com', '/$owner/$repo/releases/latest');
+
+  /// Desktop updates are manual ZIP replacement, never Android APK installation.
+  Future<void> openReleasePage() async {
+    if (!isWindowsDesktop) return;
+    await Process.start('explorer.exe', [releasePageUri.toString()],
+        mode: ProcessStartMode.detached);
+  }
+
   Future<AppUpdateInfo> checkLatest() async {
     final packageInfo = await PackageInfo.fromPlatform();
     final currentVersion = packageInfo.version.trim();
@@ -284,7 +297,7 @@ class AppUpdateService {
           : response['name']?.toString() ?? '',
     );
     final assets = response['assets'];
-    final apkAsset = assets is List
+    final apkAsset = !isWindowsDesktop && assets is List
         ? assets.cast<Object?>().whereType<Map<String, Object?>>().firstWhere(
               (asset) =>
                   (asset['name']?.toString().toLowerCase().endsWith('.apk') ??
@@ -301,9 +314,11 @@ class AppUpdateService {
       releaseName: response['name']?.toString() ?? latestVersion,
       releaseNotes: response['body']?.toString() ?? '',
       apkUrl: apkAsset['browser_download_url']?.toString() ?? '',
-      apkName: apkAsset['name']?.toString() ?? 'jiemei-update.apk',
+      apkName: isWindowsDesktop ? '' : apkAsset['name']?.toString() ?? 'jiemei-update.apk',
+      releasePageUrl: releasePageUri.toString(),
       hasUpdate: _compareVersions(latestVersion, currentVersion) > 0 &&
-          (apkAsset['browser_download_url']?.toString().isNotEmpty ?? false),
+          (isWindowsDesktop ||
+            (apkAsset['browser_download_url']?.toString().isNotEmpty ?? false)),
     );
   }
 
@@ -313,6 +328,9 @@ class AppUpdateService {
     AppUpdateDownloadStatusChanged? onStatus,
     AppUpdateDownloadSwitchController? switchController,
   }) async {
+    if (isWindowsDesktop) {
+      throw const AppUpdateException('Windows 不支持 APK 更新，请打开发布页下载 Windows ZIP（如有），退出应用后手动替换程序。');
+    }
     final directory = await getTemporaryDirectory();
     final updatesDir = Directory(p.join(directory.path, 'updates'));
     if (!await updatesDir.exists()) {
@@ -395,6 +413,9 @@ class AppUpdateService {
   }
 
   Future<void> installApk(File apkFile) async {
+    if (isWindowsDesktop) {
+      throw const AppUpdateException('Windows 不支持安装 APK，请使用 Windows ZIP 手动更新。');
+    }
     await _channel.invokeMethod<void>('installApk', {
       'path': apkFile.path,
     });
@@ -823,7 +844,7 @@ String _downloadCandidatesMessage(
 }
 
 Future<File> _defaultDownloadLineSettingsFile() async {
-  final directory = await getApplicationSupportDirectory();
+  final directory = await appSupportDirectory();
   return File(p.join(directory.path, 'app_update_download_lines.json'));
 }
 

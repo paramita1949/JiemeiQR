@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:path_provider/path_provider.dart';
+import 'package:qrscan_flutter/shared/platform/app_storage_paths.dart';
 
 typedef SearchPreferenceFileProvider = Future<File> Function();
 
@@ -152,6 +152,6 @@ class FileSearchPreferenceStore implements SearchPreferenceStore {
 }
 
 Future<File> _defaultFile() async {
-  final directory = await getApplicationSupportDirectory();
+  final directory = await appSupportDirectory();
   return File('${directory.path}/search_preferences.json');
 }

@@ -14,10 +14,16 @@ class OrderDetailScreen extends StatefulWidget {
     super.key,
     required this.orderId,
     this.database,
+    this.onFinished,
   });
 
   final int orderId;
   final AppDatabase? database;
+
+  /// Embedded hosts handle finishing without popping their sole route.
+  /// True means the order was deleted; false means it was completed.
+  /// Null preserves the existing mobile Navigator.pop(true) behavior.
+  final ValueChanged<bool>? onFinished;
 
   @override
   State<OrderDetailScreen> createState() => _OrderDetailScreenState();
@@ -467,7 +473,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
     if (!mounted) {
       return;
     }
-    Navigator.of(context).pop(true);
+    _finish(deleted: true);
   }
 
   Future<void> _deleteOrderLine(OrderDetailLine line) async {
@@ -491,7 +497,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
         if (!mounted) {
           return;
         }
-        Navigator.of(context).pop(true);
+        _finish(deleted: true);
         return;
       }
       if (!mounted) {
@@ -666,7 +672,16 @@ class _OrderDetailScreenState extends State<OrderDetailScreen>
     if (!mounted) {
       return;
     }
-    Navigator.of(context).pop(true);
+    _finish(deleted: false);
+  }
+
+  void _finish({required bool deleted}) {
+    final onFinished = widget.onFinished;
+    if (onFinished != null) {
+      onFinished(deleted);
+    } else {
+      Navigator.of(context).pop(true);
+    }
   }
 
   Future<void> _openAddOrderLine(OrderDetail detail) async {

@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
+import 'package:qrscan_flutter/shared/platform/app_storage_paths.dart';
 import 'package:qrscan_flutter/data/app_database.dart';
 import 'package:qrscan_flutter/data/daos/attendance_dao.dart';
 import 'package:qrscan_flutter/features/attendance/attendance_account_resolver.dart';
@@ -147,7 +147,7 @@ class CloudAutoBackupService {
 
   Future<File> _settingsFile() async {
     final docs = await (_documentsDirectoryProvider ??
-        getApplicationDocumentsDirectory)();
+        appDocumentsDirectory)();
     return File(p.join(docs.path, _settingsFileName));
   }
 

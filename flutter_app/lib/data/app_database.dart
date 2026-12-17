@@ -4,7 +4,7 @@ import 'package:drift/drift.dart';
 import 'package:drift_sqflite/drift_sqflite.dart';
 import 'package:drift/native.dart';
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
+import 'package:qrscan_flutter/shared/platform/app_storage_paths.dart';
 
 import 'database_enums.dart';
 import 'tables/batches.dart';
@@ -391,7 +391,7 @@ LazyDatabase _openConnection({bool singleInstance = true}) {
     );
   }
   return LazyDatabase(() async {
-    final directory = await getApplicationDocumentsDirectory();
+    final directory = await appDocumentsDirectory();
     final file = File(p.join(directory.path, 'jiemei.sqlite'));
     return NativeDatabase(file);
   });

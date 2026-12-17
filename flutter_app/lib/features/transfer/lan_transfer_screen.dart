@@ -10,7 +10,8 @@ import 'package:qrscan_flutter/features/transfer/cloud_backup_service.dart';
 import 'package:qrscan_flutter/features/transfer/lan_transfer_service.dart';
 import 'package:qrscan_flutter/shared/theme/app_theme.dart';
 import 'package:qrscan_flutter/shared/widgets/page_title.dart';
-import 'package:share_plus/share_plus.dart';
+import 'package:qrscan_flutter/shared/platform/platform_capabilities.dart';
+import 'package:qrscan_flutter/shared/platform/file_export.dart';
 
 typedef DatabaseReloadCallback = Future<void> Function({
   bool seedIfEmpty,
@@ -181,6 +182,10 @@ class _LanTransferScreenState extends State<LanTransferScreen> {
   Widget _buildLocalBackupPage(bool sending) {
     return Column(
       children: [
+        if (isWindowsDesktop) ...[
+          const Text('局域网连接失败时，请确认设备在同一网络，并在 Windows 防火墙允许此应用访问专用网络。'),
+          const SizedBox(height: 12),
+        ],
         Row(
           children: [
             Expanded(
@@ -509,6 +514,7 @@ class _LanTransferScreenState extends State<LanTransferScreen> {
         return;
       }
       await _loadBackupSnapshots();
+      if (!mounted) return;
       setState(() {
         _receiveStage = _ReceiveStage.success;
         _statusText = '接收完成，已自动备份：${result.backupFileName}';
@@ -638,12 +644,18 @@ class _LanTransferScreenState extends State<LanTransferScreen> {
     try {
       final package =
           await _backupService.createSharePackage(snapshotPath: snapshotPath);
-      await _shareFile(package.filePath, package.fileName);
+      final exported = await _shareFile(package.filePath, package.fileName);
       if (!mounted) {
         return;
       }
-      setState(() => _statusText = '分享面板已打开：${package.fileName}');
-      _showSnack('请选择微信、QQ 或文件助手发送备份');
+      if (!exported) {
+        setState(() => _statusText = '已取消导出');
+        return;
+      }
+      setState(() => _statusText = isWindowsDesktop
+          ? '备份已保存：${package.fileName}'
+          : '分享面板已打开：${package.fileName}');
+      _showSnack(isWindowsDesktop ? '备份已保存到所选位置' : '请选择微信、QQ 或文件助手发送备份');
     } on BackupSourceMissingException {
       _showSnack('未找到备份文件，无法分享');
       if (mounted) {
@@ -991,6 +1003,7 @@ class _LanTransferScreenState extends State<LanTransferScreen> {
         return;
       }
       await _loadBackupSnapshots();
+      if (!mounted) return;
       setState(() {
         _receiveStage = _ReceiveStage.success;
         _statusText = '导入完成，已自动备份当前数据：${result.backupFileName}';
@@ -1035,26 +1048,15 @@ class _LanTransferScreenState extends State<LanTransferScreen> {
     }
   }
 
-  Future<void> _shareFile(String path, String fileName) async {
+  Future<bool> _shareFile(String path, String fileName) async {
     final override = widget.shareFile;
     if (override != null) {
       await override(path, fileName);
-      return;
+      return true;
     }
-    await SharePlus.instance.share(
-      ShareParams(
-        title: '分享洁美备份',
-        text: '洁美备份快照：$fileName',
-        files: [
-          XFile(
-            path,
-            mimeType: 'application/octet-stream',
-            name: fileName,
-          ),
-        ],
-        fileNameOverrides: [fileName],
-      ),
-    );
+    return exportAppFile(path, fileName: fileName,
+      title: '分享洁美备份', text: '洁美备份快照：$fileName',
+      mimeType: 'application/octet-stream');
   }
 
   Future<String?> _pickImportFile() async {

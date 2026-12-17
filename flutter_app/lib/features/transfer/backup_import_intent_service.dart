@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import 'package:qrscan_flutter/shared/platform/platform_capabilities.dart';
 
 class BackupImportIntentService {
   const BackupImportIntentService();
@@ -8,6 +9,7 @@ class BackupImportIntentService {
   );
 
   Future<String?> consumePendingImportPath() async {
+    if (!supportsAndroidChannels) return null;
     final value =
         await _channel.invokeMethod<String>('consumePendingImportPath');
     final path = value?.trim();

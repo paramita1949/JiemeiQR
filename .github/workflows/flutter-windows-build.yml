@@ -1,0 +1,56 @@
+name: JIEMEI Windows CI
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: jiemei-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-build:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: flutter_app
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.41.9'
+          cache: true
+      - name: Dependencies
+        run: flutter pub get
+      - name: Static analysis
+        run: flutter analyze
+      - name: Windows release build
+        run: flutter build windows --release
+      - name: Package full application
+        run: ./tool/package_windows.ps1 -NoBuild -OutputDirectory ../windows-output
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jiemei-windows-x64
+          path: windows-output/*.zip
+      - name: Attach Windows package to matching Android release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $version = ((Get-Content pubspec.yaml | Where-Object { $_ -match '^version:' }) -replace '^version:\s*','').Trim().Split('+')[0]
+          $tag = 'v' + $version
+          $found = $false
+          for ($i = 0; $i -lt 30; $i++) {
+            gh release view $tag *> $null
+            if ($LASTEXITCODE -eq 0) { $found = $true; break }
+            Start-Sleep -Seconds 20
+          }
+          if (-not $found) { Write-Warning 'Android release not ready; Windows ZIP remains available as workflow artifact.'; exit 0 }
+          $zip = Get-ChildItem ../windows-output -Filter '*.zip' | Select-Object -First 1
+          gh release upload $tag $zip.FullName --clobber
+          if ($LASTEXITCODE -ne 0) { throw 'Windows release asset upload failed' }
