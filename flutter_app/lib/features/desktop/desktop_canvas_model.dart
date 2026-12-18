@@ -30,16 +30,19 @@ class DesktopGeometry {
 
   static bool overlaps(Rect a, Rect b) => a.deflate(.5).overlaps(b.deflate(.5));
   static CanvasSnap snap(Rect rect, String type, Iterable<Rect> peers,
-      {double scale = 1, bool bypass = false, bool resizing = false}) {
+      {double scale = 1,
+      double? horizontalScale,
+      bool bypass = false,
+      bool resizing = false}) {
     if (bypass) return CanvasSnap(clamp(rect, type));
-    final threshold = 6 / scale.clamp(.25, 2);
     double? gx, gy;
     var x = rect.left, y = rect.top, w = rect.width, h = rect.height;
     for (var axis = 0; axis < 2; axis++) {
       final start = axis == 0 ? x : y, size = axis == 0 ? w : h;
       final anchors =
           resizing ? [start + size] : [start, start + size / 2, start + size];
-      var best = threshold;
+      var best =
+          6 / (axis == 0 ? horizontalScale ?? scale : scale).clamp(.25, 4);
       double? line;
       var delta = 0.0;
       for (final p in peers) {

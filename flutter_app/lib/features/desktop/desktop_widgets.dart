@@ -7,6 +7,7 @@ import 'desktop_canvas.dart';
 import 'desktop_order_detail.dart';
 import 'desktop_data.dart';
 import 'desktop_preferences.dart';
+import 'desktop_workspaces.dart';
 
 String desktopOrderStatus(OrderStatus status) => switch (status) {
       OrderStatus.pending => '待拣货',
@@ -27,10 +28,12 @@ class DesktopDashboard extends StatefulWidget {
       required this.onOpenModule,
       required this.onNewOrder,
       this.legacyTheme,
-      this.refreshToken = 0});
+      this.refreshToken = 0,
+      this.onExpandModule});
   final AppDatabase database;
   final DesktopWorkspace workspace;
   final ValueChanged<String> onOpenModule;
+  final void Function(String module, String source)? onExpandModule;
   final VoidCallback onNewOrder;
   final int refreshToken;
   final ThemeData? legacyTheme;
@@ -63,6 +66,15 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
         return SingleChildScrollView(child: _body(config));
       });
 
+  void _open(String module, String source) {
+    widget.workspace.selectedComponentId = source;
+    if (widget.onExpandModule != null) {
+      widget.onExpandModule!(module, source);
+    } else {
+      widget.onOpenModule(module);
+    }
+  }
+
   Widget _body(DesktopWidgetConfig config) {
     switch (config.type) {
       case 'summary':
@@ -83,14 +95,14 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
                       _metric('未完成订单', data.unfinishedOrders)
                     ],
                     TextButton(
-                        onPressed: () => widget.onOpenModule('inventory'),
+                        onPressed: () => _open('inventory', config.id),
                         child: const Text('查看库存明细')),
                   ]));
             });
       case 'order-workbench':
         return _CanvasOrderPreview(
             database: widget.database,
-            onOpen: () => widget.onOpenModule('orders'));
+            onOpen: () => _open('orders', config.id));
       case 'shortcuts':
         return Padding(
             padding: const EdgeInsets.all(12),
@@ -105,7 +117,7 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
                 'transfer': '备份与传输'
               }.entries)
                 OutlinedButton(
-                    onPressed: () => widget.onOpenModule(entry.key),
+                    onPressed: () => _open(entry.key, config.id),
                     child: Text(entry.value)),
             ]));
       case 'order-trend':
@@ -116,6 +128,31 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
             database: widget.database,
             config: config);
       default:
+        final module = desktopComponentModules[config.type];
+        if (module != null) {
+          return Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(children: [
+                      Icon(desktopComponentIcon(config.type), size: 20),
+                      const SizedBox(width: 8),
+                      Flexible(
+                          child: Text(config.title,
+                              style: Theme.of(context).textTheme.titleMedium))
+                    ]),
+                    const SizedBox(height: 12),
+                    const Text('在当前工作台展开操作，返回后保留组件布局。'),
+                    const SizedBox(height: 16),
+                    FilledButton.icon(
+                        key: ValueKey('desktop-component-open-${config.type}'),
+                        onPressed: () => _open(module, config.id),
+                        icon: const Icon(Icons.open_in_full, size: 18),
+                        label: const Text('展开功能')),
+                  ]));
+        }
         return _error('此组件由其他版本创建，已保留配置。自定义布局中可移除或替换。');
     }
   }
@@ -137,7 +174,9 @@ class DesktopOrderWorkbench extends StatefulWidget {
       required this.onNewOrder,
       required this.onOpenOrderList,
       this.legacyTheme,
-      this.initialSelectedOrderId});
+      this.initialSelectedOrderId,
+      this.taskContext});
+  final DesktopTaskContext? taskContext;
   final int? initialSelectedOrderId;
   final AppDatabase database;
   final VoidCallback onNewOrder;
@@ -149,6 +188,7 @@ class DesktopOrderWorkbench extends StatefulWidget {
 
 class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
   final _search = TextEditingController();
+  int _contextGeneration = 0;
   StreamSubscription<List<DesktopOrderRow>>? _subscription;
   Timer? _debounce;
   List<DesktopOrderRow> _rows = [];
@@ -159,7 +199,14 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
   @override
   void initState() {
     super.initState();
-    _selected = widget.initialSelectedOrderId;
+    final task = widget.taskContext;
+    _contextGeneration = task?.databaseGeneration ?? 0;
+    _search.text = task?.orderQuery ?? '';
+    _status = task?.orderStatus == null
+        ? null
+        : OrderStatus.values[task!.orderStatus!];
+    _offset = task?.orderOffset ?? 0;
+    _selected = widget.initialSelectedOrderId ?? task?.selectedOrderId;
     _watch();
   }
 
@@ -176,6 +223,7 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
 
   @override
   void dispose() {
+    _rememberContext();
     _generation++;
     _debounce?.cancel();
     _subscription?.cancel();
@@ -183,7 +231,17 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
     super.dispose();
   }
 
+  void _rememberContext() {
+    final task = widget.taskContext;
+    if (task == null || task.databaseGeneration != _contextGeneration) return;
+    task.orderQuery = _search.text;
+    task.orderStatus = _status?.index;
+    task.orderOffset = _offset;
+    task.selectedOrderId = _selected;
+  }
+
   void _watch() {
+    _rememberContext();
     final generation = ++_generation;
     _subscription?.cancel();
     _loading = true;
@@ -198,6 +256,7 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
         if (!rows.any((row) => row.id == _selected)) {
           _selected = rows.firstOrNull?.id;
         }
+        _rememberContext();
       });
     }, onError: (Object error) {
       if (!mounted || generation != _generation) return;
@@ -226,6 +285,8 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
                               prefixIcon: Icon(Icons.search),
                               isDense: true),
                           onChanged: (_) {
+                            _offset = 0;
+                            _rememberContext();
                             _debounce?.cancel();
                             _debounce =
                                 Timer(const Duration(milliseconds: 250), () {
@@ -346,7 +407,10 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
             color: selected ? colors.primaryContainer : colors.surface,
             child: InkWell(
                 key: ValueKey('desktop-order-${row.id}'),
-                onTap: () => setState(() => _selected = row.id),
+                onTap: () => setState(() {
+                      _selected = row.id;
+                      _rememberContext();
+                    }),
                 child: Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(

@@ -195,6 +195,26 @@ const desktopWidgetTitles = {
   'order-trend': '订单趋势',
   'month-total': '月度订单量',
   'flow-trend': '库存流水趋势',
+  'order-list': '订单信息',
+  'calendar': '出库日历',
+  'delivery': '交货计划',
+  'qr': 'QR 箱码',
+  'base': '基础信息',
+  'transfer': '备份传输',
+  'ai': 'AI 设置',
+};
+
+/// Existing business entry points: add a registry entry, not another sidebar page.
+const desktopComponentModules = <String, String>{
+  'order-workbench': 'orders',
+  'inventory': 'inventory',
+  'order-list': 'order-list',
+  'calendar': 'calendar',
+  'delivery': 'delivery',
+  'qr': 'qr',
+  'base': 'base',
+  'transfer': 'transfer',
+  'ai': 'ai',
 };
 
 class DesktopWidgetConfig {
@@ -311,6 +331,27 @@ class DesktopWorkspace extends ChangeNotifier {
   DesktopWorkspace({DesktopPreferenceStore? store})
       : store = store ?? FileDesktopPreferenceStore();
   final DesktopPreferenceStore store;
+  Future<void> Function(Map<String, dynamic>)? persistDocument;
+  Map<String, dynamic> _extraDocument = {};
+  Map<String, dynamic> get savedDocument => {
+        ..._extraDocument,
+        'schemaVersion': 2,
+        'preset': _preset.name,
+        'layouts': {
+          for (final p in DesktopPreset.values)
+            p.name: (_layouts[p] ?? defaults(p))
+                .asMap()
+                .entries
+                .map((e) => e.value
+                    .withSettings(
+                        rect: e.value.rect ??
+                            DesktopGeometry.initial(e.value.type, e.key))
+                    .toJson())
+                .toList()
+        },
+      };
+  String? selectedComponentId;
+  Offset canvasScrollOffset = Offset.zero;
   DesktopPreset _preset = DesktopPreset.c;
   final Map<DesktopPreset, List<DesktopWidgetConfig>> _layouts = {};
   List<DesktopWidgetConfig>? _draft;
@@ -358,6 +399,7 @@ class DesktopWorkspace extends ChangeNotifier {
     try {
       final raw = await result.store.read('workspace');
       final data = _document(raw);
+      result._extraDocument = Map.of(data);
       if (data['schemaVersion'] == 1) result._legacySource = raw;
       if (data.isEmpty) return result;
       if (data['schemaVersion'] is num && data['schemaVersion'] > 2) {
@@ -434,7 +476,6 @@ class DesktopWorkspace extends ChangeNotifier {
 
   void remove(String id) {
     if (!editing || saving) return;
-    if (_draft!.any((x) => x.id == id && x.positionLocked)) return;
     remember();
     _draft!.removeWhere((x) => x.id == id);
     notifyListeners();
@@ -586,24 +627,28 @@ class DesktopWorkspace extends ChangeNotifier {
       if (_legacySource != null) {
         await store.write('workspace-v1', _legacySource!);
       }
-      await store.write(
-          'workspace',
-          jsonEncode({
-            'schemaVersion': 2,
-            'preset': preset.name,
-            'layouts': {
-              for (final entry in layouts.entries)
-                entry.key.name: entry.value
-                    .asMap()
-                    .entries
-                    .map((e) => e.value
-                        .withSettings(
-                            rect: e.value.rect ??
-                                DesktopGeometry.initial(e.value.type, e.key))
-                        .toJson())
-                    .toList()
-            },
-          }));
+      final document = {
+        ..._extraDocument,
+        'schemaVersion': 2,
+        'preset': preset.name,
+        'layouts': {
+          for (final entry in layouts.entries)
+            entry.key.name: entry.value
+                .asMap()
+                .entries
+                .map((e) => e.value
+                    .withSettings(
+                        rect: e.value.rect ??
+                            DesktopGeometry.initial(e.value.type, e.key))
+                    .toJson())
+                .toList()
+        },
+      };
+      if (persistDocument != null) {
+        await persistDocument!(document);
+      } else {
+        await store.write('workspace', jsonEncode(document));
+      }
       _layouts
         ..clear()
         ..addAll({

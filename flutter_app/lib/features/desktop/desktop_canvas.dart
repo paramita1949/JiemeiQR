@@ -11,6 +11,13 @@ IconData desktopComponentIcon(String type) => switch (type) {
       'month-total' => Icons.bar_chart_outlined,
       'flow-trend' => Icons.swap_horiz,
       'shortcuts' => Icons.grid_view_outlined,
+      'order-list' => Icons.receipt_long_outlined,
+      'calendar' => Icons.calendar_month_outlined,
+      'delivery' => Icons.event_note_outlined,
+      'qr' => Icons.qr_code_outlined,
+      'base' => Icons.edit_note_outlined,
+      'transfer' => Icons.cloud_sync_outlined,
+      'ai' => Icons.settings_outlined,
       _ => Icons.extension_outlined,
     };
 
@@ -28,8 +35,23 @@ class _DesktopCanvasState extends State<DesktopCanvas> {
   final _boardKey = GlobalKey();
   final _focus = FocusNode();
   String? _selected;
+  late final ScrollController _vertical;
+  @override
+  void initState() {
+    super.initState();
+    _selected = widget.workspace.selectedComponentId;
+    _vertical = ScrollController(
+        initialScrollOffset: widget.workspace.canvasScrollOffset.dy);
+    void rememberScroll() => widget.workspace.canvasScrollOffset =
+        Offset(0, _vertical.hasClients ? _vertical.offset : 0);
+    _vertical.addListener(rememberScroll);
+  }
+
   String _notice = '布局已固定，点击编辑组件调整';
-  double _scale = 1;
+  double _widthFactor = 1;
+  Offset _logical(Offset offset) => Offset(offset.dx / _widthFactor, offset.dy);
+  Rect _displayRect(Rect rect) => Rect.fromLTWH(rect.left * _widthFactor,
+      rect.top, rect.width * _widthFactor, rect.height);
   CanvasSnap? _snap;
   List<DesktopWidgetConfig>? _before;
   Rect? _startRect;
@@ -38,6 +60,7 @@ class _DesktopCanvasState extends State<DesktopCanvas> {
   @override
   void dispose() {
     _focus.dispose();
+    _vertical.dispose();
     super.dispose();
   }
 
@@ -89,104 +112,79 @@ class _DesktopCanvasState extends State<DesktopCanvas> {
                         SizedBox(width: libraryWidth, child: _library()),
                       Expanded(
                           child: LayoutBuilder(builder: (context, viewport) {
+                        // Persisted x/width are design-space coordinates, not a screen cap.
+                        // Expand card geometry horizontally, never scale text or controls.
+                        final width = (viewport.maxWidth - 32)
+                            .clamp(1.0, double.infinity);
+                        _widthFactor = width / DesktopGeometry.width;
                         final height = w.canvasHeight;
-                        final widthScale =
-                            (viewport.maxWidth - 32) / DesktopGeometry.width;
-                        final heightScale = (viewport.maxHeight - 32) / height;
-                        // Default board fits one desktop viewport; large custom boards may scroll.
-                        _scale = (height <= 1000 && widthScale > heightScale
-                                ? heightScale
-                                : widthScale)
-                            .clamp(.65, 1.25)
-                            .toDouble();
                         return ColoredBox(
                             color: colors.surfaceContainerLow,
                             child: SingleChildScrollView(
-                                child: SingleChildScrollView(
-                                    scrollDirection: Axis.horizontal,
-                                    child: Padding(
-                                        padding: const EdgeInsets.all(16),
-                                        child: SizedBox(
-                                            width:
-                                                DesktopGeometry.width * _scale,
-                                            height: height * _scale,
-                                            child: FittedBox(
-                                                alignment: Alignment.topLeft,
-                                                fit: BoxFit.fill,
-                                                child: SizedBox(
-                                                    width:
-                                                        DesktopGeometry.width,
-                                                    height: height,
-                                                    child: DragTarget<String>(
-                                                        onAcceptWithDetails:
-                                                            (d) {
-                                                          final box = _boardKey
-                                                                  .currentContext
-                                                                  ?.findRenderObject()
-                                                              as RenderBox?;
-                                                          _add(d.data,
-                                                              position: box
-                                                                  ?.globalToLocal(
-                                                                      d.offset));
-                                                        },
-                                                        builder: (context,
-                                                                candidates,
-                                                                rejected) =>
-                                                            Stack(
-                                                                key: _boardKey,
-                                                                children: [
-                                                                  Positioned.fill(
-                                                                      child: CustomPaint(
-                                                                          painter: _GridPainter(
-                                                                              colors.outlineVariant,
-                                                                              colors.surface,
-                                                                              w.editing))),
-                                                                  for (final config
-                                                                      in w
-                                                                          .widgets)
-                                                                    _card(
-                                                                        config),
-                                                                  if (_snap?.x !=
-                                                                      null)
-                                                                    Positioned(
-                                                                        left: _snap!
-                                                                            .x,
-                                                                        top: 0,
-                                                                        bottom:
-                                                                            0,
-                                                                        child: Container(
-                                                                            width:
-                                                                                1,
-                                                                            color:
-                                                                                colors.primary)),
-                                                                  if (_snap?.y !=
-                                                                      null)
-                                                                    Positioned(
-                                                                        left: 0,
-                                                                        right:
-                                                                            0,
-                                                                        top: _snap!
-                                                                            .y,
-                                                                        child: Container(
-                                                                            height:
-                                                                                1,
-                                                                            color:
-                                                                                colors.primary)),
-                                                                  if (candidates
-                                                                      .isNotEmpty)
-                                                                    Positioned.fill(
-                                                                        child: IgnorePointer(
-                                                                            child:
-                                                                                DecoratedBox(decoration: BoxDecoration(border: Border.all(color: colors.primary, width: 3))))),
-                                                                  if (w.widgets
-                                                                      .isEmpty)
-                                                                    const Positioned(
-                                                                        left:
-                                                                            24,
-                                                                        top: 24,
-                                                                        child: Text(
-                                                                            '画布暂无组件，点击编辑组件并添加')),
-                                                                ])))))))));
+                              controller: _vertical,
+                              child: Padding(
+                                  padding: const EdgeInsets.all(16),
+                                  child: SizedBox(
+                                    width: width,
+                                    height: height,
+                                    child: DragTarget<String>(
+                                        onAcceptWithDetails: (d) {
+                                          final box = _boardKey.currentContext
+                                                  ?.findRenderObject()
+                                              as RenderBox?;
+                                          _add(d.data,
+                                              position: box == null
+                                                  ? null
+                                                  : _logical(box.globalToLocal(
+                                                      d.offset)));
+                                        },
+                                        builder: (context, candidates,
+                                                rejected) =>
+                                            Stack(key: _boardKey, children: [
+                                              Positioned.fill(
+                                                  child: CustomPaint(
+                                                      painter: _GridPainter(
+                                                          colors.outlineVariant,
+                                                          colors.surface,
+                                                          w.editing))),
+                                              for (final config in w.widgets)
+                                                _card(config),
+                                              if (_snap?.x != null)
+                                                Positioned(
+                                                    left: _snap!.x! *
+                                                        _widthFactor,
+                                                    top: 0,
+                                                    bottom: 0,
+                                                    child: Container(
+                                                        width: 1,
+                                                        color: colors.primary)),
+                                              if (_snap?.y != null)
+                                                Positioned(
+                                                    left: 0,
+                                                    right: 0,
+                                                    top: _snap!.y,
+                                                    child: Container(
+                                                        height: 1,
+                                                        color: colors.primary)),
+                                              if (candidates.isNotEmpty)
+                                                Positioned.fill(
+                                                    child: IgnorePointer(
+                                                        child: DecoratedBox(
+                                                            decoration: BoxDecoration(
+                                                                border: Border.all(
+                                                                    color: colors
+                                                                        .primary,
+                                                                    width:
+                                                                        3))))),
+                                              if (w.widgets.isEmpty)
+                                                const Positioned(
+                                                    left: 24,
+                                                    top: 24,
+                                                    child: Text(
+                                                        '画布暂无组件，点击编辑组件并添加')),
+                                            ])),
+                                  )),
+                            ));
                       })),
                     ]);
               }))
@@ -194,58 +192,64 @@ class _DesktopCanvasState extends State<DesktopCanvas> {
       });
   Widget _library() => Material(
       color: Theme.of(context).colorScheme.surface,
-      child: ListView(padding: const EdgeInsets.all(12), children: [
-        const Text('组件库',
-            style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
-        const SizedBox(height: 8),
-        const Text('点 ＋ 添加，或拖入画布\n每张卡可单独编辑和锁定', style: TextStyle(fontSize: 12)),
-        const SizedBox(height: 16),
-        for (final entry in desktopWidgetTitles.entries)
-          Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Draggable<String>(
-                  data: entry.key,
-                  feedback: Material(
-                      elevation: 4,
-                      borderRadius: BorderRadius.circular(8),
-                      child: Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Text(entry.value))),
-                  child: Container(
-                      decoration: BoxDecoration(
-                          border: Border.all(
-                              color:
-                                  Theme.of(context).colorScheme.outlineVariant),
-                          borderRadius: BorderRadius.circular(8)),
-                      child: Column(children: [
-                        Container(
-                            height: 56,
-                            color: Theme.of(context)
-                                .colorScheme
-                                .surfaceContainerLow,
-                            child: Center(
-                                child: Icon(desktopComponentIcon(entry.key),
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .primary))),
-                        Padding(
-                            padding: const EdgeInsets.only(left: 8),
-                            child: Row(children: [
-                              Expanded(
-                                  child: Text(entry.value,
-                                      style: const TextStyle(fontSize: 12))),
-                              IconButton(
-                                  key: ValueKey('canvas-add-${entry.key}'),
-                                  tooltip: '添加${entry.value}',
-                                  onPressed: widget.workspace.saving
-                                      ? null
-                                      : () => _add(entry.key),
-                                  icon: const Icon(Icons.add, size: 18))
-                            ]))
-                      ])))),
-        const Text('Ctrl+Z 撤销 / Ctrl+Shift+Z 重做\n方向键微调，Shift加快',
-            style: TextStyle(fontSize: 12)),
-      ]));
+      child: ListView(
+          key: const ValueKey('desktop-component-library'),
+          padding: const EdgeInsets.all(12),
+          children: [
+            const Text('组件库',
+                style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
+            const SizedBox(height: 8),
+            const Text('点 ＋ 添加，或拖入画布\n每张卡可单独编辑和锁定',
+                style: TextStyle(fontSize: 12)),
+            const SizedBox(height: 16),
+            for (final entry in desktopWidgetTitles.entries)
+              Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Draggable<String>(
+                      data: entry.key,
+                      feedback: Material(
+                          elevation: 4,
+                          borderRadius: BorderRadius.circular(8),
+                          child: Padding(
+                              padding: const EdgeInsets.all(16),
+                              child: Text(entry.value))),
+                      child: Container(
+                          decoration: BoxDecoration(
+                              border: Border.all(
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .outlineVariant),
+                              borderRadius: BorderRadius.circular(8)),
+                          child: Column(children: [
+                            Container(
+                                height: 56,
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .surfaceContainerLow,
+                                child: Center(
+                                    child: Icon(desktopComponentIcon(entry.key),
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .primary))),
+                            Padding(
+                                padding: const EdgeInsets.only(left: 8),
+                                child: Row(children: [
+                                  Expanded(
+                                      child: Text(entry.value,
+                                          style:
+                                              const TextStyle(fontSize: 12))),
+                                  IconButton(
+                                      key: ValueKey('canvas-add-${entry.key}'),
+                                      tooltip: '添加${entry.value}',
+                                      onPressed: widget.workspace.saving
+                                          ? null
+                                          : () => _add(entry.key),
+                                      icon: const Icon(Icons.add, size: 18))
+                                ]))
+                          ])))),
+            const Text('Ctrl+Z 撤销 / Ctrl+Shift+Z 重做\n方向键微调，Shift加快',
+                style: TextStyle(fontSize: 12)),
+          ]));
   Widget _card(DesktopWidgetConfig c) {
     final w = widget.workspace,
         r = w.geometry(c),
@@ -253,7 +257,7 @@ class _DesktopCanvasState extends State<DesktopCanvas> {
         selected = _selected == c.id;
     return Positioned.fromRect(
         key: ValueKey('canvas-position-${c.id}'),
-        rect: r,
+        rect: _displayRect(r),
         child: Semantics(
             label: c.title + (c.positionLocked ? '，已锁定' : ''),
             child: Material(
@@ -275,6 +279,7 @@ class _DesktopCanvasState extends State<DesktopCanvas> {
                         dragStartBehavior: DragStartBehavior.down,
                         onTap: () => setState(() {
                               _selected = c.id;
+                              widget.workspace.selectedComponentId = c.id;
                               _focus.requestFocus();
                             }),
                         onPanStart: w.editing && !c.positionLocked && !w.saving
@@ -316,17 +321,10 @@ class _DesktopCanvasState extends State<DesktopCanvas> {
                                         ? Icons.lock
                                         : Icons.lock_open,
                                     () => w.togglePositionLock(c.id)),
-                                _icon(
-                                    c,
-                                    'delete',
-                                    '删除',
-                                    Icons.close,
-                                    c.positionLocked
-                                        ? null
-                                        : () {
-                                            w.remove(c.id);
-                                            _message('组件已删除，可撤销；业务数据未删除');
-                                          }),
+                                _icon(c, 'delete', '删除', Icons.close, () {
+                                  w.remove(c.id);
+                                  _message('组件已删除，可撤销；业务数据未删除');
+                                }),
                               ] else if (c.positionLocked)
                                 const Padding(
                                     padding: EdgeInsets.all(8),
@@ -376,6 +374,7 @@ class _DesktopCanvasState extends State<DesktopCanvas> {
     _focus.requestFocus();
     setState(() {
       _selected = c.id;
+      widget.workspace.selectedComponentId = c.id;
       _dragId = c.id;
       _before = List.of(widget.workspace.widgets);
       _startRect = widget.workspace.geometry(c);
@@ -385,7 +384,7 @@ class _DesktopCanvasState extends State<DesktopCanvas> {
 
   void _update(DesktopWidgetConfig c, Offset pointer, {bool resizing = false}) {
     if (_startPointer == null || _dragId != c.id) return;
-    final delta = (pointer - _startPointer!) / _scale, r = _startRect!;
+    final delta = _logical(pointer - _startPointer!), r = _startRect!;
     final raw = resizing
         ? Rect.fromLTWH(r.left, r.top, r.width + delta.dx, r.height + delta.dy)
         : r.shift(delta);
@@ -395,7 +394,8 @@ class _DesktopCanvasState extends State<DesktopCanvas> {
         widget.workspace.widgets
             .where((o) => o.id != c.id)
             .map(widget.workspace.geometry),
-        scale: _scale,
+        scale: 1,
+        horizontalScale: _widthFactor,
         bypass: HardwareKeyboard.instance.isShiftPressed,
         resizing: resizing);
     widget.workspace.place(c.id, snap.rect, allowCollision: true);

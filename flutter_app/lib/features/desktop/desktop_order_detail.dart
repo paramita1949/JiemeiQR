@@ -161,13 +161,14 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
         child:
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              padding:
+                  EdgeInsets.symmetric(horizontal: 16, vertical: dense ? 6 : 8),
               child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text('运单 / ${_date(o.orderDate)}',
                         style: Theme.of(context).textTheme.bodySmall),
-                    const SizedBox(height: 8),
+                    SizedBox(height: dense ? 4 : 8),
                     Row(children: [
                       Expanded(
                           child: Text(o.waybillNo,
@@ -182,7 +183,7 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
                                   : Icons.schedule,
                               size: 16))
                     ]),
-                    const SizedBox(height: 12),
+                    SizedBox(height: dense ? 4 : 12),
                     Wrap(spacing: 8, runSpacing: 8, children: [
                       FilledButton.icon(
                           onPressed: _busy
@@ -298,9 +299,9 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
                       .updateOrderItemPicked(itemId: l.item.id, isPicked: v)),
                   onEdit: _editLine)),
           Padding(
-              padding: const EdgeInsets.all(16),
+              padding: EdgeInsets.all(dense ? 4 : 16),
               child: Container(
-                  padding: const EdgeInsets.all(12),
+                  padding: EdgeInsets.all(dense ? 4 : 12),
                   color: colors.surfaceContainerLow,
                   child: Row(children: [
                     const Expanded(child: Text('商品件数合计')),
