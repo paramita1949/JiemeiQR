@@ -917,9 +917,13 @@ class _LanTransferScreenState extends State<LanTransferScreen> {
         setState(() => _receiveStage = _ReceiveStage.error);
       }
     } on InvalidImportDatabaseException {
-      _showSnack('云端备份文件无效');
+      const message = '云端备份无法读取：请确认选择的是完整的姊妹备份文件；本机数据未被覆盖。';
+      _showSnack(message);
       if (mounted) {
-        setState(() => _receiveStage = _ReceiveStage.error);
+        setState(() {
+          _receiveStage = _ReceiveStage.error;
+          _statusText = message;
+        });
       }
     } on BackupSourceMissingException {
       _showSnack('当前数据库不存在，无法恢复');
@@ -1054,9 +1058,11 @@ class _LanTransferScreenState extends State<LanTransferScreen> {
       await override(path, fileName);
       return true;
     }
-    return exportAppFile(path, fileName: fileName,
-      title: '分享洁美备份', text: '洁美备份快照：$fileName',
-      mimeType: 'application/octet-stream');
+    return exportAppFile(path,
+        fileName: fileName,
+        title: '分享洁美备份',
+        text: '洁美备份快照：$fileName',
+        mimeType: 'application/octet-stream');
   }
 
   Future<String?> _pickImportFile() async {

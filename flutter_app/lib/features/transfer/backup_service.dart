@@ -53,6 +53,12 @@ class BackupService {
   });
 
   final String databaseFileName;
+
+  // Local storage may use an absolute desktop path. Portable package entries
+  // must contain only the leaf name, never the sender/receiver machine path.
+  String get _packageDatabaseName => _portableName(databaseFileName);
+  String _portableName(String name) =>
+      p.posix.basename(p.windows.basename(name));
   final DocumentsDirectoryProvider? documentsDirectoryProvider;
   final DatabaseDirectoryProvider? databaseDirectoryProvider;
   final NowProvider? nowProvider;
@@ -61,7 +67,7 @@ class BackupService {
   final int sqliteSchemaVersion;
   static const int maxSnapshotCount = 90;
   static const String aiConfigFileName = 'ai_ocr_config.json';
-  static const String defaultAppVersion = '4.7.17';
+  static const String defaultAppVersion = '4.7.19';
   static const int currentSqliteSchemaVersion = 26;
   static const Duration dailyAutoBackupInterval = Duration(hours: 24);
   static const Duration weeklyAutoBackupInterval = Duration(days: 7);
@@ -304,7 +310,7 @@ class BackupService {
       await sendDir.create(recursive: true);
     }
 
-    final packageDb = File(p.join(sendDir.path, databaseFileName));
+    final packageDb = File(p.join(sendDir.path, _packageDatabaseName));
     await source.copy(packageDb.path);
     String? aiConfigPackagePath;
     final aiConfig = await _aiConfigFile();
@@ -318,7 +324,7 @@ class BackupService {
     final manifest = {
       'type': 'jiemei-transfer',
       'createdAt': now.toIso8601String(),
-      'databaseFileName': databaseFileName,
+      'databaseFileName': _packageDatabaseName,
       'databasePath': packageDb.path,
       'aiConfigPath': aiConfigPackagePath,
       'pairingCode': pairingCode,
@@ -357,7 +363,7 @@ class BackupService {
         'type': 'jiemei-backup-share',
         'version': 1,
         'createdAt': now.toIso8601String(),
-        'databaseFileName': databaseFileName,
+        'databaseFileName': _packageDatabaseName,
         'sourceFileName': p.basename(source.path),
         'appVersion': appVersion,
         'sqliteSchemaVersion': sqliteSchemaVersion,
@@ -367,8 +373,8 @@ class BackupService {
     final archive = Archive()
       ..addFile(
           ArchiveFile('manifest.json', manifestBytes.length, manifestBytes))
-      ..addFile(
-          ArchiveFile(databaseFileName, databaseBytes.length, databaseBytes));
+      ..addFile(ArchiveFile(
+          _packageDatabaseName, databaseBytes.length, databaseBytes));
     final aiConfig = await _aiConfigFile();
     if (await aiConfig.exists()) {
       final aiConfigBytes = await aiConfig.readAsBytes();
@@ -415,7 +421,7 @@ class BackupService {
     for (final file in archive.files) {
       if (file.name == 'manifest.json') {
         manifestFile = file;
-      } else if (p.basename(file.name) == databaseFileName) {
+      } else if (_portableName(file.name) == _packageDatabaseName) {
         databaseFile = file;
       }
     }
@@ -431,6 +437,8 @@ class BackupService {
         throw const FormatException('invalid manifest');
       }
       _checkManifestCompatibility(decoded);
+    } on IncompatibleBackupVersionException {
+      rethrow;
     } on Object {
       throw InvalidImportDatabaseException(incomingPath);
     }
@@ -442,8 +450,8 @@ class BackupService {
           ))
         : Directory(outputDirectoryPath);
     await outputDir.create(recursive: true);
-    final extractedDatabase =
-        File(p.join(outputDir.path, outputFileName ?? databaseFileName));
+    final extractedDatabase = File(p.join(
+        outputDir.path, _portableName(outputFileName ?? _packageDatabaseName)));
     await extractedDatabase.writeAsBytes(
       _archiveContentBytes(databaseFile),
       flush: true,
@@ -475,7 +483,7 @@ class BackupService {
     for (final file in archive.files) {
       if (file.name == 'manifest.json') {
         manifestFile = file;
-      } else if (p.basename(file.name) == databaseFileName) {
+      } else if (_portableName(file.name) == _packageDatabaseName) {
         databaseFile = file;
       } else if (p.basename(file.name) == aiConfigFileName) {
         aiConfigArchiveFile = file;
@@ -508,7 +516,7 @@ class BackupService {
     if (!await tempDir.exists()) {
       await tempDir.create(recursive: true);
     }
-    final extractedDatabase = File(p.join(tempDir.path, databaseFileName));
+    final extractedDatabase = File(p.join(tempDir.path, _packageDatabaseName));
     await extractedDatabase.writeAsBytes(
       _archiveContentBytes(databaseFile),
       flush: true,
@@ -805,6 +813,7 @@ class BackupService {
   }
 
   Future<File> _databaseFile() async {
+    if (p.isAbsolute(databaseFileName)) return File(databaseFileName);
     final databaseDir = await _databaseDirectory();
     return File(p.join(databaseDir.path, databaseFileName));
   }
@@ -886,7 +895,7 @@ class BackupService {
         }
       }
     }
-    final dbInDir = File(p.join(incomingDir.path, databaseFileName));
+    final dbInDir = File(p.join(incomingDir.path, _packageDatabaseName));
     if (await dbInDir.exists()) {
       return dbInDir;
     }

@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:qrscan_flutter/data/app_database.dart';
-import 'package:qrscan_flutter/features/attendance/attendance_screen.dart';
 import 'package:qrscan_flutter/features/base_info/base_info_edit_screen.dart';
 import 'package:qrscan_flutter/features/calendar/outbound_calendar_screen.dart';
 import 'package:qrscan_flutter/features/delivery_plan/delivery_plan_screen.dart';
@@ -57,7 +56,6 @@ const _modules = <String, (String, IconData)>{
   'delivery': ('交货计划', Icons.event_note_outlined),
   'qr': ('QR 箱码', Icons.qr_code_outlined),
   'base': ('基础信息', Icons.edit_note_outlined),
-  'attendance': ('考勤', Icons.badge_outlined),
   'transfer': ('备份传输', Icons.sync_outlined),
   'ai': ('AI 设置', Icons.settings_outlined),
 };
@@ -342,8 +340,6 @@ class _DesktopShellState extends State<DesktopShell> {
                           'qr' => QrEntryScreen(database: widget.database),
                           'base' =>
                             BaseInfoEditScreen(database: widget.database),
-                          'attendance' =>
-                            AttendanceScreen(database: widget.database),
                           'ai' => const AiConfigScreen(),
                           _ => const Center(child: Text('模块不可用')),
                         })));

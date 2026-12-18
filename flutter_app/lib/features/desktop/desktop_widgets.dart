@@ -305,7 +305,6 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
                 'delivery': '交货计划',
                 'qr': 'QR 箱码',
                 'base': '基础信息',
-                'attendance': '考勤',
                 'transfer': '备份与传输'
               }.entries)
                 OutlinedButton(
