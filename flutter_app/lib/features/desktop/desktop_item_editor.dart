@@ -189,7 +189,7 @@ class _DesktopItemEditorState extends State<DesktopItemEditor> {
                             ? '添加商品'
                             : '保存数量'))),
             const SizedBox(height: 16),
-            const Text('保存沿用订单DAO库存校验；只占用待拣库存，不生成出库流水。'),
+            const SizedBox.shrink(),
           ])));
   Widget _editWorkspace(InventoryDetailRow row, double width) {
     final quantity = _quantity(row);

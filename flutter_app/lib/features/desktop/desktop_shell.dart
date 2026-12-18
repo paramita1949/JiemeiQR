@@ -169,73 +169,6 @@ class _DesktopShellState extends State<DesktopShell> {
                   child: Scaffold(
                       body: SafeArea(
                           child: Column(children: [
-                    SizedBox(
-                        height: 68,
-                        child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 24),
-                            child: Row(children: [
-                              Icon(Icons.inventory_2_outlined,
-                                  color: Theme.of(context).colorScheme.primary),
-                              const SizedBox(width: 12),
-                              const Text('洁美',
-                                  style: TextStyle(
-                                      fontSize: 20,
-                                      fontWeight: FontWeight.w600)),
-                              const SizedBox(width: 24),
-                              Expanded(
-                                  child: Text(
-                                      _modules[_module]?.$1 ??
-                                          (_module == 'new-order'
-                                              ? '新建订单'
-                                              : '订单详情'),
-                                      style: const TextStyle(
-                                          fontSize: 16,
-                                          fontWeight: FontWeight.w600))),
-                              IconButton(
-                                  key: const ValueKey('desktop-global-search'),
-                                  tooltip: '全局搜索 · Ctrl+K',
-                                  onPressed: _importing || _workspaces!.saving
-                                      ? null
-                                      : _search,
-                                  icon: const Icon(Icons.search, size: 20)),
-                              PopupMenuButton<String>(
-                                  tooltip: '主题与显示',
-                                  icon: const Icon(Icons.palette_outlined),
-                                  onSelected: (value) {
-                                    if (value == 'more') {
-                                      _appearance();
-                                    } else {
-                                      _action(() => preferences.setAppearance(
-                                          choice: DesktopThemeChoice.values
-                                              .firstWhere(
-                                                  (c) => c.name == value)));
-                                    }
-                                  },
-                                  itemBuilder: (_) => [
-                                        for (final entry in [
-                                          ('blue', '清朗蓝'),
-                                          ('jade', '青瓷绿'),
-                                          ('dark', '深色'),
-                                          ('system', '跟随系统')
-                                        ])
-                                          CheckedPopupMenuItem(
-                                              value: entry.$1,
-                                              checked:
-                                                  preferences.choice.name ==
-                                                      entry.$1,
-                                              child: Text(entry.$2)),
-                                        const PopupMenuItem(
-                                            value: 'more',
-                                            child: Text('显示密度与设置'))
-                                      ]),
-                              IconButton(
-                                  tooltip: '备份传输',
-                                  onPressed: _importing
-                                      ? null
-                                      : () => _navigate('transfer'),
-                                  icon: const Icon(Icons.cloud_sync_outlined)),
-                            ]))),
-                    const Divider(height: 1),
                     Expanded(
                         child: LayoutBuilder(builder: (context, constraints) {
                       final wide = constraints.maxWidth >= 1100;
@@ -246,10 +179,30 @@ class _DesktopShellState extends State<DesktopShell> {
                         const VerticalDivider(width: 1),
                         Expanded(
                             child: Column(children: [
-                          _workspaceStrip(context),
+                          if (_module == 'home')
+                            _workspaceStrip(context)
+                          else
+                            Align(
+                                alignment: Alignment.centerLeft,
+                                child: TextButton.icon(
+                                    key:
+                                        const ValueKey('desktop-return-canvas'),
+                                    onPressed: _importing
+                                        ? null
+                                        : () => setState(() {
+                                              _workspaces!.active.task.goBack();
+                                              _revision++;
+                                            }),
+                                    icon:
+                                        const Icon(Icons.arrow_back, size: 18),
+                                    label: Text(
+                                        _workspaces!.active.task.returnModule ==
+                                                null
+                                            ? '返回控制台'
+                                            : '返回来源'))),
                           Expanded(
                               child: _importing && _module != 'transfer'
-                                  ? const Center(child: Text('正在更换数据库…'))
+                                  ? const Center(child: Text('正在导入…'))
                                   : KeyedSubtree(
                                       key: _module == 'transfer'
                                           ? const ValueKey('desktop-transfer')
@@ -270,169 +223,258 @@ class _DesktopShellState extends State<DesktopShell> {
         });
   }
 
-  Widget _navigation(BuildContext context, bool wide) => Semantics(
-      container: true,
-      label: '功能模块导航',
-      child: ListView(
-          key: const ValueKey('desktop-module-navigation'),
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          children: [
-            for (final entry in _modules.entries)
+  Widget _navigation(BuildContext context, bool wide) {
+    final colors = Theme.of(context).colorScheme;
+    return Semantics(
+        container: true,
+        label: '功能模块导航',
+        child: ColoredBox(
+            key: const ValueKey('desktop-module-navigation'),
+            color: colors.surface,
+            child: Column(children: [
+              SizedBox(
+                  height: 64,
+                  child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: Row(
+                          mainAxisAlignment: wide
+                              ? MainAxisAlignment.start
+                              : MainAxisAlignment.center,
+                          children: [
+                            Icon(Icons.inventory_2_outlined,
+                                size: 22, color: colors.primary),
+                            if (wide) ...[
+                              const SizedBox(width: 10),
+                              const Text('洁美',
+                                  style: TextStyle(
+                                      fontSize: 20,
+                                      fontWeight: FontWeight.w600))
+                            ],
+                          ]))),
+              Expanded(
+                  child: ListView(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      children: [
+                    for (final entry in _modules.entries)
+                      Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 2),
+                          child: Tooltip(
+                              message: entry.value.$1,
+                              child: TextButton(
+                                  key: ValueKey('desktop-nav-${entry.key}'),
+                                  style: TextButton.styleFrom(
+                                      minimumSize: Size(0, wide ? 44 : 52),
+                                      padding: EdgeInsets.symmetric(
+                                          horizontal: wide ? 12 : 4,
+                                          vertical: 10),
+                                      shape: RoundedRectangleBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(8)),
+                                      backgroundColor: _module == entry.key
+                                          ? colors.primaryContainer
+                                          : null,
+                                      foregroundColor: _module == entry.key
+                                          ? colors.onPrimaryContainer
+                                          : colors.onSurfaceVariant),
+                                  onPressed: _importing || _workspaces!.saving
+                                      ? null
+                                      : () => _navigate(entry.key),
+                                  child: wide
+                                      ? Row(children: [
+                                          Icon(entry.value.$2, size: 20),
+                                          const SizedBox(width: 12),
+                                          Expanded(child: Text(entry.value.$1))
+                                        ])
+                                      : Column(children: [
+                                          Icon(entry.value.$2, size: 20),
+                                          const SizedBox(height: 4),
+                                          Text(entry.value.$1,
+                                              style:
+                                                  const TextStyle(fontSize: 10))
+                                        ])))),
+                  ])),
+              const Divider(height: 1),
               Padding(
+                  key: const ValueKey('desktop-sidebar-tools'),
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                  child: Tooltip(
-                      message: entry.value.$1,
-                      child: TextButton(
-                        key: ValueKey('desktop-nav-${entry.key}'),
-                        style: TextButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 5, vertical: 12),
-                            backgroundColor: _module == entry.key
-                                ? Theme.of(context).colorScheme.primaryContainer
-                                : null,
-                            foregroundColor: _module == entry.key
-                                ? Theme.of(context)
-                                    .colorScheme
-                                    .onPrimaryContainer
-                                : Theme.of(context)
-                                    .colorScheme
-                                    .onSurfaceVariant),
-                        onPressed: _importing || _workspaces!.saving
-                            ? null
-                            : () => _navigate(entry.key),
-                        child: wide
-                            ? Row(children: [
-                                Icon(entry.value.$2, size: 20),
-                                const SizedBox(width: 10),
-                                Expanded(child: Text(entry.value.$1))
-                              ])
-                            : Column(children: [
-                                Icon(entry.value.$2, size: 20),
-                                const SizedBox(height: 5),
-                                Text(entry.value.$1,
-                                    style: const TextStyle(fontSize: 10))
-                              ]),
-                      ))),
-          ]));
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        TextButton(
+                            key: const ValueKey('desktop-global-search'),
+                            style: TextButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 12, vertical: 12)),
+                            onPressed: _importing || _workspaces!.saving
+                                ? null
+                                : _search,
+                            child: Tooltip(
+                                message: '全局搜索 · Ctrl+K',
+                                child: wide
+                                    ? const Row(children: [
+                                        Icon(Icons.search, size: 20),
+                                        SizedBox(width: 12),
+                                        Text('全局搜索')
+                                      ])
+                                    : const Icon(Icons.search, size: 20))),
+                        PopupMenuButton<String>(
+                            tooltip: '主题与显示',
+                            onSelected: (value) {
+                              if (value == 'more') {
+                                _appearance();
+                              } else {
+                                _action(() => _preferences!.setAppearance(
+                                    choice: DesktopThemeChoice.values
+                                        .firstWhere((c) => c.name == value)));
+                              }
+                            },
+                            itemBuilder: (_) => [
+                                  for (final entry in [
+                                    ('blue', '清朗蓝'),
+                                    ('jade', '青瓷绿'),
+                                    ('dark', '深色'),
+                                    ('system', '跟随系统')
+                                  ])
+                                    CheckedPopupMenuItem(
+                                        value: entry.$1,
+                                        checked: _preferences!.choice.name ==
+                                            entry.$1,
+                                        child: Text(entry.$2)),
+                                  const PopupMenuItem(
+                                      value: 'more', child: Text('显示密度与设置')),
+                                ],
+                            child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 12, vertical: 12),
+                                child: wide
+                                    ? Row(children: [
+                                        Icon(Icons.palette_outlined,
+                                            size: 20, color: colors.primary),
+                                        const SizedBox(width: 12),
+                                        const Text('主题与显示')
+                                      ])
+                                    : Icon(Icons.palette_outlined,
+                                        size: 20, color: colors.primary))),
+                      ])),
+            ])));
+  }
 
   Widget _workspaceStrip(BuildContext context) {
     final collection = _workspaces!, colors = Theme.of(context).colorScheme;
-    return Column(mainAxisSize: MainAxisSize.min, children: [
-      Container(
-          color: colors.surfaceContainerLow,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          child: Row(children: [
-            Expanded(
-                child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(children: [
-                      for (final entry in collection.entries)
-                        Padding(
-                            padding: const EdgeInsets.only(right: 6),
-                            child:
-                                Row(mainAxisSize: MainAxisSize.min, children: [
-                              Semantics(
-                                  selected: collection.activeId == entry.id,
-                                  button: true,
-                                  label:
-                                      '工作台 ${entry.title}${entry.dirty ? '，未保存' : ''}',
-                                  child: TextButton.icon(
-                                      key: ValueKey(
-                                          'desktop-workspace-${entry.id}'),
-                                      style: TextButton.styleFrom(
-                                          backgroundColor:
-                                              collection.activeId == entry.id
-                                                  ? colors.primaryContainer
-                                                  : null,
-                                          foregroundColor:
-                                              collection.activeId == entry.id
-                                                  ? colors.onPrimaryContainer
-                                                  : colors.onSurfaceVariant),
-                                      onPressed: _importing || collection.saving
-                                          ? null
-                                          : () => collection.select(entry.id),
-                                      icon: Icon(
-                                          entry.layout.editing
-                                              ? Icons.edit_outlined
-                                              : Icons.dashboard_outlined,
-                                          size: 17),
-                                      label:
-                                          Text(entry.title + (entry.dirty ? ' ·' : '')))),
-                              PopupMenuButton<String>(
-                                  tooltip: '工作台 ${entry.title} 操作',
-                                  enabled: !_importing &&
-                                      !collection.saving &&
-                                      !collection.locked,
-                                  iconSize: 16,
-                                  onSelected: (value) {
-                                    if (value == 'rename') {
-                                      _renameWorkspace(entry);
-                                    } else if (value == 'clone') {
-                                      _action(() => collection.clone(entry.id));
-                                    } else if (value == 'close') {
-                                      _closeWorkspace(entry);
-                                    } else {
-                                      _action(() => collection.reorder(
-                                          entry.id, value == 'left' ? -1 : 1));
-                                    }
-                                  },
-                                  itemBuilder: (_) => [
-                                        const PopupMenuItem(
-                                            value: 'rename',
-                                            child: Text('重命名')),
-                                        const PopupMenuItem(
-                                            value: 'clone',
-                                            child: Text('复制布局到新工作台')),
-                                        PopupMenuItem(
-                                            value: 'left',
-                                            enabled:
-                                                collection.entries.first.id !=
-                                                    entry.id,
-                                            child: const Text('左移')),
-                                        PopupMenuItem(
-                                            value: 'right',
-                                            enabled:
-                                                collection.entries.last.id !=
-                                                    entry.id,
-                                            child: const Text('右移')),
-                                        PopupMenuItem(
-                                            value: 'close',
-                                            enabled:
-                                                collection.entries.length > 1,
-                                            child: const Text('关闭工作台')),
-                                      ]),
-                            ])),
-                    ]))),
-            if (_module == 'home') _toolbar(context, _workspace!),
-            IconButton(
-                key: const ValueKey('desktop-add-workspace'),
-                tooltip: '新建工作台',
-                onPressed: _importing ||
-                        collection.saving ||
-                        collection.locked ||
-                        collection.entries.length >= 12
-                    ? null
-                    : () => _createWorkspace(context),
-                icon: const Icon(Icons.add)),
-            if (_module != 'home')
-              TextButton.icon(
-                  key: const ValueKey('desktop-return-canvas'),
-                  onPressed: _importing
-                      ? null
-                      : () => setState(() {
-                            _workspaces!.active.task.goBack();
-                            _revision++;
-                          }),
-                  icon: const Icon(Icons.arrow_back, size: 18),
-                  label: Text(_workspaces!.active.task.returnModule == null
-                      ? '返回控制台'
-                      : '返回来源')),
-          ])),
-      if (collection.warning != null)
-        Padding(
-            padding: const EdgeInsets.all(8), child: Text(collection.warning!)),
-    ]);
+    return Column(
+        key: const ValueKey('desktop-console-tabs'),
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+              color: colors.surfaceContainerLow,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              child: Row(children: [
+                Expanded(
+                    child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(children: [
+                          for (final entry in collection.entries)
+                            Padding(
+                                padding: const EdgeInsets.only(right: 6),
+                                child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Semantics(
+                                          selected:
+                                              collection.activeId == entry.id,
+                                          button: true,
+                                          label:
+                                              '工作台 ${entry.title}${entry.dirty ? '，未保存' : ''}',
+                                          child: TextButton.icon(
+                                              key: ValueKey(
+                                                  'desktop-workspace-${entry.id}'),
+                                              style: TextButton.styleFrom(
+                                                  backgroundColor: collection
+                                                              .activeId ==
+                                                          entry.id
+                                                      ? colors.primaryContainer
+                                                      : null,
+                                                  foregroundColor:
+                                                      collection.activeId ==
+                                                              entry.id
+                                                          ? colors
+                                                              .onPrimaryContainer
+                                                          : colors
+                                                              .onSurfaceVariant),
+                                              onPressed: _importing ||
+                                                      collection.saving
+                                                  ? null
+                                                  : () =>
+                                                      collection.select(entry.id),
+                                              icon: Icon(entry.layout.editing ? Icons.edit_outlined : Icons.dashboard_outlined, size: 17),
+                                              label: Text(entry.title + (entry.dirty ? ' ·' : '')))),
+                                      PopupMenuButton<String>(
+                                          tooltip: '工作台 ${entry.title} 操作',
+                                          enabled: !_importing &&
+                                              !collection.saving &&
+                                              !collection.locked,
+                                          iconSize: 16,
+                                          onSelected: (value) {
+                                            if (value == 'rename') {
+                                              _renameWorkspace(entry);
+                                            } else if (value == 'clone') {
+                                              _action(() =>
+                                                  collection.clone(entry.id));
+                                            } else if (value == 'close') {
+                                              _closeWorkspace(entry);
+                                            } else {
+                                              _action(() => collection.reorder(
+                                                  entry.id,
+                                                  value == 'left' ? -1 : 1));
+                                            }
+                                          },
+                                          itemBuilder: (_) => [
+                                                const PopupMenuItem(
+                                                    value: 'rename',
+                                                    child: Text('重命名')),
+                                                const PopupMenuItem(
+                                                    value: 'clone',
+                                                    child: Text('复制布局到新工作台')),
+                                                PopupMenuItem(
+                                                    value: 'left',
+                                                    enabled: collection
+                                                            .entries.first.id !=
+                                                        entry.id,
+                                                    child: const Text('左移')),
+                                                PopupMenuItem(
+                                                    value: 'right',
+                                                    enabled: collection
+                                                            .entries.last.id !=
+                                                        entry.id,
+                                                    child: const Text('右移')),
+                                                PopupMenuItem(
+                                                    value: 'close',
+                                                    enabled: collection
+                                                            .entries.length >
+                                                        1,
+                                                    child: const Text('关闭工作台')),
+                                              ]),
+                                    ])),
+                        ]))),
+                if (_module == 'home') _toolbar(context, _workspace!),
+                IconButton(
+                    key: const ValueKey('desktop-add-workspace'),
+                    tooltip: '新建工作台',
+                    onPressed: _importing ||
+                            collection.saving ||
+                            collection.locked ||
+                            collection.entries.length >= 12
+                        ? null
+                        : () => _createWorkspace(context),
+                    icon: const Icon(Icons.add)),
+              ])),
+          if (collection.warning != null)
+            Padding(
+                padding: const EdgeInsets.all(8),
+                child: Text(collection.warning!)),
+        ]);
   }
 
   Future<void> _createWorkspace(BuildContext context) async {
@@ -683,7 +725,7 @@ class _DesktopShellState extends State<DesktopShell> {
             builder: (context, snapshot) {
               if (snapshot.hasError) {
                 return const Center(
-                    child: Text('数据目录不可用，请检查 JIEMEI_DATA_DIR。'));
+                    child: Text('数据目录不可用，请检查文件权限。'));
               }
               if (!snapshot.hasData) {
                 return const Center(child: CircularProgressIndicator());

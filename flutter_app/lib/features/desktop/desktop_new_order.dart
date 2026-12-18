@@ -350,13 +350,6 @@ class _DesktopNewOrderWorkspaceState extends State<DesktopNewOrderWorkspace> {
                             _progress = null;
                           });
                         }),
-                  const SizedBox(height: 24),
-                  const Divider(),
-                  const SizedBox(height: 16),
-                  Text('操作顺序', style: Theme.of(context).textTheme.titleSmall),
-                  const SizedBox(height: 8),
-                  const Text(
-                      '1  创建订单，不扣库存\n2  添加产品并核对批号\n3  拣货完成后确认出库\n\n未保存输入会保留在当前工作台，切换标签再回来可继续。'),
                 ])));
     return CallbackShortcuts(
         bindings: {

@@ -165,7 +165,10 @@ class DesktopWorkspaceCollection extends ChangeNotifier {
             }
             result._attach(DesktopWorkspaceEntry(
                 id: item['id'],
-                title: item['title'],
+                title: ['a', 'b', 'c'].contains(item['id']) &&
+                        item['title'] == (item['id'] as String).toUpperCase()
+                    ? '工作台 ${['a', 'b', 'c'].indexOf(item['id']) + 1}'
+                    : item['title'],
                 layout: layout,
                 extra: item));
           }
@@ -201,7 +204,9 @@ class DesktopWorkspaceCollection extends ChangeNotifier {
                 throw const FormatException('旧布局格式错误');
               }
               result._attach(DesktopWorkspaceEntry(
-                  id: id, title: id.toUpperCase(), layout: layout));
+                  id: id,
+                  title: '工作台 ${['a', 'b', 'c'].indexOf(id) + 1}',
+                  layout: layout));
             }
           }
         }

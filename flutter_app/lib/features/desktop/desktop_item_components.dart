@@ -67,9 +67,6 @@ class DesktopItemStockComponent extends StatelessWidget {
                         icon: const Icon(Icons.open_in_new, size: 18),
                         label: const Text('打开批号库存'))
                   ],
-                  const SizedBox(height: 8),
-                  Text('占用与冻结可能重叠；分条比较，不将三者相加当成实物总数。',
-                      style: Theme.of(context).textTheme.bodySmall),
                 ])));
   }
 }
@@ -123,12 +120,6 @@ class DesktopItemChangeComponent extends StatelessWidget {
                     Text(
                         '板箱换算 ${next ~/ math.max(board, 1)} 板 + ${next % math.max(board, 1)} 箱')
                   ],
-                  const SizedBox(height: 8),
-                  Text(
-                      isDone
-                          ? '已完成运单更正走原DAO库存事务，不按待拣预留估算。'
-                          : '待拣保存调整占用，不扣减实物、不生成出库流水。',
-                      style: Theme.of(context).textTheme.bodySmall),
                   if (!isDone && next != null)
                     Text(
                         '预估保存后可用 ${math.max(0, row.availableBoxes - delta!)} 箱（尚未提交）',
@@ -198,7 +189,7 @@ class DesktopItemOrderComponent extends StatelessWidget {
                   const SizedBox(height: 16),
                   Text('$total 件',
                       style: Theme.of(context).textTheme.headlineMedium),
-                  Text('${rows.length} 条商品 · 输入预览，非已保存结果',
+                  Text('${rows.length} 条商品 · 未保存',
                       style: Theme.of(context).textTheme.bodySmall),
                   const SizedBox(height: 16),
                   if (rows.isEmpty) const Text('当前运单暂无商品，选择批号后预览。'),
@@ -229,9 +220,6 @@ class DesktopItemOrderComponent extends StatelessWidget {
                   ],
                   if (rows.length > 8)
                     Text('另有 ${rows.length - 8} 条商品，完整明细见运单表格。'),
-                  const Divider(),
-                  Text('只比较件数；批号日期编码不当作业务日期。',
-                      style: Theme.of(context).textTheme.bodySmall),
                 ])));
   }
 }

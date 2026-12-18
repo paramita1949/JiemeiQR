@@ -120,7 +120,7 @@ class _DesktopDeliveryWorkspaceState extends State<DesktopDeliveryWorkspace> {
             context: context,
             builder: (c) => AlertDialog(
                     title: const Text('放弃本次复核？'),
-                    content: const Text('尚未生成记录。只清除当前工作台的识别草稿，不影响订单、库存和已有计划。'),
+                    content: const Text('尚未生成记录。只清除当前工作台的识别草稿，'),
                     actions: [
                       TextButton(
                           onPressed: () => Navigator.pop(c, false),
@@ -374,7 +374,7 @@ class _DesktopDeliveryWorkspaceState extends State<DesktopDeliveryWorkspace> {
                                     child: Text('原图已移动或不可用。已保存记录不受影响。'))))))),
         const Padding(
             padding: EdgeInsets.all(12),
-            child: Text('原图仅供复核 · 可滚轮缩放', style: TextStyle(fontSize: 12))),
+            child: Text('原图', style: TextStyle(fontSize: 12))),
       ]));
   List<_PlanLine> _lines(DeliveryPlanRecordDetail? detail) => _draft != null
       ? [

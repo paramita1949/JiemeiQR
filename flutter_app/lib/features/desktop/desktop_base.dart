@@ -265,7 +265,7 @@ class _DesktopBaseWorkspaceState extends State<DesktopBaseWorkspace> {
                           rows
                               .fold<int>(0, (n, r) => n + r.frozenBoxes)
                               .toString(),
-                          '当前状态，不伪造历史数据'),
+                          ''),
                     ]),
                     const SizedBox(height: 12),
                     if (_error != null)

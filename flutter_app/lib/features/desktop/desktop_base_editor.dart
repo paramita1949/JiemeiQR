@@ -272,7 +272,7 @@ class _DesktopBaseEditorState extends State<DesktopBaseEditor> {
                             }
                           }),
                       const SizedBox(height: 12),
-                      const Text('保存仅提交资料；编辑实物数量由原DAO根据流水反算初始库存，不删除或改写出库流水。'),
+                      const SizedBox.shrink(),
                       if (_error != null)
                         Padding(
                             padding: const EdgeInsets.only(top: 12),

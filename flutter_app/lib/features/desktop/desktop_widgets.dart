@@ -144,42 +144,17 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
             onOpenOrders: () => _open('orders', config.id),
             onOpenInventory: () => _open('inventory', config.id));
       case 'time-tools':
-        return Padding(
-            padding: const EdgeInsets.all(16),
-            child:
-                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('工作台订单日期', style: Theme.of(context).textTheme.titleMedium),
-              const SizedBox(height: 12),
-              DesktopDateControl(
-                  value: widget.taskContext?.dateRange,
-                  label: '日期范围',
-                  onChanged: (r) =>
-                      setState(() => widget.taskContext?.dateRange = r)),
-              const SizedBox(height: 12),
-              Wrap(spacing: 8, runSpacing: 8, children: [
-                for (final (label, days) in [
-                  ('今天', 0),
-                  ('近 7 天', 6),
-                  ('近 30 天', 29)
-                ])
-                  ActionChip(
-                      label: Text(label),
-                      onPressed: () {
-                        final day = desktopDay(DateTime.now());
-                        setState(() => widget.taskContext?.dateRange =
-                            DateTimeRange(
-                                start: day.subtract(Duration(days: days)),
-                                end: day));
-                      })
-              ]),
-              const SizedBox(height: 12),
-              Text('筛选本工作台订单预览与工作区；趋势卡保留其标明的独立统计口径',
-                  style: Theme.of(context).textTheme.bodySmall),
-            ]));
+        return DesktopDateControl(
+            compact: widget.workspace.geometry(config).height < 540,
+            value: widget.taskContext?.dateRange,
+            label: '订单日期',
+            onChanged: (range) =>
+                setState(() => widget.taskContext?.dateRange = range));
       case 'date-range':
         return DesktopDatePanel(
+          compact: widget.workspace.geometry(config).height < 540,
           value: widget.taskContext?.dateRange,
-          title: '工作台时间 · 订单/出库筛选',
+          title: '日期范围',
           onApply: (range) {
             setState(() {
               widget.taskContext?.dateRange = range;
@@ -265,6 +240,7 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
   int _offset = 0, _generation = 0, _detailRevision = 0;
   bool _loading = true, _failed = false;
   String _view = 'orders';
+  bool _showFilters = false;
   @override
   void initState() {
     super.initState();
@@ -350,180 +326,163 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
       builder: (context, viewport) => Column(children: [
-            Card(
-                margin: const EdgeInsets.all(12),
-                child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          SizedBox(
-                              width: viewport.maxWidth >= 900 ? 240 : 180,
-                              child: TextField(
-                                  controller: _search,
-                                  decoration: const InputDecoration(
-                                      labelText: '运单／商家／产品／批号',
-                                      prefixIcon: Icon(Icons.search),
-                                      isDense: true),
-                                  onChanged: (_) {
-                                    _offset = 0;
-                                    _rememberContext();
-                                    _debounce?.cancel();
-                                    _debounce = Timer(
-                                        const Duration(milliseconds: 250), () {
-                                      if (mounted) {
-                                        setState(() {
-                                          _offset = 0;
-                                          _watch();
-                                        });
-                                      }
-                                    });
-                                  })),
-                          DropdownButton<OrderStatus?>(
-                              value: _status,
-                              hint: const Text('全部状态'),
-                              items: [
-                                const DropdownMenuItem(
-                                    value: null, child: Text('全部状态')),
-                                for (final status in OrderStatus.values)
-                                  DropdownMenuItem(
-                                      value: status,
-                                      child: Text(desktopOrderStatus(status)))
-                              ],
-                              onChanged: (v) => setState(() {
-                                    _status = v;
-                                    _offset = 0;
-                                    _watch();
-                                  })),
-                          DesktopDateControl(
-                              value: widget.taskContext?.dateRange,
-                              onChanged: (range) => setState(() {
-                                    widget.taskContext?.dateRange = range;
-                                    _offset = 0;
-                                    _watch();
-                                  })),
-                          if (viewport.maxWidth >= 900)
-                            for (final entry in [
-                              ('加急', widget.taskContext?.urgentOnly ?? false),
-                              (
-                                '异常',
-                                widget.taskContext?.exceptionOnly ?? false
-                              ),
-                              ('已拣商品', widget.taskContext?.pickedOnly ?? false)
-                            ])
-                              FilterChip(
-                                  label: Text(entry.$1),
-                                  selected: entry.$2,
-                                  onSelected: (value) => setState(() {
-                                        if (entry.$1 == '加急') {
-                                          widget.taskContext?.urgentOnly =
-                                              value;
-                                        } else if (entry.$1 == '异常') {
-                                          widget.taskContext?.exceptionOnly =
-                                              value;
-                                        } else {
-                                          widget.taskContext?.pickedOnly =
-                                              value;
+            Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                child: Row(children: [
+                  const Expanded(
+                      child: Text('订单信息',
+                          key: ValueKey('desktop-order-heading'),
+                          style: TextStyle(
+                              fontSize: 20, fontWeight: FontWeight.w600))),
+                  IconButton(
+                      tooltip: '刷新订单与详情',
+                      icon: const Icon(Icons.refresh, size: 20),
+                      onPressed: () => setState(() {
+                            _detailRevision++;
+                            _watch();
+                          })),
+                  const SizedBox(width: 8),
+                  FilledButton.icon(
+                      onPressed: widget.onNewOrder,
+                      icon: const Icon(Icons.add, size: 18),
+                      label: const Text('新建运单')),
+                ])),
+            Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(children: [
+                        Flexible(
+                            child: ConstrainedBox(
+                                constraints:
+                                    const BoxConstraints(maxWidth: 480),
+                                child: TextField(
+                                    controller: _search,
+                                    decoration: const InputDecoration(
+                                        labelText: '运单／商家／产品／批号',
+                                        prefixIcon:
+                                            Icon(Icons.search, size: 20)),
+                                    onChanged: (_) {
+                                      _offset = 0;
+                                      _rememberContext();
+                                      _debounce?.cancel();
+                                      _debounce = Timer(
+                                          const Duration(milliseconds: 250),
+                                          () {
+                                        if (mounted) {
+                                          setState(() {
+                                            _offset = 0;
+                                            _watch();
+                                          });
                                         }
-                                        _offset = 0;
-                                        _watch();
-                                      })),
-                          if (widget.taskContext?.linkedOrderId != null ||
-                              widget.taskContext?.linkedBatchId != null)
-                            InputChip(
+                                      });
+                                    }))),
+                        const SizedBox(width: 12),
+                        TextButton.icon(
+                            key: const ValueKey('desktop-order-more-filters'),
+                            onPressed: () =>
+                                setState(() => _showFilters = !_showFilters),
+                            icon: Icon(
+                                _showFilters
+                                    ? Icons.expand_less
+                                    : Icons.filter_alt_outlined,
+                                size: 18),
+                            label: Text(_showFilters
+                                ? '收起筛选'
+                                : _activeFilterCount == 0
+                                    ? '筛选'
+                                    : '筛选 ($_activeFilterCount)')),
+                      ]),
+                      if (_showFilters)
+                        Padding(
+                            padding: const EdgeInsets.only(top: 12),
+                            child: Wrap(
+                                spacing: 12,
+                                runSpacing: 8,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  SizedBox(
+                                      width: 150,
+                                      child:
+                                          DropdownButtonFormField<OrderStatus?>(
+                                              initialValue: _status,
+                                              decoration: const InputDecoration(
+                                                  labelText: '订单状态'),
+                                              items: [
+                                                const DropdownMenuItem(
+                                                    value: null,
+                                                    child: Text('全部状态')),
+                                                for (final status
+                                                    in OrderStatus.values)
+                                                  DropdownMenuItem(
+                                                      value: status,
+                                                      child: Text(
+                                                          desktopOrderStatus(
+                                                              status)))
+                                              ],
+                                              onChanged: (v) => setState(() {
+                                                    _status = v;
+                                                    _offset = 0;
+                                                    _watch();
+                                                  }))),
+                                  for (final entry in [
+                                    (
+                                      '加急',
+                                      widget.taskContext?.urgentOnly ?? false
+                                    ),
+                                    (
+                                      '异常',
+                                      widget.taskContext?.exceptionOnly ?? false
+                                    ),
+                                    (
+                                      '已拣商品',
+                                      widget.taskContext?.pickedOnly ?? false
+                                    )
+                                  ])
+                                    FilterChip(
+                                        label: Text(entry.$1),
+                                        selected: entry.$2,
+                                        onSelected: (value) => setState(() {
+                                              if (entry.$1 == '加急') {
+                                                widget.taskContext?.urgentOnly =
+                                                    value;
+                                              } else if (entry.$1 == '异常') {
+                                                widget.taskContext
+                                                    ?.exceptionOnly = value;
+                                              } else {
+                                                widget.taskContext?.pickedOnly =
+                                                    value;
+                                              }
+                                              _offset = 0;
+                                              _watch();
+                                            })),
+                                ])),
+                      if (!_showFilters && _activeFilterCount > 0)
+                        Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: Text(_filterSummary,
+                                style: Theme.of(context).textTheme.bodySmall)),
+                      if (widget.taskContext?.linkedOrderId != null ||
+                          widget.taskContext?.linkedBatchId != null)
+                        Align(
+                            alignment: Alignment.centerLeft,
+                            child: InputChip(
                                 label: const Text('关联对象'),
                                 onDeleted: () => setState(() {
                                       widget.taskContext?.linkedOrderId = null;
                                       widget.taskContext?.linkedBatchId = null;
+                                      _offset = 0;
                                       _watch();
-                                    })),
-                          if (viewport.maxWidth < 900)
-                            PopupMenuButton<String>(
-                                tooltip: '订单筛选与视图',
-                                icon: const Icon(Icons.filter_alt_outlined),
-                                onSelected: (value) => setState(() {
-                                      if (value == 'urgent') {
-                                        widget.taskContext?.urgentOnly =
-                                            !(widget.taskContext?.urgentOnly ??
-                                                false);
-                                      }
-                                      if (value == 'exception') {
-                                        widget.taskContext?.exceptionOnly =
-                                            !(widget.taskContext
-                                                    ?.exceptionOnly ??
-                                                false);
-                                      }
-                                      if (value == 'picked') {
-                                        widget.taskContext?.pickedOnly =
-                                            !(widget.taskContext?.pickedOnly ??
-                                                false);
-                                      }
-                                      if (value == 'orders' ||
-                                          value == 'restock' ||
-                                          value == 'picked-view') {
-                                        _view = value;
-                                      }
-                                      _watch();
-                                    }),
-                                itemBuilder: (_) => [
-                                      CheckedPopupMenuItem(
-                                          value: 'urgent',
-                                          checked:
-                                              widget.taskContext?.urgentOnly ??
-                                                  false,
-                                          child: const Text('仅加急')),
-                                      CheckedPopupMenuItem(
-                                          value: 'exception',
-                                          checked: widget
-                                                  .taskContext?.exceptionOnly ??
-                                              false,
-                                          child: const Text('仅异常')),
-                                      CheckedPopupMenuItem(
-                                          value: 'picked',
-                                          checked:
-                                              widget.taskContext?.pickedOnly ??
-                                                  false,
-                                          child: const Text('含已拣商品')),
-                                      const PopupMenuItem(
-                                          value: 'orders', child: Text('运单列表')),
-                                      const PopupMenuItem(
-                                          value: 'restock',
-                                          child: Text('待补货汇总')),
-                                      const PopupMenuItem(
-                                          value: 'picked-view',
-                                          child: Text('已拣汇总')),
-                                    ]),
-                          if (viewport.maxWidth >= 900)
-                            FilledButton.icon(
-                                onPressed: widget.onNewOrder,
-                                icon: const Icon(Icons.add),
-                                label: const Text('新建运单'))
-                          else
-                            IconButton(
-                                tooltip: '新建运单',
-                                onPressed: widget.onNewOrder,
-                                icon: const Icon(Icons.add)),
-                          IconButton(
-                              tooltip: '刷新订单与详情',
-                              icon: const Icon(Icons.refresh),
-                              onPressed: () => setState(() {
-                                    _detailRevision++;
-                                    _watch();
-                                  })),
-                        ]))),
-            if (viewport.maxWidth >= 1000)
-              Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                  child: Row(children: [
-                    SegmentedButton<String>(
+                                    }))),
+                    ])),
+            Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: SegmentedButton<String>(
                         segments: const [
-                          ButtonSegment(
-                              value: 'orders',
-                              label: Text('运单列表'),
-                              icon: Icon(Icons.receipt_long_outlined)),
+                          ButtonSegment(value: 'orders', label: Text('运单列表')),
                           ButtonSegment(value: 'restock', label: Text('待补货汇总')),
                           ButtonSegment(
                               value: 'picked-view', label: Text('已拣汇总'))
@@ -531,53 +490,83 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
                         selected: {
                           _view
                         },
-                        onSelectionChanged: (values) =>
-                            setState(() => _view = values.first)),
-                    const SizedBox(width: 16),
-                    Expanded(
-                        child: Text('按时间与业务状态查询 · 商品和批号可关联库存',
-                            style: Theme.of(context).textTheme.bodySmall))
-                  ])),
+                        onSelectionChanged: (values) => setState(() {
+                              _view = values.first;
+                              _rememberContext();
+                            })))),
+            if (viewport.maxWidth < 1100)
+              Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                  child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: DesktopDateControl(
+                          value: widget.taskContext?.dateRange,
+                          label: '订单日期',
+                          onChanged: (range) => setState(() {
+                                widget.taskContext?.dateRange = range;
+                                _offset = 0;
+                                _watch();
+                              })))),
             Expanded(
-                child: _view != 'orders'
-                    ? _aggregates()
-                    : _loading
-                        ? const Center(child: CircularProgressIndicator())
-                        : _failed
-                            ? _error('订单读取失败，请点击刷新重试。')
-                            : LayoutBuilder(builder: (context, constraints) {
-                                final list = _list();
-                                final selected = _selected;
-                                final detail = selected == null
-                                    ? const Center(
-                                        child: Text('暂无订单，新增订单或调整筛选。'))
-                                    : DesktopOrderDetail(
-                                        key: ValueKey(
-                                            'native-detail-$selected-$_detailRevision'),
-                                        database: widget.database,
-                                        onOpenBatch: widget.onOpenBatch,
-                                        task: widget.taskContext,
-                                        orderId: selected,
-                                        onFinished: (deleted) =>
-                                            _onOrderFinished(
-                                                selected, deleted));
-                                if (constraints.maxWidth < 600) {
-                                  return Column(children: [
-                                    SizedBox(height: 170, child: list),
-                                    const Divider(height: 1),
-                                    Expanded(child: detail)
-                                  ]);
-                                }
-                                return Row(children: [
-                                  SizedBox(
-                                      width: constraints.maxWidth >= 1100
-                                          ? 288
-                                          : 220,
-                                      child: list),
-                                  const VerticalDivider(width: 1),
-                                  Expanded(child: detail)
-                                ]);
-                              })),
+                child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                  if (viewport.maxWidth >= 1100)
+                    SizedBox(
+                        width: 304,
+                        child: Card(
+                            margin: const EdgeInsets.fromLTRB(16, 0, 8, 8),
+                            child: SingleChildScrollView(
+                                child: DesktopDatePanel(
+                                    value: widget.taskContext?.dateRange,
+                                    title: '订单日期',
+                                    onApply: (range) => setState(() {
+                                          widget.taskContext?.dateRange = range;
+                                          _offset = 0;
+                                          _watch();
+                                        }))))),
+                  Expanded(
+                      child: _view != 'orders'
+                          ? _aggregates()
+                          : _loading
+                              ? const Center(child: CircularProgressIndicator())
+                              : _failed
+                                  ? _error('订单读取失败，请点击刷新重试。')
+                                  : LayoutBuilder(
+                                      builder: (context, constraints) {
+                                      final list = _list();
+                                      final selected = _selected;
+                                      final detail = selected == null
+                                          ? const Center(
+                                              child: Text('暂无订单，新增订单或调整筛选。'))
+                                          : DesktopOrderDetail(
+                                              key: ValueKey(
+                                                  'native-detail-$selected-$_detailRevision'),
+                                              database: widget.database,
+                                              onOpenBatch: widget.onOpenBatch,
+                                              task: widget.taskContext,
+                                              orderId: selected,
+                                              onFinished: (deleted) =>
+                                                  _onOrderFinished(
+                                                      selected, deleted));
+                                      if (constraints.maxWidth < 600) {
+                                        return Column(children: [
+                                          SizedBox(height: 170, child: list),
+                                          const Divider(height: 1),
+                                          Expanded(child: detail)
+                                        ]);
+                                      }
+                                      return Row(children: [
+                                        SizedBox(
+                                            width: constraints.maxWidth >= 1100
+                                                ? 288
+                                                : 220,
+                                            child: list),
+                                        const VerticalDivider(width: 1),
+                                        Expanded(child: detail)
+                                      ]);
+                                    }))
+                ])),
             Padding(
                 padding:
                     const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
@@ -604,6 +593,21 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
                               })),
                 ])),
           ]));
+  int get _activeFilterCount =>
+      (_status == null ? 0 : 1) +
+      (widget.taskContext?.dateRange == null ? 0 : 1) +
+      (widget.taskContext?.urgentOnly == true ? 1 : 0) +
+      (widget.taskContext?.exceptionOnly == true ? 1 : 0) +
+      (widget.taskContext?.pickedOnly == true ? 1 : 0);
+  String get _filterSummary => [
+        if (_status != null) desktopOrderStatus(_status!),
+        if (widget.taskContext?.dateRange != null)
+          desktopRangeText(widget.taskContext!.dateRange),
+        if (widget.taskContext?.urgentOnly == true) '仅加急',
+        if (widget.taskContext?.exceptionOnly == true) '仅异常',
+        if (widget.taskContext?.pickedOnly == true) '含已拣商品',
+      ].join(' · ');
+
   Widget _aggregates() => FutureBuilder<List<OrderRestockAggregate>>(
       future: OrderDao(widget.database).orderRestockAggregates(
           status: _status,
@@ -627,9 +631,7 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
             child: Column(children: [
               Padding(
                   padding: const EdgeInsets.all(12),
-                  child: Text(_view == 'picked-view'
-                      ? '已拣未完成商品汇总 · 沿用原库存算法'
-                      : '未拣商品待补货汇总 · 沿用原库存算法')),
+                  child: Text(_view == 'picked-view' ? '已拣未完成商品' : '待补货商品')),
               const Divider(height: 1),
               Expanded(
                   child: ListView.builder(
@@ -777,17 +779,17 @@ class _DesktopChartState extends State<_DesktopChart> {
                                     : '最近 7 天 · 订单量',
                             style: Theme.of(context).textTheme.bodySmall)),
                     IconButton(
-                        tooltip: '查看数据与统计口径',
+                        tooltip: '统计明细',
                         onPressed: () => showDialog<void>(
                             context: context,
                             builder: (c) => AlertDialog(
-                                    title: const Text('统计数据与口径'),
+                                    title: const Text('统计明细'),
                                     content: SizedBox(
                                         width: 480,
                                         height: 320,
                                         child: ListView(children: [
                                           Text(_flow
-                                              ? '按库存流水日期；入库含初始/调整，出库含订单/调拨/损耗。不含财务金额。'
+                                              ? '按库存流水日期；入库含初始/调整，出库含订单/调拨/损耗。'
                                               : '按订单日期统计订单数；没有数据的日期显示 0。'),
                                           const SizedBox(height: 12),
                                           for (final p in points)
@@ -925,15 +927,24 @@ class _CanvasOrderPreviewState extends State<_CanvasOrderPreview> {
   @override
   Widget build(BuildContext context) => Column(children: [
         Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
             child: Row(children: [
-              const Expanded(
-                  child: Text('最近运单 · 预览', style: TextStyle(fontSize: 12))),
+              Expanded(
+                  child: Text('最近运单',
+                      style: Theme.of(context).textTheme.bodySmall)),
               TextButton.icon(
                   onPressed: widget.onOpen,
-                  icon: const Icon(Icons.open_in_new, size: 16),
-                  label: const Text('进入订单工作区'))
+                  icon: const Icon(Icons.arrow_forward, size: 16),
+                  label: const Text('查看全部')),
             ])),
+        Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: _columns(
+                const Text('运单号'),
+                const Text('商家'),
+                const Text('状态'),
+                const Text('箱数', textAlign: TextAlign.right))),
+        const Divider(height: 1),
         Expanded(
             child: StreamBuilder<List<DesktopOrderRow>>(
                 stream: _stream,
@@ -941,44 +952,47 @@ class _CanvasOrderPreviewState extends State<_CanvasOrderPreview> {
                   if (s.hasError) return _error('订单读取失败');
                   if (!s.hasData) return _loading();
                   final rows = s.data!;
-                  return LayoutBuilder(builder: (context, c) {
-                    final count =
-                        (c.maxHeight / 44).floor().clamp(0, rows.length);
-                    return Column(children: [
-                      for (final r in rows.take(count))
-                        SizedBox(
-                            height: 44,
-                            child: InkWell(
-                                onTap: () {
-                                  if (widget.onOpenOrder != null) {
-                                    widget.onOpenOrder!(r.id);
-                                  } else {
-                                    widget.onOpen();
-                                  }
-                                },
-                                child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 12),
-                                    child: Row(children: [
-                                      Expanded(
-                                          flex: 3,
-                                          child: Text(r.waybill,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis)),
-                                      Expanded(
-                                          flex: 3,
-                                          child: Text(r.merchant,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis)),
-                                      Expanded(
-                                          flex: 2,
-                                          child: DesktopStatusBadge(
-                                              status: r.status)),
-                                      Text('${r.boxes} 箱')
-                                    ])))),
-                      if (rows.isEmpty) const Text('暂无订单')
-                    ]);
-                  });
+                  return ListView(children: [
+                    for (final r in rows)
+                      SizedBox(
+                          height: 44,
+                          child: InkWell(
+                              onTap: () {
+                                if (widget.onOpenOrder != null) {
+                                  widget.onOpenOrder!(r.id);
+                                } else {
+                                  widget.onOpen();
+                                }
+                              },
+                              child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 16),
+                                  child: _columns(
+                                      Text(r.waybill,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis),
+                                      Text(r.merchant,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis),
+                                      DesktopStatusBadge(status: r.status),
+                                      Text(r.boxes.toString(),
+                                          textAlign: TextAlign.right))))),
+                    if (rows.isEmpty)
+                      const Padding(
+                          padding: EdgeInsets.all(16), child: Text('暂无订单')),
+                  ]);
                 })),
+      ]);
+
+  Widget _columns(
+          Widget waybill, Widget merchant, Widget status, Widget boxes) =>
+      Row(children: [
+        Expanded(flex: 3, child: waybill),
+        const SizedBox(width: 12),
+        Expanded(flex: 3, child: merchant),
+        const SizedBox(width: 12),
+        SizedBox(width: 88, child: status),
+        const SizedBox(width: 12),
+        SizedBox(width: 48, child: boxes),
       ]);
 }

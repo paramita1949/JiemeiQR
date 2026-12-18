@@ -118,28 +118,40 @@ class DesktopPreferences extends ChangeNotifier {
   ThemeData _theme(Brightness brightness) {
     final seed = _choice == DesktopThemeChoice.jade
         ? const Color(0xFF146954)
-        : const Color(0xFF245FCE);
+        : const Color(0xFF3F5F85);
     final colors = ColorScheme.fromSeed(seedColor: seed, brightness: brightness)
         .copyWith(
+            primaryContainer: brightness == Brightness.dark
+                ? const Color(0xFF314151)
+                : _choice == DesktopThemeChoice.jade
+                    ? const Color(0xFFE7F2ED)
+                    : const Color(0xFFEAF0F6),
+            onPrimaryContainer: brightness == Brightness.dark
+                ? const Color(0xFFE1EAF4)
+                : _choice == DesktopThemeChoice.jade
+                    ? const Color(0xFF245C47)
+                    : const Color(0xFF294766),
             surface: brightness == Brightness.dark
-                ? const Color(0xFF192231)
+                ? const Color(0xFF1C222A)
                 : Colors.white,
             surfaceContainerLowest: brightness == Brightness.dark
-                ? const Color(0xFF101722)
-                : const Color(0xFFF4F6FA),
+                ? const Color(0xFF14191F)
+                : const Color(0xFFF5F6F8),
             surfaceContainerLow: brightness == Brightness.dark
-                ? const Color(0xFF202C3D)
-                : const Color(0xFFF0F3F8),
+                ? const Color(0xFF232A33)
+                : const Color(0xFFF8F9FB),
             outlineVariant: brightness == Brightness.dark
-                ? const Color(0xFF3B4960)
-                : const Color(0xFFDCE3ED));
+                ? const Color(0xFF3A434E)
+                : const Color(0xFFE0E3E8));
     return ThemeData(
       useMaterial3: true,
       textTheme: const TextTheme(
-          bodyMedium: TextStyle(fontSize: 14),
-          bodySmall: TextStyle(fontSize: 12),
-          titleMedium: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-          titleLarge: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
+          bodyMedium: TextStyle(fontSize: 14, height: 1.45),
+          bodySmall: TextStyle(fontSize: 12, height: 1.4),
+          titleMedium:
+              TextStyle(fontSize: 16, height: 1.3, fontWeight: FontWeight.w600),
+          titleLarge:
+              TextStyle(fontSize: 20, height: 1.3, fontWeight: FontWeight.w600),
           titleSmall: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
           labelLarge: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
       inputDecorationTheme: InputDecorationTheme(
@@ -151,10 +163,12 @@ class DesktopPreferences extends ChangeNotifier {
               const EdgeInsets.symmetric(horizontal: 12, vertical: 12)),
       filledButtonTheme: FilledButtonThemeData(
           style: FilledButton.styleFrom(
+              minimumSize: const Size(0, 40),
               shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(8)))),
       outlinedButtonTheme: OutlinedButtonThemeData(
           style: OutlinedButton.styleFrom(
+              minimumSize: const Size(0, 40),
               shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(8)))),
       colorScheme: colors,
@@ -416,20 +430,20 @@ class DesktopWorkspace extends ChangeNotifier {
               'rect': {'x': 24, 'y': 176, 'w': 688, 'h': 328}
             }),
         const DesktopWidgetConfig(id: 'time-tools', type: 'time-tools', extra: {
-          'rect': {'x': 736, 'y': 176, 'w': 360, 'h': 240}
+          'rect': {'x': 736, 'y': 176, 'w': 360, 'h': 568}
         }),
         const DesktopWidgetConfig(
             id: 'month-total',
             type: 'month-total',
             extra: {
-              'rect': {'x': 736, 'y': 440, 'w': 360, 'h': 256}
+              'rect': {'x': 736, 'y': 768, 'w': 360, 'h': 256}
             }),
         const DesktopWidgetConfig(
             id: 'order-trend',
             type: 'order-trend',
             span: 12,
             extra: {
-              'rect': {'x': 24, 'y': 792, 'w': 1072, 'h': 256}
+              'rect': {'x': 24, 'y': 1048, 'w': 1072, 'h': 256}
             }),
         const DesktopWidgetConfig(
             id: 'flow-trend',

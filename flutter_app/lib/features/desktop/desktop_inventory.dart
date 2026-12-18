@@ -290,7 +290,7 @@ class _DesktopInventoryState extends State<DesktopInventory> {
                                         59,
                                         59)),
                                 builder: (context, s) => Text(
-                                    '历史实物快照 ${desktopDate(_range!.end)} 日末：${s.data ?? '…'} 件；下方占用/冻结是当前状态，不伪造历史冻结'))),
+                                    '历史实物快照 ${desktopDate(_range!.end)} 日末：${s.data ?? '…'} 件'))),
                       const SizedBox(height: 12),
                       Expanded(
                           child: Row(

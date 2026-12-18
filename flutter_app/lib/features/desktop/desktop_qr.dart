@@ -511,7 +511,7 @@ class _DesktopQrWorkspaceState extends State<DesktopQrWorkspace>
                 icon: const Icon(Icons.inventory_2_outlined, size: 18),
                 label: const Text('关联库存'))
         ] else
-          const Text('识别后显示匹配基础资料；未匹配不伪造库位'),
+          const SizedBox.shrink(),
         if (s.mode == 'range') ...[
           const SizedBox(height: 16),
           Text(
@@ -565,7 +565,8 @@ class _DesktopQrWorkspaceState extends State<DesktopQrWorkspace>
                               ColoredBox(
                                   color: Colors.white,
                                   child: Semantics(
-                                      label: '当前箱码：${result.records[s.index].serial}',
+                                      label:
+                                          '当前箱码：${result.records[s.index].serial}',
                                       child: QrImageView(
                                           data: result.records[s.index].content,
                                           version: QrVersions.auto,
@@ -636,7 +637,7 @@ class _DesktopQrWorkspaceState extends State<DesktopQrWorkspace>
             Container(
                 padding: const EdgeInsets.all(8),
                 color: colors.surfaceContainerLow,
-                child: Text('批号 ${result.group.batch} · 切换工作台或离开应用时自动暂停')),
+                child: Text('批号 ${result.group.batch}')),
           ]
         ]));
   }

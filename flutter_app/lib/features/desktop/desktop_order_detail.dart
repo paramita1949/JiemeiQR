@@ -116,9 +116,9 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
       if (mounted && success != null) setState(() => _notice = success);
       if (mounted && refresh) _reload();
     } on InsufficientStockException {
-      if (mounted) setState(() => _error = '库存不足，无法完成或保存；本次事务未提交');
+      if (mounted) setState(() => _error = '库存不足，未能保存');
     } catch (_) {
-      if (mounted) setState(() => _error = '操作失败，请刷新后重试；没有跳离当前运单');
+      if (mounted) setState(() => _error = '操作失败，请重试');
     } finally {
       widget.task?.businessSaving = false;
       if (mounted) setState(() => _busy = false);
@@ -196,7 +196,12 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
                   child: Row(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Expanded(child: content),
+                        Expanded(
+                            child: c.maxHeight < 420
+                                ? SingleChildScrollView(
+                                    child:
+                                        SizedBox(height: 560, child: content))
+                                : content),
                         if (wide) ...[
                           const SizedBox(width: 16),
                           SizedBox(
@@ -283,7 +288,7 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
                                                   widget.database)
                                               .complete(widget.orderId);
                                           if (mounted) widget.onFinished(false);
-                                        }, success: '已出库 · 库存扣减与出库流水已在同一事务中完成');
+                                        }, success: '已出库');
                                       }
                                     },
                               icon: const Icon(Icons.task_alt, size: 18),

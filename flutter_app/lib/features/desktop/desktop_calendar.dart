@@ -361,7 +361,7 @@ class _DesktopOutboundCalendarState extends State<DesktopOutboundCalendar> {
                                     Padding(
                                         padding: const EdgeInsets.all(12),
                                         child: Text(
-                                            '实物快照 ${desktopDate(_range.start)} 日末：$pieces 件 · 多日范围沿用开始日日末快照',
+                                            '实物快照 ${desktopDate(_range.start)} 日末：$pieces 件',
                                             style: Theme.of(context)
                                                 .textTheme
                                                 .bodySmall)),
