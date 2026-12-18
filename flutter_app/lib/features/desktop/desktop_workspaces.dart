@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart' show DateTimeRange;
 import 'desktop_preferences.dart';
 
 /// Session context only: never serialized with layouts or copied on clone.
@@ -10,6 +11,38 @@ class DesktopTaskContext {
   String orderQuery = '';
   int? orderStatus, selectedOrderId;
   int orderOffset = 0;
+  DateTimeRange? dateRange;
+  bool urgentOnly = false, exceptionOnly = false, pickedOnly = false;
+  int? linkedOrderId,
+      linkedBatchId,
+      inventorySelectedBatch,
+      calendarSelectedOrderId;
+  String inventoryQuery = '',
+      calendarQuery = '',
+      inventoryStockFilter = '全部',
+      orderView = 'orders';
+  DateTimeRange? inventoryRange;
+  bool calendarHistory = false;
+  final List<(String, int?, int?)> returnStack = [];
+  void openRelated(String destination, {int? orderId, int? batchId}) {
+    returnStack.add((module, linkedOrderId, linkedBatchId));
+    linkedOrderId = orderId;
+    linkedBatchId = batchId;
+    module = destination;
+  }
+
+  String? get returnModule => returnStack.lastOrNull?.$1;
+  void goBack() {
+    if (returnStack.isEmpty) {
+      returnToCanvas();
+      return;
+    }
+    final previous = returnStack.removeLast();
+    module = previous.$1;
+    linkedOrderId = previous.$2;
+    linkedBatchId = previous.$3;
+  }
+
   final Map<String, Object?> drafts = {};
   bool get dirty => drafts.isNotEmpty;
   void open(String destination) {
@@ -26,6 +59,11 @@ class DesktopTaskContext {
   void invalidateDatabase() {
     databaseGeneration++;
     selectedOrderId = null;
+    linkedOrderId = null;
+    linkedBatchId = null;
+    inventorySelectedBatch = null;
+    calendarSelectedOrderId = null;
+    returnStack.clear();
     orderOffset = 0;
     drafts.clear();
   }

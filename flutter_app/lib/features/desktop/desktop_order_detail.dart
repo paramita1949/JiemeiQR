@@ -1,6 +1,9 @@
 import 'package:drift/drift.dart' hide Column;
 import 'package:flutter/material.dart';
 import 'desktop_line_table.dart';
+import 'desktop_dates.dart';
+import 'desktop_workspaces.dart';
+import 'desktop_header_editor.dart';
 import 'package:qrscan_flutter/data/app_database.dart';
 import 'package:qrscan_flutter/data/daos/order_dao.dart';
 import 'package:qrscan_flutter/data/daos/product_dao.dart';
@@ -19,7 +22,11 @@ class DesktopOrderDetail extends StatefulWidget {
       {super.key,
       required this.database,
       required this.orderId,
-      required this.onFinished});
+      required this.onFinished,
+      this.onOpenBatch,
+      this.task});
+  final DesktopTaskContext? task;
+  final ValueChanged<int>? onOpenBatch;
   final AppDatabase database;
   final int orderId;
   final ValueChanged<bool> onFinished;
@@ -31,11 +38,15 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
   late Future<(OrderDetail, List<InventoryDetailRow>)> _future;
   int? _batchId;
   bool _busy = false;
+  bool _editingHeader = false;
   String? _error;
   @override
   void initState() {
     super.initState();
     _future = _load();
+    _editingHeader =
+        widget.task?.drafts.containsKey('order-header-${widget.orderId}') ??
+            false;
   }
 
   @override
@@ -132,7 +143,10 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
             return LayoutBuilder(builder: (context, c) {
               final wide = c.maxWidth >= 1000 && c.maxHeight >= 620;
               final content = _content(detail,
-                  compactStock: wide ? null : _compactStock(selected),
+                  compactStock: wide || c.maxHeight < 380
+                      ? null
+                      : _compactStock(selected),
+                  tight: c.maxHeight < 380,
                   dense: c.maxHeight < 560);
               return Padding(
                   padding: const EdgeInsets.all(12),
@@ -151,7 +165,8 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
                       ]));
             });
           });
-  Widget _content(OrderDetail d, {Widget? compactStock, bool dense = false}) {
+  Widget _content(OrderDetail d,
+      {Widget? compactStock, bool dense = false, bool tight = false}) {
     final colors = Theme.of(context).colorScheme, o = d.order;
     return Container(
         decoration: BoxDecoration(
@@ -160,84 +175,109 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
             border: Border.all(color: colors.outlineVariant)),
         child:
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Padding(
-              padding:
-                  EdgeInsets.symmetric(horizontal: 16, vertical: dense ? 6 : 8),
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('运单 / ${_date(o.orderDate)}',
-                        style: Theme.of(context).textTheme.bodySmall),
-                    SizedBox(height: dense ? 4 : 8),
-                    Row(children: [
-                      Expanded(
-                          child: Text(o.waybillNo,
-                              style: const TextStyle(
-                                  fontSize: 20, fontWeight: FontWeight.w600),
-                              overflow: TextOverflow.ellipsis)),
-                      Chip(
-                          label: Text(nativeOrderStatus(o.status)),
-                          avatar: Icon(
-                              o.status == OrderStatus.done
-                                  ? Icons.check_circle_outline
-                                  : Icons.schedule,
-                              size: 16))
-                    ]),
-                    SizedBox(height: dense ? 4 : 12),
-                    Wrap(spacing: 8, runSpacing: 8, children: [
-                      FilledButton.icon(
-                          onPressed: _busy
-                              ? null
-                              : () async {
-                                  final id = await showDesktopOrderEditor(
-                                      context, widget.database,
-                                      order: o);
-                                  if (id != null && mounted) _reload();
-                                },
-                          icon: const Icon(Icons.edit_outlined, size: 18),
-                          label: const Text('编辑订单')),
-                      if (o.status != OrderStatus.done)
-                        OutlinedButton.icon(
-                            onPressed: _busy || d.lines.isEmpty
+          if (_editingHeader)
+            DesktopOrderHeaderEditor(
+                key: ValueKey('desktop-order-header-${o.id}'),
+                database: widget.database,
+                order: o,
+                task: widget.task,
+                onSaved: () {
+                  setState(() => _editingHeader = false);
+                  _reload();
+                },
+                onCancel: () => setState(() => _editingHeader = false))
+          else
+            Padding(
+                padding: EdgeInsets.symmetric(
+                    horizontal: 16, vertical: dense ? 6 : 8),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (!tight)
+                        Text('运单 / ${_date(o.orderDate)}',
+                            style: Theme.of(context).textTheme.bodySmall),
+                      SizedBox(
+                          height: tight
+                              ? 0
+                              : dense
+                                  ? 4
+                                  : 8),
+                      Row(children: [
+                        Expanded(
+                            child: Text(o.waybillNo,
+                                style: const TextStyle(
+                                    fontSize: 20, fontWeight: FontWeight.w600),
+                                overflow: TextOverflow.ellipsis)),
+                        Chip(
+                            visualDensity: VisualDensity.compact,
+                            materialTapTargetSize:
+                                MaterialTapTargetSize.shrinkWrap,
+                            label: Text(nativeOrderStatus(o.status)),
+                            avatar: Icon(
+                                o.status == OrderStatus.done
+                                    ? Icons.check_circle_outline
+                                    : Icons.schedule,
+                                size: 16))
+                      ]),
+                      SizedBox(
+                          height: tight
+                              ? 0
+                              : dense
+                                  ? 4
+                                  : 12),
+                      Wrap(spacing: 8, runSpacing: 8, children: [
+                        FilledButton.icon(
+                            onPressed: _busy
                                 ? null
                                 : () async {
-                                    if (await _confirm('确认完成',
-                                            '完成后扣减对应批号库存，保留当前运单工作区。', '确认完成') &&
+                                    setState(() => _editingHeader = true);
+                                  },
+                            icon: const Icon(Icons.edit_outlined, size: 18),
+                            label: const Text('编辑订单')),
+                        if (o.status != OrderStatus.done)
+                          OutlinedButton.icon(
+                              onPressed: _busy || d.lines.isEmpty
+                                  ? null
+                                  : () async {
+                                      if (await _confirm(
+                                              '确认完成',
+                                              '完成后扣减对应批号库存，保留当前运单工作区。',
+                                              '确认完成') &&
+                                          mounted) {
+                                        await _run(() async {
+                                          await OrderCompletionService(
+                                                  widget.database)
+                                              .complete(widget.orderId);
+                                          if (mounted) widget.onFinished(false);
+                                        });
+                                      }
+                                    },
+                              icon: const Icon(Icons.task_alt, size: 18),
+                              label: const Text('完成')),
+                        IconButton(
+                            tooltip: '删除订单',
+                            onPressed: _busy
+                                ? null
+                                : () async {
+                                    if (await _confirm(
+                                            '删除订单',
+                                            '确认删除当前运单及其明细？相关出库流水将按原规则撤销。',
+                                            '删除') &&
                                         mounted) {
                                       await _run(() async {
-                                        await OrderCompletionService(
-                                                widget.database)
-                                            .complete(widget.orderId);
-                                        if (mounted) widget.onFinished(false);
-                                      });
+                                        await OrderDao(widget.database)
+                                            .deleteOrder(widget.orderId);
+                                        if (mounted) widget.onFinished(true);
+                                      }, refresh: false);
                                     }
                                   },
-                            icon: const Icon(Icons.task_alt, size: 18),
-                            label: const Text('完成')),
-                      IconButton(
-                          tooltip: '删除订单',
-                          onPressed: _busy
-                              ? null
-                              : () async {
-                                  if (await _confirm(
-                                          '删除订单',
-                                          '确认删除当前运单及其明细？相关出库流水将按原规则撤销。',
-                                          '删除') &&
-                                      mounted) {
-                                    await _run(() async {
-                                      await OrderDao(widget.database)
-                                          .deleteOrder(widget.orderId);
-                                      if (mounted) widget.onFinished(true);
-                                    }, refresh: false);
-                                  }
-                                },
-                          icon: const Icon(Icons.delete_outline, size: 18)),
-                      IconButton(
-                          tooltip: '刷新当前运单',
-                          onPressed: _busy ? null : _reload,
-                          icon: const Icon(Icons.refresh, size: 18)),
-                    ]),
-                  ])),
+                            icon: const Icon(Icons.delete_outline, size: 18)),
+                        IconButton(
+                            tooltip: '刷新当前运单',
+                            onPressed: _busy ? null : _reload,
+                            icon: const Icon(Icons.refresh, size: 18)),
+                      ]),
+                    ])),
           const Divider(height: 1),
           if (dense)
             Padding(
@@ -335,16 +375,18 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontSize: 12))),
         TextButton(
-            onPressed: () => showDialog<void>(
-                context: context,
-                builder: (context) => AlertDialog(
-                        title: const Text('批号库存'),
-                        content: SizedBox(width: 320, child: _stock(r)),
-                        actions: [
-                          TextButton(
-                              onPressed: () => Navigator.pop(context),
-                              child: const Text('关闭'))
-                        ])),
+            onPressed: widget.onOpenBatch != null && r != null
+                ? () => widget.onOpenBatch!(r.batch.id)
+                : () => showDialog<void>(
+                    context: context,
+                    builder: (context) => AlertDialog(
+                            title: const Text('批号库存'),
+                            content: SizedBox(width: 320, child: _stock(r)),
+                            actions: [
+                              TextButton(
+                                  onPressed: () => Navigator.pop(context),
+                                  child: const Text('关闭'))
+                            ])),
             child: const Text('库存详情'))
       ]));
   Widget _stock(InventoryDetailRow? r) => Card(
@@ -372,6 +414,11 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
                   Text('${r.batch.actualBatch} / ${r.batch.dateBatch}',
                       style: const TextStyle(fontSize: 12)),
                   const SizedBox(height: 12),
+                  if (widget.onOpenBatch != null)
+                    OutlinedButton.icon(
+                        onPressed: () => widget.onOpenBatch!(r.batch.id),
+                        icon: const Icon(Icons.open_in_new, size: 18),
+                        label: const Text('关联库存台账')),
                   _stockRow('总数', r.totalPieces.toString()),
                   _stockRow('实物箱数', r.currentBoxes.toString()),
                   _stockRow('占用 / 冻结', '${r.reservedBoxes} / ${r.frozenBoxes}'),
@@ -613,22 +660,14 @@ Future<int?> showDesktopOrderEditor(BuildContext context, AppDatabase db,
                                 decoration:
                                     const InputDecoration(labelText: '商家')),
                             const SizedBox(height: 12),
-                            OutlinedButton.icon(
-                                onPressed: saving
-                                    ? null
-                                    : () async {
-                                        final d = await showDatePicker(
-                                            context: context,
-                                            initialDate: date,
-                                            firstDate: DateTime(2020),
-                                            lastDate: DateTime(
-                                                DateTime.now().year + 5));
-                                        if (d != null && context.mounted) {
-                                          local(() => date = d);
-                                        }
-                                      },
-                                icon: const Icon(Icons.calendar_month_outlined),
-                                label: Text(_date(date))),
+                            DesktopDateControl(
+                                value: DateTimeRange(
+                                    start: desktopDay(date),
+                                    end: desktopDay(date)),
+                                label: '运单日期',
+                                onChanged: (r) {
+                                  if (r != null) local(() => date = r.start);
+                                }),
                             const SizedBox(height: 12),
                             TextField(
                                 controller: note,

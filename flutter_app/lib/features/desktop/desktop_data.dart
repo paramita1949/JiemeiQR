@@ -1,4 +1,6 @@
 import 'package:drift/drift.dart';
+import 'package:flutter/material.dart' show DateTimeRange;
+import 'desktop_dates.dart';
 import 'package:qrscan_flutter/data/app_database.dart';
 import 'package:qrscan_flutter/data/daos/stock_dao.dart';
 
@@ -156,21 +158,51 @@ class DesktopData {
       {String search = '',
       OrderStatus? status,
       int offset = 0,
-      int limit = 50}) {
+      int limit = 50,
+      DateTimeRange? range,
+      bool urgentOnly = false,
+      bool exceptionOnly = false,
+      bool pickedOnly = false,
+      int? batchId,
+      int? orderId}) {
     final conditions = <String>[];
     final variables = <Variable>[];
-    if (search.trim().isNotEmpty) {
-      // instr is a literal substring search, not unescaped LIKE wildcards.
-      conditions
-          .add('(instr(o.waybill_no, ?) > 0 OR instr(o.merchant_name, ?) > 0)');
-      variables.addAll([
-        Variable.withString(search.trim()),
-        Variable.withString(search.trim())
-      ]);
-    }
-    if (status != null) {
-      conditions.add('o.status = ?');
-      variables.add(Variable.withInt(status.index));
+    if (orderId != null) {
+      conditions.add('o.id = ?');
+      variables.add(Variable.withInt(orderId));
+    } else {
+      if (search.trim().isNotEmpty) {
+        conditions.add(
+            "(instr(o.waybill_no, ?) > 0 OR instr(o.merchant_name, ?) > 0 OR instr(COALESCE(o.remark,''), ?) > 0 OR EXISTS (SELECT 1 FROM order_items si JOIN products p ON p.id=si.product_id JOIN batches b ON b.id=si.batch_id WHERE si.order_id=o.id AND (instr(p.name, ?) > 0 OR instr(p.code, ?) > 0 OR instr(b.actual_batch, ?) > 0 OR instr(b.date_batch, ?) > 0 OR instr(COALESCE(b.location,''), ?) > 0)))");
+        variables.addAll(
+            List.generate(8, (_) => Variable.withString(search.trim())));
+      }
+      if (status != null) {
+        conditions.add('o.status = ?');
+        variables.add(Variable.withInt(status.index));
+      }
+      if (range != null) {
+        conditions.add('o.order_date >= ? AND o.order_date < ?');
+        variables.addAll([
+          Variable.withDateTime(desktopDay(range.start)),
+          Variable.withDateTime(
+              DateTime(range.end.year, range.end.month, range.end.day + 1))
+        ]);
+      }
+      if (urgentOnly) conditions.add('o.is_urgent = 1');
+      if (exceptionOnly) {
+        conditions.add(
+            'EXISTS (SELECT 1 FROM order_items e WHERE e.order_id=o.id AND e.is_exception=1)');
+      }
+      if (pickedOnly) {
+        conditions.add(
+            'EXISTS (SELECT 1 FROM order_items e WHERE e.order_id=o.id AND e.is_picked=1)');
+      }
+      if (batchId != null) {
+        conditions.add(
+            'EXISTS (SELECT 1 FROM order_items e WHERE e.order_id=o.id AND e.batch_id=?)');
+        variables.add(Variable.withInt(batchId));
+      }
     }
     variables.addAll([Variable.withInt(limit), Variable.withInt(offset)]);
     return database
@@ -185,7 +217,12 @@ class DesktopData {
       LIMIT ? OFFSET ?
     ''',
             variables: variables,
-            readsFrom: {database.orders, database.orderItems})
+            readsFrom: {
+              database.orders,
+              database.orderItems,
+              database.products,
+              database.batches
+            })
         .watch()
         .map((rows) => rows
             .map((row) => DesktopOrderRow(

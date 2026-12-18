@@ -119,8 +119,20 @@ class DesktopPreferences extends ChangeNotifier {
     final seed = _choice == DesktopThemeChoice.jade
         ? const Color(0xFF146954)
         : const Color(0xFF245FCE);
-    final colors =
-        ColorScheme.fromSeed(seedColor: seed, brightness: brightness);
+    final colors = ColorScheme.fromSeed(seedColor: seed, brightness: brightness)
+        .copyWith(
+            surface: brightness == Brightness.dark
+                ? const Color(0xFF192231)
+                : Colors.white,
+            surfaceContainerLowest: brightness == Brightness.dark
+                ? const Color(0xFF101722)
+                : const Color(0xFFF4F6FA),
+            surfaceContainerLow: brightness == Brightness.dark
+                ? const Color(0xFF202C3D)
+                : const Color(0xFFF0F3F8),
+            outlineVariant: brightness == Brightness.dark
+                ? const Color(0xFF3B4960)
+                : const Color(0xFFDCE3ED));
     return ThemeData(
       useMaterial3: true,
       textTheme: const TextTheme(
@@ -202,6 +214,7 @@ const desktopWidgetTitles = {
   'base': '基础信息',
   'transfer': '备份传输',
   'ai': 'AI 设置',
+  'date-range': '时间范围',
 };
 
 /// Existing business entry points: add a registry entry, not another sidebar page.

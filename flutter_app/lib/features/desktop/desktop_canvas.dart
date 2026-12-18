@@ -18,6 +18,7 @@ IconData desktopComponentIcon(String type) => switch (type) {
       'base' => Icons.edit_note_outlined,
       'transfer' => Icons.cloud_sync_outlined,
       'ai' => Icons.settings_outlined,
+      'date-range' => Icons.date_range,
       _ => Icons.extension_outlined,
     };
 

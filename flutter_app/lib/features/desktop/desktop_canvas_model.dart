@@ -6,12 +6,14 @@ class DesktopGeometry {
   static const double width = 1120;
   static const double maxHeight = 12000;
   static Size minimum(String type) => switch (type) {
+        'date-range' => const Size(320, 560),
         'summary' => const Size(480, 112),
         'order-workbench' => const Size(560, 240),
         'shortcuts' => const Size(280, 180),
         _ => const Size(280, 240),
       };
   static Rect initial(String type, int index) => switch (type) {
+        'date-range' => const Rect.fromLTWH(24, 24, 384, 580),
         'summary' => const Rect.fromLTWH(24, 24, 1072, 144),
         'order-workbench' => const Rect.fromLTWH(24, 192, 688, 312),
         'order-trend' => const Rect.fromLTWH(736, 192, 360, 256),

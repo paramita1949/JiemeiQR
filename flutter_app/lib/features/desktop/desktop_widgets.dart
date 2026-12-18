@@ -3,11 +3,13 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:qrscan_flutter/data/app_database.dart';
+import 'package:qrscan_flutter/data/daos/order_dao.dart';
 import 'desktop_canvas.dart';
 import 'desktop_order_detail.dart';
 import 'desktop_data.dart';
 import 'desktop_preferences.dart';
 import 'desktop_workspaces.dart';
+import 'desktop_dates.dart';
 
 String desktopOrderStatus(OrderStatus status) => switch (status) {
       OrderStatus.pending => '待拣货',
@@ -29,9 +31,11 @@ class DesktopDashboard extends StatefulWidget {
       required this.onNewOrder,
       this.legacyTheme,
       this.refreshToken = 0,
-      this.onExpandModule});
+      this.onExpandModule,
+      this.taskContext});
   final AppDatabase database;
   final DesktopWorkspace workspace;
+  final DesktopTaskContext? taskContext;
   final ValueChanged<String> onOpenModule;
   final void Function(String module, String source)? onExpandModule;
   final VoidCallback onNewOrder;
@@ -120,6 +124,16 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
                     onPressed: () => _open(entry.key, config.id),
                     child: Text(entry.value)),
             ]));
+      case 'date-range':
+        return DesktopDatePanel(
+          value: widget.taskContext?.dateRange,
+          title: '工作台时间 · 订单/出库筛选',
+          onApply: (range) {
+            setState(() {
+              widget.taskContext?.dateRange = range;
+            });
+          },
+        );
       case 'order-trend':
       case 'month-total':
       case 'flow-trend':
@@ -175,8 +189,10 @@ class DesktopOrderWorkbench extends StatefulWidget {
       required this.onOpenOrderList,
       this.legacyTheme,
       this.initialSelectedOrderId,
-      this.taskContext});
+      this.taskContext,
+      this.onOpenBatch});
   final DesktopTaskContext? taskContext;
+  final ValueChanged<int>? onOpenBatch;
   final int? initialSelectedOrderId;
   final AppDatabase database;
   final VoidCallback onNewOrder;
@@ -196,11 +212,13 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
   int? _selected;
   int _offset = 0, _generation = 0, _detailRevision = 0;
   bool _loading = true, _failed = false;
+  String _view = 'orders';
   @override
   void initState() {
     super.initState();
     final task = widget.taskContext;
     _contextGeneration = task?.databaseGeneration ?? 0;
+    _view = task?.orderView ?? 'orders';
     _search.text = task?.orderQuery ?? '';
     _status = task?.orderStatus == null
         ? null
@@ -234,6 +252,7 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
   void _rememberContext() {
     final task = widget.taskContext;
     if (task == null || task.databaseGeneration != _contextGeneration) return;
+    task.orderView = _view;
     task.orderQuery = _search.text;
     task.orderStatus = _status?.index;
     task.orderOffset = _offset;
@@ -247,7 +266,16 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
     _loading = true;
     _failed = false;
     _subscription = DesktopData(widget.database)
-        .watchOrders(search: _search.text, status: _status, offset: _offset)
+        .watchOrders(
+            search: _search.text,
+            status: _status,
+            offset: _offset,
+            range: widget.taskContext?.dateRange,
+            urgentOnly: widget.taskContext?.urgentOnly ?? false,
+            exceptionOnly: widget.taskContext?.exceptionOnly ?? false,
+            pickedOnly: widget.taskContext?.pickedOnly ?? false,
+            batchId: widget.taskContext?.linkedBatchId,
+            orderId: widget.taskContext?.linkedOrderId)
         .listen((rows) {
       if (!mounted || generation != _generation) return;
       setState(() {
@@ -268,121 +296,307 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
   }
 
   @override
-  Widget build(BuildContext context) => Column(children: [
-        Padding(
-            padding: const EdgeInsets.all(12),
-            child: Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  SizedBox(
-                      width: 220,
-                      child: TextField(
-                          controller: _search,
-                          decoration: const InputDecoration(
-                              labelText: '运单号／商家',
-                              prefixIcon: Icon(Icons.search),
-                              isDense: true),
-                          onChanged: (_) {
-                            _offset = 0;
-                            _rememberContext();
-                            _debounce?.cancel();
-                            _debounce =
-                                Timer(const Duration(milliseconds: 250), () {
-                              if (mounted) {
-                                setState(() {
-                                  _offset = 0;
-                                  _watch();
-                                });
-                              }
-                            });
-                          })),
-                  DropdownButton<OrderStatus?>(
-                      value: _status,
-                      hint: const Text('全部状态'),
-                      items: [
-                        const DropdownMenuItem(
-                            value: null, child: Text('全部状态')),
-                        for (final status in OrderStatus.values)
-                          DropdownMenuItem(
-                              value: status,
-                              child: Text(desktopOrderStatus(status)))
-                      ],
-                      onChanged: (v) => setState(() {
-                            _status = v;
-                            _offset = 0;
-                            _watch();
-                          })),
-                  FilledButton.icon(
-                      onPressed: widget.onNewOrder,
-                      icon: const Icon(Icons.add),
-                      label: const Text('新建运单')),
-                  IconButton(
-                      tooltip: '刷新订单与详情',
-                      icon: const Icon(Icons.refresh),
-                      onPressed: () => setState(() {
-                            _detailRevision++;
-                            _watch();
-                          })),
-                ])),
-        Expanded(
-            child: _loading
-                ? const Center(child: CircularProgressIndicator())
-                : _failed
-                    ? _error('订单读取失败，请点击刷新重试。')
-                    : LayoutBuilder(builder: (context, constraints) {
-                        final list = _list();
-                        final selected = _selected;
-                        final detail = selected == null
-                            ? const Center(child: Text('暂无订单，新增订单或调整筛选。'))
-                            : DesktopOrderDetail(
-                                key: ValueKey(
-                                    'native-detail-$selected-$_detailRevision'),
-                                database: widget.database,
-                                orderId: selected,
-                                onFinished: (deleted) =>
-                                    _onOrderFinished(selected, deleted));
-                        if (constraints.maxWidth < 600) {
-                          return Column(children: [
-                            SizedBox(height: 170, child: list),
-                            const Divider(height: 1),
-                            Expanded(child: detail)
-                          ]);
-                        }
-                        return Row(children: [
+  Widget build(BuildContext context) => LayoutBuilder(
+      builder: (context, viewport) => Column(children: [
+            Card(
+                margin: const EdgeInsets.all(12),
+                child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
                           SizedBox(
-                              width: constraints.maxWidth >= 1100 ? 288 : 220,
-                              child: list),
-                          const VerticalDivider(width: 1),
-                          Expanded(child: detail)
-                        ]);
+                              width: viewport.maxWidth >= 900 ? 240 : 180,
+                              child: TextField(
+                                  controller: _search,
+                                  decoration: const InputDecoration(
+                                      labelText: '运单／商家／产品／批号',
+                                      prefixIcon: Icon(Icons.search),
+                                      isDense: true),
+                                  onChanged: (_) {
+                                    _offset = 0;
+                                    _rememberContext();
+                                    _debounce?.cancel();
+                                    _debounce = Timer(
+                                        const Duration(milliseconds: 250), () {
+                                      if (mounted) {
+                                        setState(() {
+                                          _offset = 0;
+                                          _watch();
+                                        });
+                                      }
+                                    });
+                                  })),
+                          DropdownButton<OrderStatus?>(
+                              value: _status,
+                              hint: const Text('全部状态'),
+                              items: [
+                                const DropdownMenuItem(
+                                    value: null, child: Text('全部状态')),
+                                for (final status in OrderStatus.values)
+                                  DropdownMenuItem(
+                                      value: status,
+                                      child: Text(desktopOrderStatus(status)))
+                              ],
+                              onChanged: (v) => setState(() {
+                                    _status = v;
+                                    _offset = 0;
+                                    _watch();
+                                  })),
+                          DesktopDateControl(
+                              value: widget.taskContext?.dateRange,
+                              onChanged: (range) => setState(() {
+                                    widget.taskContext?.dateRange = range;
+                                    _offset = 0;
+                                    _watch();
+                                  })),
+                          if (viewport.maxWidth >= 900)
+                            for (final entry in [
+                              ('加急', widget.taskContext?.urgentOnly ?? false),
+                              (
+                                '异常',
+                                widget.taskContext?.exceptionOnly ?? false
+                              ),
+                              ('已拣商品', widget.taskContext?.pickedOnly ?? false)
+                            ])
+                              FilterChip(
+                                  label: Text(entry.$1),
+                                  selected: entry.$2,
+                                  onSelected: (value) => setState(() {
+                                        if (entry.$1 == '加急') {
+                                          widget.taskContext?.urgentOnly =
+                                              value;
+                                        } else if (entry.$1 == '异常') {
+                                          widget.taskContext?.exceptionOnly =
+                                              value;
+                                        } else {
+                                          widget.taskContext?.pickedOnly =
+                                              value;
+                                        }
+                                        _offset = 0;
+                                        _watch();
+                                      })),
+                          if (widget.taskContext?.linkedOrderId != null ||
+                              widget.taskContext?.linkedBatchId != null)
+                            InputChip(
+                                label: const Text('关联对象'),
+                                onDeleted: () => setState(() {
+                                      widget.taskContext?.linkedOrderId = null;
+                                      widget.taskContext?.linkedBatchId = null;
+                                      _watch();
+                                    })),
+                          if (viewport.maxWidth < 900)
+                            PopupMenuButton<String>(
+                                tooltip: '订单筛选与视图',
+                                icon: const Icon(Icons.filter_alt_outlined),
+                                onSelected: (value) => setState(() {
+                                      if (value == 'urgent') {
+                                        widget.taskContext?.urgentOnly =
+                                            !(widget.taskContext?.urgentOnly ??
+                                                false);
+                                      }
+                                      if (value == 'exception') {
+                                        widget.taskContext?.exceptionOnly =
+                                            !(widget.taskContext
+                                                    ?.exceptionOnly ??
+                                                false);
+                                      }
+                                      if (value == 'picked') {
+                                        widget.taskContext?.pickedOnly =
+                                            !(widget.taskContext?.pickedOnly ??
+                                                false);
+                                      }
+                                      if (value == 'orders' ||
+                                          value == 'restock' ||
+                                          value == 'picked-view') {
+                                        _view = value;
+                                      }
+                                      _watch();
+                                    }),
+                                itemBuilder: (_) => [
+                                      CheckedPopupMenuItem(
+                                          value: 'urgent',
+                                          checked:
+                                              widget.taskContext?.urgentOnly ??
+                                                  false,
+                                          child: const Text('仅加急')),
+                                      CheckedPopupMenuItem(
+                                          value: 'exception',
+                                          checked: widget
+                                                  .taskContext?.exceptionOnly ??
+                                              false,
+                                          child: const Text('仅异常')),
+                                      CheckedPopupMenuItem(
+                                          value: 'picked',
+                                          checked:
+                                              widget.taskContext?.pickedOnly ??
+                                                  false,
+                                          child: const Text('含已拣商品')),
+                                      const PopupMenuItem(
+                                          value: 'orders', child: Text('运单列表')),
+                                      const PopupMenuItem(
+                                          value: 'restock',
+                                          child: Text('待补货汇总')),
+                                      const PopupMenuItem(
+                                          value: 'picked-view',
+                                          child: Text('已拣汇总')),
+                                    ]),
+                          if (viewport.maxWidth >= 900)
+                            FilledButton.icon(
+                                onPressed: widget.onNewOrder,
+                                icon: const Icon(Icons.add),
+                                label: const Text('新建运单'))
+                          else
+                            IconButton(
+                                tooltip: '新建运单',
+                                onPressed: widget.onNewOrder,
+                                icon: const Icon(Icons.add)),
+                          IconButton(
+                              tooltip: '刷新订单与详情',
+                              icon: const Icon(Icons.refresh),
+                              onPressed: () => setState(() {
+                                    _detailRevision++;
+                                    _watch();
+                                  })),
+                        ]))),
+            if (viewport.maxWidth >= 1000)
+              Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                  child: Row(children: [
+                    SegmentedButton<String>(
+                        segments: const [
+                          ButtonSegment(
+                              value: 'orders',
+                              label: Text('运单列表'),
+                              icon: Icon(Icons.receipt_long_outlined)),
+                          ButtonSegment(value: 'restock', label: Text('待补货汇总')),
+                          ButtonSegment(
+                              value: 'picked-view', label: Text('已拣汇总'))
+                        ],
+                        selected: {
+                          _view
+                        },
+                        onSelectionChanged: (values) =>
+                            setState(() => _view = values.first)),
+                    const SizedBox(width: 16),
+                    Expanded(
+                        child: Text('按时间与业务状态查询 · 商品和批号可关联库存',
+                            style: Theme.of(context).textTheme.bodySmall))
+                  ])),
+            Expanded(
+                child: _view != 'orders'
+                    ? _aggregates()
+                    : _loading
+                        ? const Center(child: CircularProgressIndicator())
+                        : _failed
+                            ? _error('订单读取失败，请点击刷新重试。')
+                            : LayoutBuilder(builder: (context, constraints) {
+                                final list = _list();
+                                final selected = _selected;
+                                final detail = selected == null
+                                    ? const Center(
+                                        child: Text('暂无订单，新增订单或调整筛选。'))
+                                    : DesktopOrderDetail(
+                                        key: ValueKey(
+                                            'native-detail-$selected-$_detailRevision'),
+                                        database: widget.database,
+                                        onOpenBatch: widget.onOpenBatch,
+                                        task: widget.taskContext,
+                                        orderId: selected,
+                                        onFinished: (deleted) =>
+                                            _onOrderFinished(
+                                                selected, deleted));
+                                if (constraints.maxWidth < 600) {
+                                  return Column(children: [
+                                    SizedBox(height: 170, child: list),
+                                    const Divider(height: 1),
+                                    Expanded(child: detail)
+                                  ]);
+                                }
+                                return Row(children: [
+                                  SizedBox(
+                                      width: constraints.maxWidth >= 1100
+                                          ? 288
+                                          : 220,
+                                      child: list),
+                                  const VerticalDivider(width: 1),
+                                  Expanded(child: detail)
+                                ]);
+                              })),
+            Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                child: Row(children: [
+                  Text('第 ${_offset ~/ 50 + 1} 页 · ${_rows.length} 条'),
+                  const Spacer(),
+                  IconButton(
+                      tooltip: '上一页',
+                      icon: const Icon(Icons.chevron_left),
+                      onPressed: _offset == 0 || _loading
+                          ? null
+                          : () => setState(() {
+                                _offset -= 50;
+                                _watch();
+                              })),
+                  IconButton(
+                      tooltip: '下一页',
+                      icon: const Icon(Icons.chevron_right),
+                      onPressed: _rows.length < 50 || _loading
+                          ? null
+                          : () => setState(() {
+                                _offset += 50;
+                                _watch();
+                              })),
+                ])),
+          ]));
+  Widget _aggregates() => FutureBuilder<List<OrderRestockAggregate>>(
+      future: OrderDao(widget.database).orderRestockAggregates(
+          status: _status,
+          dateRange: widget.taskContext?.dateRange,
+          urgentOnly: widget.taskContext?.urgentOnly ?? false,
+          pickedOnly: _view == 'picked-view',
+          unfinishedOnly: true),
+      builder: (context, s) {
+        if (s.hasError) return _error('汇总读取失败，请重试');
+        if (!s.hasData) return const Center(child: CircularProgressIndicator());
+        final rows = s.data!
+            .where((r) => [
+                  r.productCode,
+                  r.actualBatch,
+                  r.dateBatch,
+                  r.location ?? ''
+                ].join(' ').contains(_search.text.trim()))
+            .toList();
+        return Card(
+            margin: const EdgeInsets.all(12),
+            child: Column(children: [
+              Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Text(_view == 'picked-view'
+                      ? '已拣未完成商品汇总 · 沿用原库存算法'
+                      : '未拣商品待补货汇总 · 沿用原库存算法')),
+              const Divider(height: 1),
+              Expanded(
+                  child: ListView.builder(
+                      itemCount: rows.length,
+                      itemBuilder: (context, i) {
+                        final r = rows[i];
+                        return ListTile(
+                            title: Text(
+                                '${r.productCode} · ${r.actualBatch} / ${r.dateBatch}'),
+                            subtitle: Text(
+                                '库位 ${r.location ?? '未填写'} · 需求 ${r.totalBoxes} 箱 · 实物 ${r.actualInventoryBoxes} 箱 · 预留后可用 ${r.availableAfterReserveBoxes} 箱'),
+                            trailing: const Icon(Icons.arrow_forward),
+                            onTap: widget.onOpenBatch == null
+                                ? null
+                                : () => widget.onOpenBatch!(r.batchId));
                       })),
-        Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-            child: Row(children: [
-              Text('第 ${_offset ~/ 50 + 1} 页 · ${_rows.length} 条'),
-              const Spacer(),
-              IconButton(
-                  tooltip: '上一页',
-                  icon: const Icon(Icons.chevron_left),
-                  onPressed: _offset == 0 || _loading
-                      ? null
-                      : () => setState(() {
-                            _offset -= 50;
-                            _watch();
-                          })),
-              IconButton(
-                  tooltip: '下一页',
-                  icon: const Icon(Icons.chevron_right),
-                  onPressed: _rows.length < 50 || _loading
-                      ? null
-                      : () => setState(() {
-                            _offset += 50;
-                            _watch();
-                          })),
-            ])),
-      ]);
+            ]));
+      });
+
   void _onOrderFinished(int orderId, bool deleted) {
     // A watched deletion may already have selected the next row. Do not
     // accidentally clear that new selection when the old callback completes.

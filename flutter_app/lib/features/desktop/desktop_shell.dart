@@ -3,11 +3,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:qrscan_flutter/data/app_database.dart';
 import 'package:qrscan_flutter/features/base_info/base_info_edit_screen.dart';
-import 'package:qrscan_flutter/features/calendar/outbound_calendar_screen.dart';
+import 'desktop_calendar.dart';
 import 'package:qrscan_flutter/features/delivery_plan/delivery_plan_screen.dart';
 import 'desktop_order_detail.dart';
 import 'desktop_inventory.dart';
-import 'package:qrscan_flutter/features/orders/order_list_screen.dart';
 import 'package:qrscan_flutter/features/orders/ocr/ai_config_screen.dart';
 import 'package:qrscan_flutter/features/qr/qr_entry_screen.dart';
 import 'package:qrscan_flutter/features/transfer/lan_transfer_screen.dart';
@@ -183,15 +182,47 @@ class _DesktopShellState extends State<DesktopShell> {
                                       style: const TextStyle(
                                           fontSize: 16,
                                           fontWeight: FontWeight.w600))),
-                              if (_module != 'home' && _module != 'orders')
+                              if (![
+                                'home',
+                                'orders',
+                                'order-list',
+                                'inventory',
+                                'calendar'
+                              ].contains(_module))
                                 const Padding(
                                     padding: EdgeInsets.only(right: 12),
                                     child: Text('第一版 · 此业务页保留原流程',
                                         style: TextStyle(fontSize: 12))),
-                              IconButton(
+                              PopupMenuButton<String>(
                                   tooltip: '主题与显示',
-                                  onPressed: _importing ? null : _appearance,
-                                  icon: const Icon(Icons.palette_outlined)),
+                                  icon: const Icon(Icons.palette_outlined),
+                                  onSelected: (value) {
+                                    if (value == 'more') {
+                                      _appearance();
+                                    } else {
+                                      _action(() => preferences.setAppearance(
+                                          choice: DesktopThemeChoice.values
+                                              .firstWhere(
+                                                  (c) => c.name == value)));
+                                    }
+                                  },
+                                  itemBuilder: (_) => [
+                                        for (final entry in [
+                                          ('blue', '清朗蓝'),
+                                          ('jade', '青瓷绿'),
+                                          ('dark', '深色'),
+                                          ('system', '跟随系统')
+                                        ])
+                                          CheckedPopupMenuItem(
+                                              value: entry.$1,
+                                              checked:
+                                                  preferences.choice.name ==
+                                                      entry.$1,
+                                              child: Text(entry.$2)),
+                                        const PopupMenuItem(
+                                            value: 'more',
+                                            child: Text('显示密度与设置'))
+                                      ]),
                               IconButton(
                                   tooltip: '备份传输',
                                   onPressed: _importing
@@ -211,7 +242,6 @@ class _DesktopShellState extends State<DesktopShell> {
                         Expanded(
                             child: Column(children: [
                           _workspaceStrip(context),
-                          if (_module == 'home') _toolbar(context, _workspace!),
                           Expanded(
                               child: _importing && _module != 'transfer'
                                   ? const Center(child: Text('正在更换数据库…'))
@@ -369,6 +399,7 @@ class _DesktopShellState extends State<DesktopShell> {
                                       ]),
                             ])),
                     ]))),
+            if (_module == 'home') _toolbar(context, _workspace!),
             IconButton(
                 key: const ValueKey('desktop-add-workspace'),
                 tooltip: '新建工作台',
@@ -382,9 +413,16 @@ class _DesktopShellState extends State<DesktopShell> {
             if (_module != 'home')
               TextButton.icon(
                   key: const ValueKey('desktop-return-canvas'),
-                  onPressed: _importing ? null : () => _navigate('home'),
+                  onPressed: _importing
+                      ? null
+                      : () => setState(() {
+                            _workspaces!.active.task.goBack();
+                            _revision++;
+                          }),
                   icon: const Icon(Icons.arrow_back, size: 18),
-                  label: const Text('返回控制台')),
+                  label: Text(_workspaces!.active.task.returnModule == null
+                      ? '返回控制台'
+                      : '返回来源')),
           ])),
       if (collection.warning != null)
         Padding(
@@ -507,28 +545,26 @@ class _DesktopShellState extends State<DesktopShell> {
   }
 
   Widget _toolbar(BuildContext context, DesktopWorkspace workspace) => Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      child: Row(children: [
-        OutlinedButton.icon(
+      padding: const EdgeInsets.only(left: 8),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        IconButton(
             key: const ValueKey('desktop-edit-components'),
+            tooltip: '编辑组件',
             onPressed: workspace.saving ||
                     workspace.locked ||
                     _workspaces!.locked ||
                     _importing
                 ? null
                 : workspace.beginEdit,
-            icon: const Icon(Icons.edit_outlined, size: 18),
-            label: const Text('编辑组件')),
-        const SizedBox(width: 8),
-        FilledButton.icon(
+            icon: const Icon(Icons.edit_outlined, size: 20)),
+        IconButton(
             key: const ValueKey('desktop-lock-layout'),
+            tooltip: workspace.saving ? '保存中…' : '锁定布局',
             onPressed:
                 !workspace.editing || workspace.saving || _workspaces!.locked
                     ? null
                     : () => _action(workspace.save),
-            icon: const Icon(Icons.lock_outline, size: 18),
-            label: Text(workspace.saving ? '保存中…' : '锁定布局')),
-        const Spacer(),
+            icon: const Icon(Icons.lock_outline, size: 20)),
         PopupMenuButton<String>(
             tooltip: '更多布局操作',
             onSelected: (v) {
@@ -573,6 +609,7 @@ class _DesktopShellState extends State<DesktopShell> {
         return DesktopDashboard(
             database: widget.database,
             workspace: _workspace!,
+            taskContext: _workspaces!.active.task,
             legacyTheme: Theme.of(context),
             refreshToken: _revision + widget.refreshToken,
             onOpenModule: _navigate,
@@ -582,10 +619,21 @@ class _DesktopShellState extends State<DesktopShell> {
             },
             onNewOrder: () => _newOrder(context));
       case 'inventory':
-        return DesktopInventory(database: widget.database);
+        return DesktopInventory(
+            database: widget.database,
+            task: _workspaces!.active.task,
+            onOpenOrders: (id) => _related('orders', batchId: id));
+      case 'calendar':
+        return DesktopOutboundCalendar(
+            database: widget.database,
+            task: _workspaces!.active.task,
+            onOpenOrder: (id) => _related('orders', orderId: id),
+            onOpenBatch: (id) => _related('inventory', batchId: id));
+      case 'order-list':
       case 'orders':
         return DesktopOrderWorkbench(
             taskContext: _workspaces!.active.task,
+            onOpenBatch: (id) => _related('inventory', batchId: id),
             initialSelectedOrderId: _newOrderId,
             database: widget.database,
             legacyTheme: Theme.of(context),
@@ -603,7 +651,7 @@ class _DesktopShellState extends State<DesktopShell> {
                 return const Center(child: CircularProgressIndicator());
               }
               return Theme(
-                  data: _preferences!.theme,
+                  data: Theme.of(context),
                   child: LanTransferScreen(
                       databasePath: snapshot.data!,
                       onPrepareImport: _prepareImport,
@@ -611,16 +659,12 @@ class _DesktopShellState extends State<DesktopShell> {
             });
       default:
         return Theme(
-            data: _preferences!.theme,
+            data: Theme.of(context),
             child: Navigator(
                 onGenerateRoute: (_) => PageRouteBuilder<void>(
                     transitionDuration: Duration.zero,
                     reverseTransitionDuration: Duration.zero,
                     pageBuilder: (_, animation, secondary) => switch (_module) {
-                          'order-list' =>
-                            OrderListScreen(database: widget.database),
-                          'calendar' =>
-                            OutboundCalendarScreen(database: widget.database),
                           'delivery' =>
                             DeliveryPlanScreen(database: widget.database),
                           'qr' => QrEntryScreen(database: widget.database),
@@ -654,6 +698,15 @@ class _DesktopShellState extends State<DesktopShell> {
     if (!mounted) return false;
     _workspaces!.discardDrafts();
     return true;
+  }
+
+  void _related(String destination, {int? orderId, int? batchId}) {
+    if (_importing || _workspaces!.saving) return;
+    setState(() {
+      _workspaces!.active.task
+          .openRelated(destination, orderId: orderId, batchId: batchId);
+      _revision++;
+    });
   }
 
   Future<void> _navigate(String module) async {
