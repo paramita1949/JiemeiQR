@@ -166,18 +166,13 @@ class DesktopWorkspaceCollection extends ChangeNotifier {
       result.warning = '工作台文件无法读取，已显示默认布局；保存前保留原始文件。';
     }
     if (result._entries.isEmpty) {
-      for (final id in ['a', 'b', 'c']) {
-        final layout = id == 'c' && initialC != null
-            ? initialC
-            : await DesktopWorkspace.load(
-                store: _LayoutStore(jsonEncode({
-                'schemaVersion': 2,
-                'preset': id == 'a' ? 'a' : 'c',
-                'layouts': {},
-              })));
-        result._attach(DesktopWorkspaceEntry(
-            id: id, title: id.toUpperCase(), layout: layout));
-      }
+      final layout = initialC ??
+          await DesktopWorkspace.load(
+              store: _LayoutStore(jsonEncode(
+                  {'schemaVersion': 2, 'preset': 'c', 'layouts': {}})));
+      result._activeId = 'c';
+      result._attach(
+          DesktopWorkspaceEntry(id: 'c', title: '工作台', layout: layout));
     }
     // An explicitly injected C layout belongs to the host; it remains the same object.
     if (initialC != null &&
@@ -274,6 +269,33 @@ class DesktopWorkspaceCollection extends ChangeNotifier {
     _entries
       ..clear()
       ..addAll(next);
+    notifyListeners();
+  }
+
+  Future<void> create(String title, {bool empty = false}) async {
+    final value = title.trim();
+    if (value.isEmpty || value.length > 24) {
+      throw const FormatException('名称应为1–24个字符');
+    }
+    if (saving || locked) throw StateError('工作台当前不能创建');
+    if (_entries.length >= 12) throw StateError('最多12个工作台');
+    final id =
+        'workspace-${DateTime.now().microsecondsSinceEpoch}-${_serial++}';
+    final layout = await DesktopWorkspace.load(
+        store: _LayoutStore(jsonEncode({
+      'schemaVersion': 2,
+      'preset': 'c',
+      'layouts': empty ? {'c': []} : {},
+    })));
+    final entry = DesktopWorkspaceEntry(id: id, title: value, layout: layout);
+    try {
+      await _write([..._entries, entry], activeId: id);
+    } catch (_) {
+      layout.dispose();
+      rethrow;
+    }
+    _attach(entry);
+    _activeId = id;
     notifyListeners();
   }
 

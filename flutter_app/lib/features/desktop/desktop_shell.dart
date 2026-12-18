@@ -15,7 +15,6 @@ import 'package:qrscan_flutter/shared/platform/app_storage_paths.dart';
 import 'desktop_preferences.dart';
 import 'desktop_workspaces.dart';
 import 'desktop_widgets.dart';
-import 'desktop_canvas.dart';
 
 export 'desktop_preferences.dart';
 export 'desktop_workspaces.dart';
@@ -55,6 +54,7 @@ class DesktopShell extends StatefulWidget {
 const _modules = <String, (String, IconData)>{
   'home': ('控制台', Icons.dashboard_customize_outlined),
   'orders': ('订单工作区', Icons.receipt_long_outlined),
+  'order-list': ('订单信息', Icons.list_alt_outlined),
   'inventory': ('库存', Icons.inventory_2_outlined),
   'calendar': ('出库日历', Icons.calendar_month_outlined),
   'delivery': ('交货计划', Icons.event_note_outlined),
@@ -188,7 +188,6 @@ class _DesktopShellState extends State<DesktopShell> {
                                     padding: EdgeInsets.only(right: 12),
                                     child: Text('第一版 · 此业务页保留原流程',
                                         style: TextStyle(fontSize: 12))),
-                              _componentCalls(context),
                               IconButton(
                                   tooltip: '主题与显示',
                                   onPressed: _importing ? null : _appearance,
@@ -202,50 +201,85 @@ class _DesktopShellState extends State<DesktopShell> {
                             ]))),
                     const Divider(height: 1),
                     Expanded(
-                        child: Column(children: [
-                      _workspaceStrip(context),
-                      if (_module == 'home') _toolbar(context, _workspace!),
-                      Expanded(
-                          child: _importing && _module != 'transfer'
-                              ? const Center(child: Text('正在更换数据库…'))
-                              : KeyedSubtree(
-                                  key: _module == 'transfer'
-                                      ? const ValueKey('desktop-transfer')
-                                      : ValueKey(
-                                          '$_module-${_workspaces!.activeId}-${identityHashCode(widget.database)}-${widget.refreshToken}-$_revision'),
-                                  child: _module == 'transfer'
-                                      ? KeyedSubtree(
-                                          key: ValueKey(_workspaces!.activeId),
-                                          child: _body(context))
-                                      : _body(context))),
-                    ])),
+                        child: LayoutBuilder(builder: (context, constraints) {
+                      final wide = constraints.maxWidth >= 1100;
+                      return Row(children: [
+                        SizedBox(
+                            width: wide ? 186 : 76,
+                            child: _navigation(context, wide)),
+                        const VerticalDivider(width: 1),
+                        Expanded(
+                            child: Column(children: [
+                          _workspaceStrip(context),
+                          if (_module == 'home') _toolbar(context, _workspace!),
+                          Expanded(
+                              child: _importing && _module != 'transfer'
+                                  ? const Center(child: Text('正在更换数据库…'))
+                                  : KeyedSubtree(
+                                      key: _module == 'transfer'
+                                          ? const ValueKey('desktop-transfer')
+                                          : ValueKey(
+                                              '$_module-${_workspaces!.activeId}-${identityHashCode(widget.database)}-${widget.refreshToken}-$_revision'),
+                                      child: _module == 'transfer'
+                                          ? KeyedSubtree(
+                                              key: ValueKey(
+                                                  _workspaces!.activeId),
+                                              child: _body(context))
+                                          : _body(context))),
+                        ])),
+                      ]);
+                    })),
                   ]))),
                 ),
               ));
         });
   }
 
-  Widget _componentCalls(BuildContext context) => PopupMenuButton<String>(
-      key: const ValueKey('desktop-component-calls'),
-      tooltip: '调用功能组件',
-      enabled: !_importing && !_workspaces!.saving,
-      icon: const Icon(Icons.widgets_outlined),
-      onSelected: _navigate,
-      itemBuilder: (_) => [
-            const PopupMenuItem(
-                value: 'home',
-                key: ValueKey('desktop-nav-home'),
-                child: Text('控制台')),
-            for (final entry in desktopComponentModules.entries)
-              PopupMenuItem(
-                  value: entry.value,
-                  key: ValueKey('desktop-nav-${entry.value}'),
-                  child: Row(children: [
-                    Icon(desktopComponentIcon(entry.key), size: 18),
-                    const SizedBox(width: 10),
-                    Text(desktopWidgetTitles[entry.key]!)
-                  ])),
-          ]);
+  Widget _navigation(BuildContext context, bool wide) => Semantics(
+      container: true,
+      label: '功能模块导航',
+      child: ListView(
+          key: const ValueKey('desktop-module-navigation'),
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          children: [
+            for (final entry in _modules.entries)
+              Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                  child: Tooltip(
+                      message: entry.value.$1,
+                      child: TextButton(
+                        key: ValueKey('desktop-nav-${entry.key}'),
+                        style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 5, vertical: 12),
+                            backgroundColor: _module == entry.key
+                                ? Theme.of(context).colorScheme.primaryContainer
+                                : null,
+                            foregroundColor: _module == entry.key
+                                ? Theme.of(context)
+                                    .colorScheme
+                                    .onPrimaryContainer
+                                : Theme.of(context)
+                                    .colorScheme
+                                    .onSurfaceVariant),
+                        onPressed: _importing || _workspaces!.saving
+                            ? null
+                            : () => _navigate(entry.key),
+                        child: wide
+                            ? Row(children: [
+                                Icon(entry.value.$2, size: 20),
+                                const SizedBox(width: 10),
+                                Expanded(child: Text(entry.value.$1))
+                              ])
+                            : Column(children: [
+                                Icon(entry.value.$2, size: 20),
+                                const SizedBox(height: 5),
+                                Text(entry.value.$1,
+                                    style: const TextStyle(fontSize: 10))
+                              ]),
+                      ))),
+          ]));
 
   Widget _workspaceStrip(BuildContext context) {
     final collection = _workspaces!, colors = Theme.of(context).colorScheme;
@@ -335,6 +369,16 @@ class _DesktopShellState extends State<DesktopShell> {
                                       ]),
                             ])),
                     ]))),
+            IconButton(
+                key: const ValueKey('desktop-add-workspace'),
+                tooltip: '新建工作台',
+                onPressed: _importing ||
+                        collection.saving ||
+                        collection.locked ||
+                        collection.entries.length >= 12
+                    ? null
+                    : () => _createWorkspace(context),
+                icon: const Icon(Icons.add)),
             if (_module != 'home')
               TextButton.icon(
                   key: const ValueKey('desktop-return-canvas'),
@@ -346,6 +390,82 @@ class _DesktopShellState extends State<DesktopShell> {
         Padding(
             padding: const EdgeInsets.all(8), child: Text(collection.warning!)),
     ]);
+  }
+
+  Future<void> _createWorkspace(BuildContext context) async {
+    String name = '';
+    bool empty = false, saving = false;
+    String? error;
+    await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => StatefulBuilder(
+            builder: (dialogContext, update) => PopScope(
+                canPop: !saving,
+                child: AlertDialog(
+                    title: const Text('新建工作台'),
+                    content: SizedBox(
+                        width: 360,
+                        child:
+                            Column(mainAxisSize: MainAxisSize.min, children: [
+                          TextFormField(
+                              key: const ValueKey('desktop-workspace-name'),
+                              autofocus: true,
+                              maxLength: 24,
+                              enabled: !saving,
+                              decoration: InputDecoration(
+                                  labelText: '标签名称',
+                                  hintText: '例如：今日订单、仓库复核',
+                                  errorText: error),
+                              onChanged: (value) {
+                                name = value;
+                                if (error != null) update(() => error = null);
+                              }),
+                          CheckboxListTile(
+                              value: empty,
+                              title: const Text('从空白画布开始'),
+                              subtitle: const Text('不勾选则使用业务优先默认布局；不复制业务草稿。'),
+                              contentPadding: EdgeInsets.zero,
+                              onChanged: saving
+                                  ? null
+                                  : (value) =>
+                                      update(() => empty = value ?? false)),
+                        ])),
+                    actions: [
+                      TextButton(
+                          onPressed: saving
+                              ? null
+                              : () => Navigator.pop(dialogContext),
+                          child: const Text('取消')),
+                      FilledButton(
+                          onPressed: saving
+                              ? null
+                              : () async {
+                                  if (name.trim().isEmpty) {
+                                    update(() => error = '请填写标签名称');
+                                    return;
+                                  }
+                                  update(() {
+                                    saving = true;
+                                    error = null;
+                                  });
+                                  try {
+                                    await _workspaces!
+                                        .create(name, empty: empty);
+                                    if (dialogContext.mounted) {
+                                      Navigator.pop(dialogContext);
+                                    }
+                                  } catch (_) {
+                                    if (dialogContext.mounted) {
+                                      update(() {
+                                        saving = false;
+                                        error = '创建失败，名称仍保留，请检查数据目录后重试';
+                                      });
+                                    }
+                                  }
+                                },
+                          child: Text(saving ? '创建中…' : '创建')),
+                    ]))));
   }
 
   Future<void> _renameWorkspace(DesktopWorkspaceEntry entry) async {
