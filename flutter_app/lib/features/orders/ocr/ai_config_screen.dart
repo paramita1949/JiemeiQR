@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../../desktop/desktop_feedback.dart';
 
 import 'package:flutter/material.dart';
 import 'package:qrscan_flutter/features/orders/ocr/ai_config_store.dart';
@@ -9,9 +10,11 @@ class AiConfigScreen extends StatefulWidget {
   const AiConfigScreen({
     super.key,
     this.configStore = const FileAiConfigStore(),
+    this.desktop = false,
   });
 
   final FileAiConfigStore configStore;
+  final bool desktop;
 
   @override
   State<AiConfigScreen> createState() => _AiConfigScreenState();
@@ -31,6 +34,10 @@ class _AiConfigScreenState extends State<AiConfigScreen> {
   late Future<void> _loadFuture;
   Timer? _autoSaveTimer;
   bool _saving = false;
+  String? _desktopMessage;
+  bool _desktopFailed = false;
+  Future<void> _saveQueue = Future.value();
+  int _saveRevision = 0;
   bool _autoSaveReady = false;
   String _provider = AiOcrConfig.defaultProvider;
   String _ocrPromptPreset = AiOcrConfig.defaultOcrPromptPreset;
@@ -94,6 +101,7 @@ class _AiConfigScreenState extends State<AiConfigScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.desktop) return _desktopBody(context);
     final selectedMeta = _providerMeta(_provider);
     return Scaffold(
       bottomNavigationBar: SafeArea(
@@ -334,14 +342,30 @@ class _AiConfigScreenState extends State<AiConfigScreen> {
       return;
     }
     setState(() => _saving = true);
-    await widget.configStore.save(_currentConfig());
-    if (!mounted) {
-      return;
+    try {
+      final config = _currentConfig();
+      final queued = _saveQueue.then((_) => widget.configStore.save(config));
+      _saveQueue = queued.catchError((_) {});
+      await queued;
+      if (!mounted) return;
+      setState(() {
+        _desktopMessage = '配置已保存';
+        _desktopFailed = false;
+      });
+      if (!widget.desktop) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('AI配置已保存')));
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _desktopMessage = '保存失败，当前输入仍保留。请检查数据目录权限后重试';
+          _desktopFailed = true;
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
     }
-    setState(() => _saving = false);
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('AI配置已保存')),
-    );
   }
 
   String? _selectedConfigError() {
@@ -461,8 +485,190 @@ class _AiConfigScreenState extends State<AiConfigScreen> {
   }
 
   void _saveDraftSilently() {
-    unawaited(widget.configStore.save(_currentConfig()).catchError((_) {}));
+    final revision = ++_saveRevision, config = _currentConfig();
+    final queued = _saveQueue.then((_) => widget.configStore.save(config));
+    _saveQueue = queued.catchError((_) {});
+    unawaited(queued.then((_) {
+      if (mounted && revision == _saveRevision) {
+        setState(() {
+          _desktopMessage = '已自动保存';
+          _desktopFailed = false;
+        });
+      }
+    }).catchError((_) {
+      if (mounted && revision == _saveRevision) {
+        setState(() {
+          _desktopMessage = '自动保存失败，输入保留；请重试保存';
+          _desktopFailed = true;
+        });
+      }
+    }));
   }
+
+  bool _showNativeKey = false;
+  Widget _nativeProviderFields() {
+    final key = _provider == AiOcrConfig.modelscopeProvider
+        ? _modelscopeTokenController
+        : _provider == AiOcrConfig.paddleOcrProvider
+            ? _paddleOcrTokenController
+            : _apiKeyController;
+    final model = _modelControllerByProvider(_provider),
+        presets = _presetsByProvider(_provider);
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      TextField(
+          controller: key,
+          obscureText: !_showNativeKey,
+          enableSuggestions: false,
+          autocorrect: false,
+          decoration: InputDecoration(
+              labelText: _provider == AiOcrConfig.paddleOcrProvider
+                  ? 'Token'
+                  : 'API Key',
+              suffixIcon: IconButton(
+                  tooltip: _showNativeKey ? '隐藏凭据' : '显示凭据',
+                  onPressed: () =>
+                      setState(() => _showNativeKey = !_showNativeKey),
+                  icon: Icon(_showNativeKey
+                      ? Icons.visibility_off_outlined
+                      : Icons.visibility_outlined)))),
+      const SizedBox(height: 16),
+      TextField(
+          controller: model,
+          decoration:
+              const InputDecoration(labelText: '模型 ID', hintText: '输入完整模型名称…')),
+      const SizedBox(height: 12),
+      Wrap(spacing: 8, runSpacing: 8, children: [
+        for (final p in presets)
+          InputChip(
+              label: Text(p),
+              selected: model.text.trim() == p,
+              onPressed: () => _applyModelPreset(model, p),
+              onDeleted: () => _deleteModelPreset(_provider, p)),
+        ActionChip(
+            avatar: const Icon(Icons.add, size: 18),
+            label: const Text('保存当前模型'),
+            onPressed: () {
+              if (model.text.trim().isNotEmpty) {
+                _addModelPreset(_provider, model.text);
+              }
+            })
+      ]),
+    ]);
+  }
+
+  Widget _desktopBody(BuildContext context) => FutureBuilder<void>(
+      future: _loadFuture,
+      builder: (c, snap) {
+        if (snap.connectionState != ConnectionState.done) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        if (snap.hasError) {
+          return Center(
+              child: TextButton(
+                  onPressed: () => setState(() => _loadFuture = _load()),
+                  child: const Text('配置读取失败 · 重试')));
+        }
+        final colors = Theme.of(context).colorScheme;
+        Widget panel(String title, List<Widget> children) => Card(
+            margin: EdgeInsets.zero,
+            child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(title,
+                          style: Theme.of(context).textTheme.titleMedium),
+                      const SizedBox(height: 16),
+                      ...children
+                    ])));
+        final selection = panel('识别服务', [
+          for (final p in [
+            AiOcrConfig.defaultProvider,
+            AiOcrConfig.modelscopeProvider,
+            AiOcrConfig.paddleOcrProvider
+          ])
+            ListTile(
+                leading: Icon(_providerMeta(p).icon),
+                title: Text(_providerMeta(p).name),
+                subtitle: Text(p == _provider ? '当前默认' : '点击切换服务'),
+                selected: p == _provider,
+                onTap: () => _selectProvider(p)),
+          const SizedBox(height: 16),
+          Text('识别策略', style: Theme.of(context).textTheme.titleSmall),
+          const SizedBox(height: 8),
+          for (final (preset, label) in [
+            (AiOcrConfig.ocrPromptPresetWaybillTemplateV2, '增强识别'),
+            (AiOcrConfig.ocrPromptPresetGeneral, '通用识别')
+          ])
+            ListTile(
+                leading: Icon(preset == _ocrPromptPreset
+                    ? Icons.radio_button_checked
+                    : Icons.radio_button_unchecked),
+                title: Text(label),
+                selected: preset == _ocrPromptPreset,
+                onTap: () => _selectPromptPreset(preset)),
+          const SizedBox(height: 16),
+          const Text('合法配置自动保存。魔搭支持空模型；识别前仍需填写有效密钥和模型。'),
+        ]);
+        final fields = panel('接口与模型 · ${_providerMeta(_provider).name}', [
+          Text(
+              _isSelectedProviderConfigured
+                  ? '凭据已填写 · 尚未验证远端连接'
+                  : '待配置 · 未启用识别请求',
+              style: TextStyle(color: colors.onSurfaceVariant)),
+          const SizedBox(height: 16),
+          _nativeProviderFields(),
+          const SizedBox(height: 16),
+          Align(
+              alignment: Alignment.centerRight,
+              child: FilledButton.icon(
+                  onPressed: _saving ? null : _save,
+                  icon: Icon(
+                      _saving ? Icons.hourglass_top : Icons.save_outlined,
+                      size: 18),
+                  label: Text(_saving ? '保存中…' : '立即保存'))),
+          if (_selectedConfigError() != null)
+            Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Text(_selectedConfigError()!,
+                    style: TextStyle(color: colors.error))),
+          if (_desktopMessage != null)
+            Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: DesktopFeedback(
+                    message: _desktopMessage!,
+                    kind: _desktopFailed
+                        ? DesktopFeedbackKind.error
+                        : DesktopFeedbackKind.success)),
+        ]);
+        return Form(
+            key: _formKey,
+            child: Padding(
+                key: const ValueKey('desktop-ai-workspace'),
+                padding: const EdgeInsets.all(16),
+                child: LayoutBuilder(
+                    builder: (c, b) => SingleChildScrollView(
+                        child: b.maxWidth >= 860
+                            ? Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                    SizedBox(width: 320, child: selection),
+                                    const SizedBox(width: 16),
+                                    Expanded(
+                                        child: Align(
+                                            alignment: Alignment.topLeft,
+                                            child: ConstrainedBox(
+                                                constraints:
+                                                    const BoxConstraints(
+                                                        maxWidth: 640),
+                                                child: fields)))
+                                  ])
+                            : Column(children: [
+                                selection,
+                                const SizedBox(height: 16),
+                                fields
+                              ])))));
+      });
 }
 
 _ProviderMeta _providerMeta(String provider) {

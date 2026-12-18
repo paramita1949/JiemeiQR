@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:drift/drift.dart';
 
 import '../app_database.dart';
@@ -22,9 +23,14 @@ class QrPreviewHistoryDao {
         created_at TEXT NOT NULL DEFAULT (datetime('now'))
       );
     ''');
-    await _ensureColumn('qr_preview_histories', 'raw_content', "TEXT NOT NULL DEFAULT ''");
-    await _ensureColumn('qr_preview_histories', 'prefix', "TEXT NOT NULL DEFAULT ''");
-    await _ensureColumn('qr_preview_histories', 'suffix', "TEXT NOT NULL DEFAULT ''");
+    await _ensureColumn(
+        'qr_preview_histories', 'raw_content', "TEXT NOT NULL DEFAULT ''");
+    await _ensureColumn(
+        'qr_preview_histories', 'prefix', "TEXT NOT NULL DEFAULT ''");
+    await _ensureColumn(
+        'qr_preview_histories', 'suffix', "TEXT NOT NULL DEFAULT ''");
+    await _ensureColumn('qr_preview_histories', 'generated_codes_json',
+        "TEXT NOT NULL DEFAULT '[]'");
     await _db.customStatement(
       'CREATE INDEX IF NOT EXISTS idx_qr_preview_histories_created ON qr_preview_histories(created_at DESC);',
     );
@@ -43,8 +49,8 @@ class QrPreviewHistoryDao {
     await _db.customStatement(
       '''
       INSERT INTO qr_preview_histories (
-        source, actual_batch, start_serial, end_serial, generated_count, raw_content, prefix, suffix, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+        source, actual_batch, start_serial, end_serial, generated_count, raw_content, prefix, suffix, created_at, generated_codes_json
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
       ''',
       [
         entry.source,
@@ -56,6 +62,7 @@ class QrPreviewHistoryDao {
         entry.prefix,
         entry.suffix,
         entry.createdAt.toIso8601String(),
+        jsonEncode(entry.generatedCodes),
       ],
     );
   }
@@ -64,7 +71,7 @@ class QrPreviewHistoryDao {
     await ensureTable();
     final rows = await _db.customSelect(
       '''
-      SELECT id, source, actual_batch, start_serial, end_serial, generated_count, raw_content, prefix, suffix, created_at
+      SELECT id, source, actual_batch, start_serial, end_serial, generated_count, raw_content, prefix, suffix, created_at, generated_codes_json
       FROM qr_preview_histories
       ORDER BY created_at DESC, id DESC
       LIMIT ?
@@ -73,6 +80,7 @@ class QrPreviewHistoryDao {
     ).get();
     return rows.map((row) {
       return QrPreviewHistoryEntry(
+        generatedCodes: _decodeCodes(row.read<String>('generated_codes_json')),
         id: row.read<int>('id'),
         source: row.read<String>('source'),
         actualBatch: row.read<String>('actual_batch'),
@@ -82,15 +90,25 @@ class QrPreviewHistoryDao {
         rawContent: row.read<String>('raw_content'),
         prefix: row.read<String>('prefix'),
         suffix: row.read<String>('suffix'),
-        createdAt: DateTime.tryParse(row.read<String>('created_at')) ??
-            DateTime.now(),
+        createdAt:
+            DateTime.tryParse(row.read<String>('created_at')) ?? DateTime.now(),
       );
     }).toList();
   }
 
+  List<String> _decodeCodes(String raw) {
+    try {
+      final decoded = jsonDecode(raw);
+      return decoded is List ? decoded.whereType<String>().toList() : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
   Future<void> deleteById(int id) async {
     await ensureTable();
-    await _db.customStatement('DELETE FROM qr_preview_histories WHERE id = ?;', [
+    await _db
+        .customStatement('DELETE FROM qr_preview_histories WHERE id = ?;', [
       id,
     ]);
   }
@@ -104,6 +122,7 @@ class QrPreviewHistoryDao {
 class QrPreviewHistoryEntry {
   const QrPreviewHistoryEntry({
     this.id,
+    this.generatedCodes = const [],
     required this.source,
     required this.actualBatch,
     required this.startSerial,
@@ -115,6 +134,7 @@ class QrPreviewHistoryEntry {
     required this.createdAt,
   });
 
+  final List<String> generatedCodes;
   final int? id;
   final String source;
   final String actualBatch;

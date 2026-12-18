@@ -7,6 +7,7 @@ import 'desktop_preferences.dart';
 class DesktopTaskContext {
   int databaseGeneration = 0;
   bool businessSaving = false;
+  Object? qrSession;
   String module = 'home';
   String? returnOrigin;
   String orderQuery = '';
@@ -26,6 +27,9 @@ class DesktopTaskContext {
   int? baseProductId, baseBatchId;
   String baseQuery = '';
   bool calendarHistory = false;
+  int? deliveryRecordId;
+  String deliveryQuery = '';
+  DateTimeRange? deliveryRange;
   final List<(String, int?, int?)> returnStack = [];
   void openRelated(String destination, {int? orderId, int? batchId}) {
     returnStack.add((module, linkedOrderId, linkedBatchId));
@@ -68,8 +72,10 @@ class DesktopTaskContext {
     baseProductId = null;
     baseBatchId = null;
     calendarSelectedOrderId = null;
+    deliveryRecordId = null;
     returnStack.clear();
     orderOffset = 0;
+    qrSession = null;
     drafts.clear();
   }
 }

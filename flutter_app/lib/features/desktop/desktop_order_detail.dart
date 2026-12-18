@@ -5,6 +5,8 @@ import 'desktop_dates.dart';
 import 'desktop_workspaces.dart';
 import 'desktop_header_editor.dart';
 import 'desktop_item_editor.dart';
+import 'desktop_feedback.dart';
+import 'desktop_status_badge.dart';
 import 'package:qrscan_flutter/data/app_database.dart';
 import 'package:qrscan_flutter/data/daos/order_dao.dart';
 import 'package:qrscan_flutter/data/daos/stock_dao.dart';
@@ -42,6 +44,7 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
   bool _addingItem = false;
   int? _editingItemId;
   String? _error;
+  String? _notice;
   @override
   void initState() {
     super.initState();
@@ -100,20 +103,24 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
   }
 
   Future<void> _run(Future<void> Function() action,
-      {bool refresh = true}) async {
+      {bool refresh = true, String? success}) async {
     if (_busy) return;
     setState(() {
       _busy = true;
+      widget.task?.businessSaving = true;
       _error = null;
+      _notice = null;
     });
     try {
       await action();
+      if (mounted && success != null) setState(() => _notice = success);
       if (mounted && refresh) _reload();
     } on InsufficientStockException {
       if (mounted) setState(() => _error = '库存不足，无法完成或保存；本次事务未提交');
     } catch (_) {
       if (mounted) setState(() => _error = '操作失败，请刷新后重试；没有跳离当前运单');
     } finally {
+      widget.task?.businessSaving = false;
       if (mounted) setState(() => _busy = false);
     }
   }
@@ -244,16 +251,7 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
                                 style: const TextStyle(
                                     fontSize: 20, fontWeight: FontWeight.w600),
                                 overflow: TextOverflow.ellipsis)),
-                        Chip(
-                            visualDensity: VisualDensity.compact,
-                            materialTapTargetSize:
-                                MaterialTapTargetSize.shrinkWrap,
-                            label: Text(nativeOrderStatus(o.status)),
-                            avatar: Icon(
-                                o.status == OrderStatus.done
-                                    ? Icons.check_circle_outline
-                                    : Icons.schedule,
-                                size: 16))
+                        DesktopStatusBadge(status: o.status)
                       ]),
                       SizedBox(
                           height: tight
@@ -262,7 +260,7 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
                                   ? 4
                                   : 12),
                       Wrap(spacing: 8, runSpacing: 8, children: [
-                        FilledButton.icon(
+                        FilledButton.tonalIcon(
                             onPressed: _busy
                                 ? null
                                 : () async {
@@ -285,7 +283,7 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
                                                   widget.database)
                                               .complete(widget.orderId);
                                           if (mounted) widget.onFinished(false);
-                                        });
+                                        }, success: '已出库 · 库存扣减与出库流水已在同一事务中完成');
                                       }
                                     },
                               icon: const Icon(Icons.task_alt, size: 18),
@@ -327,13 +325,16 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
             Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
                 child: Column(children: [
-                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Expanded(flex: 2, child: _field('商家', o.merchantName)),
-                    const SizedBox(width: 16),
-                    Expanded(child: _field('运单日期', _date(o.orderDate))),
-                    const SizedBox(width: 16),
-                    Expanded(child: _field('扫码枪', o.scannerGun ?? '未指定'))
-                  ]),
+                  Align(
+                      alignment: Alignment.centerLeft,
+                      child: Wrap(spacing: 16, runSpacing: 8, children: [
+                        _metadata(
+                            Icons.storefront_outlined, '商家', o.merchantName),
+                        _metadata(Icons.calendar_today_outlined, '运单日期',
+                            _date(o.orderDate)),
+                        _metadata(Icons.qr_code_scanner, '扫码枪',
+                            o.scannerGun ?? '未指定'),
+                      ])),
                   const SizedBox(height: 8),
                   Align(
                       alignment: Alignment.centerLeft,
@@ -344,7 +345,16 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(fontSize: 12)))),
                 ])),
+          if (!_editingHeader) _orderFlow(d, tight: tight),
           if (compactStock != null) compactStock,
+          if (_notice != null && !tight)
+            Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                child: DesktopFeedback(
+                    message: _notice!,
+                    kind: DesktopFeedbackKind.success,
+                    onDismiss: () => setState(() => _notice = null))),
           if (_error != null)
             Padding(
                 padding: const EdgeInsets.all(16),
@@ -371,8 +381,10 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
                   selectedBatch: _batchId,
                   busy: _busy,
                   onSelect: (id) => setState(() => _batchId = id),
-                  onPicked: (l, v) => _run(() => OrderDao(widget.database)
-                      .updateOrderItemPicked(itemId: l.item.id, isPicked: v)),
+                  onPicked: (l, v) => _run(
+                      () => OrderDao(widget.database).updateOrderItemPicked(
+                          itemId: l.item.id, isPicked: v),
+                      success: '拣货进度已更新 · 尚未扣减库存'),
                   onEdit: _editLine)),
           Padding(
               padding: EdgeInsets.all(dense ? 4 : 16),
@@ -388,14 +400,103 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
         ]));
   }
 
-  Widget _field(String label, String value) =>
-      Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(label, style: Theme.of(context).textTheme.bodySmall),
-        const SizedBox(height: 4),
-        Tooltip(
-            message: value,
-            child: Text(value, maxLines: 1, overflow: TextOverflow.ellipsis))
-      ]);
+  Widget _orderFlow(OrderDetail d, {bool tight = false}) {
+    final status = d.order.status;
+    final picked = d.lines.where((l) => l.item.isPicked).length;
+    final total = d.lines.length;
+    final next = total == 0
+        ? '先添加商品'
+        : switch (status) {
+            OrderStatus.pending => picked == total ? '核对后确认拣货' : '勾选已拣商品，核对数量',
+            OrderStatus.picked => '核对库存后完成出库',
+            OrderStatus.done => '出库已完成，可追溯库存流水',
+          };
+    final actions = Wrap(
+        spacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text('拣货 $picked / $total 项 · $next',
+              style: Theme.of(context).textTheme.bodySmall),
+          if (!tight && status == OrderStatus.pending)
+            Tooltip(
+                message: total == 0 || picked != total
+                    ? '先在明细中勾选已拣商品'
+                    : '确认已拣货，不扣库存',
+                child: TextButton.icon(
+                    key: const ValueKey('desktop-confirm-picked'),
+                    onPressed: _busy || total == 0 || picked != total
+                        ? null
+                        : () async {
+                            if (!await _confirm(
+                                    '确认拣货完成？', '将此运单标记为已拣货，不扣减库存。', '确认拣货') ||
+                                !mounted) {
+                              return;
+                            }
+                            await _run(
+                                () => OrderCompletionService(widget.database)
+                                    .updateStatus(
+                                        orderId: widget.orderId,
+                                        target: OrderStatus.picked),
+                                success: '拣货已确认 · 下一步核对库存并完成出库');
+                          },
+                    icon: const Icon(Icons.checklist, size: 18),
+                    label: const Text('确认拣货'))),
+          if (!tight && status == OrderStatus.done)
+            TextButton.icon(
+                key: const ValueKey('desktop-revert-outbound'),
+                onPressed: _busy
+                    ? null
+                    : () async {
+                        if (!await _confirm(
+                                '撤销本次出库？',
+                                '撤销此运单对应的订单出库流水，恢复库存并回到待拣货；其他库存流水不变。',
+                                '撤销出库') ||
+                            !mounted) {
+                          return;
+                        }
+                        await _run(
+                            () => OrderCompletionService(widget.database)
+                                .updateStatus(
+                                    orderId: widget.orderId,
+                                    target: OrderStatus.pending),
+                            success: '出库已撤销 · 对应库存已恢复，运单回到待拣货');
+                      },
+                icon: const Icon(Icons.undo, size: 18),
+                label: const Text('撤销出库')),
+        ]);
+    return Padding(
+        key: const ValueKey('desktop-order-flow'),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+        child: LayoutBuilder(builder: (context, limits) {
+          final steps = DesktopTaskSteps(
+              labels: const ['待拣货', '已拣货', '已出库'],
+              current: status.index,
+              complete: status == OrderStatus.done);
+          return limits.maxWidth >= 800 && !tight
+              ? Row(children: [
+                  steps,
+                  const SizedBox(width: 16),
+                  Expanded(child: actions)
+                ])
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [if (!tight) steps, actions]);
+        }));
+  }
+
+  Widget _metadata(IconData icon, String label, String value) => Tooltip(
+      message: '$label：$value',
+      child: Container(
+          constraints: const BoxConstraints(maxWidth: 256),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(icon,
+                size: 16,
+                color: Theme.of(context).colorScheme.onSurfaceVariant),
+            const SizedBox(width: 8),
+            Flexible(
+                child:
+                    Text(value, maxLines: 1, overflow: TextOverflow.ellipsis)),
+          ])));
   Widget _compactStock(InventoryDetailRow? r) => Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
       color: Theme.of(context).colorScheme.surfaceContainerLow,

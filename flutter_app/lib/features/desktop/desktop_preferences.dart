@@ -139,22 +139,24 @@ class DesktopPreferences extends ChangeNotifier {
           bodyMedium: TextStyle(fontSize: 14),
           bodySmall: TextStyle(fontSize: 12),
           titleMedium: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-          titleLarge: TextStyle(fontSize: 20, fontWeight: FontWeight.w600)),
+          titleLarge: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
+          titleSmall: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+          labelLarge: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
       inputDecorationTheme: InputDecorationTheme(
           filled: true,
           fillColor: colors.surfaceContainerLow,
           isDense: true,
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(6)),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
           contentPadding:
               const EdgeInsets.symmetric(horizontal: 12, vertical: 12)),
       filledButtonTheme: FilledButtonThemeData(
           style: FilledButton.styleFrom(
               shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(6)))),
+                  borderRadius: BorderRadius.circular(8)))),
       outlinedButtonTheme: OutlinedButtonThemeData(
           style: OutlinedButton.styleFrom(
               shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(6)))),
+                  borderRadius: BorderRadius.circular(8)))),
       colorScheme: colors,
       scaffoldBackgroundColor: colors.surfaceContainerLowest,
       fontFamily: 'Microsoft YaHei UI',
@@ -166,7 +168,7 @@ class DesktopPreferences extends ChangeNotifier {
         color: colors.surface,
         shape: RoundedRectangleBorder(
           side: BorderSide(color: colors.outlineVariant),
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(12),
         ),
       ),
     );
@@ -214,6 +216,7 @@ const desktopWidgetTitles = {
   'base': '基础信息',
   'transfer': '备份传输',
   'ai': 'AI 设置',
+  'time-tools': '时间筛选',
   'date-range': '时间范围',
   'order-status': '运单状态分布',
   'stock-ranking': '产品库存排名',
@@ -395,19 +398,66 @@ class DesktopWorkspace extends ChangeNotifier {
               .map((x) => x.toJson())
               .toList());
 
-  static List<DesktopWidgetConfig> defaults(DesktopPreset preset) => [
-        const DesktopWidgetConfig(id: 'summary', type: 'summary', span: 12),
+  static List<DesktopWidgetConfig> defaults(DesktopPreset preset) {
+    if (preset == DesktopPreset.c) {
+      return [
         const DesktopWidgetConfig(
-            id: 'order-workbench', type: 'order-workbench', span: 8),
-        if (preset == DesktopPreset.a)
-          const DesktopWidgetConfig(id: 'shortcuts', type: 'shortcuts'),
-        const DesktopWidgetConfig(id: 'order-trend', type: 'order-trend'),
-        const DesktopWidgetConfig(id: 'month-total', type: 'month-total'),
-        DesktopWidgetConfig(
+            id: 'summary',
+            type: 'summary',
+            span: 12,
+            extra: {
+              'rect': {'x': 24, 'y': 24, 'w': 1072, 'h': 128}
+            }),
+        const DesktopWidgetConfig(
+            id: 'order-workbench',
+            type: 'order-workbench',
+            span: 8,
+            extra: {
+              'rect': {'x': 24, 'y': 176, 'w': 688, 'h': 328}
+            }),
+        const DesktopWidgetConfig(id: 'time-tools', type: 'time-tools', extra: {
+          'rect': {'x': 736, 'y': 176, 'w': 360, 'h': 240}
+        }),
+        const DesktopWidgetConfig(
+            id: 'month-total',
+            type: 'month-total',
+            extra: {
+              'rect': {'x': 736, 'y': 440, 'w': 360, 'h': 256}
+            }),
+        const DesktopWidgetConfig(
+            id: 'order-trend',
+            type: 'order-trend',
+            span: 12,
+            extra: {
+              'rect': {'x': 24, 'y': 792, 'w': 1072, 'h': 256}
+            }),
+        const DesktopWidgetConfig(
             id: 'flow-trend',
             type: 'flow-trend',
-            span: preset == DesktopPreset.c ? 8 : 4),
+            span: 8,
+            extra: {
+              'rect': {'x': 24, 'y': 528, 'w': 688, 'h': 240}
+            }),
       ];
+    }
+    return [
+      const DesktopWidgetConfig(id: 'summary', type: 'summary', span: 12),
+      const DesktopWidgetConfig(
+          id: 'order-workbench', type: 'order-workbench', span: 8),
+      if (preset == DesktopPreset.a)
+        const DesktopWidgetConfig(id: 'shortcuts', type: 'shortcuts'),
+      const DesktopWidgetConfig(id: 'order-trend', type: 'order-trend'),
+      const DesktopWidgetConfig(id: 'month-total', type: 'month-total'),
+      if (preset == DesktopPreset.c)
+        const DesktopWidgetConfig(id: 'time-tools', type: 'time-tools', extra: {
+          'rect': {'x': 24, 'y': 792, 'w': 688, 'h': 248}
+        }),
+      DesktopWidgetConfig(
+          id: 'flow-trend',
+          type: 'flow-trend',
+          span: preset == DesktopPreset.c ? 8 : 4),
+    ];
+  }
 
   static Future<DesktopWorkspace> load({DesktopPreferenceStore? store}) async {
     final result = DesktopWorkspace(store: store);

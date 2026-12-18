@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:qrscan_flutter/data/app_database.dart';
 import 'package:qrscan_flutter/data/daos/order_dao.dart';
@@ -48,7 +49,13 @@ class DesktopLineTable extends StatelessWidget {
                   ? const Center(child: Text('暂无产品，请添加商品明细后完成运单。'))
                   : ListView.builder(
                       key: const ValueKey('desktop-detail-rows'),
-                      itemExtent: 56,
+                      itemExtent: math.max(
+                          56,
+                          (MediaQuery.textScalerOf(context).scale(14) +
+                                      MediaQuery.textScalerOf(context)
+                                          .scale(12)) *
+                                  1.4 +
+                              16),
                       itemCount: detail.lines.length,
                       itemBuilder: (context, i) {
                         final l = detail.lines[i];
@@ -102,6 +109,7 @@ class DesktopLineTable extends StatelessWidget {
                                           number: true),
                                       cell(
                                           Checkbox(
+                                              semanticLabel: '拣货 ${l.product.name} ${l.batch.actualBatch}',
                                               value: l.item.isPicked,
                                               onChanged: busy ||
                                                       detail.order.status ==

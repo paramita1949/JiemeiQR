@@ -1,3 +1,4 @@
+import 'desktop_status_badge.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -67,7 +68,10 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
   Widget build(BuildContext context) => DesktopCanvas(
       workspace: widget.workspace,
       componentBuilder: (config) {
-        if (config.type == 'order-workbench') return _body(config);
+        if (['order-workbench', 'order-trend', 'month-total', 'flow-trend']
+            .contains(config.type)) {
+          return _body(config);
+        }
         return SingleChildScrollView(child: _body(config));
       });
 
@@ -107,6 +111,12 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
       case 'order-workbench':
         return _CanvasOrderPreview(
             database: widget.database,
+            range: widget.taskContext?.dateRange,
+            onOpenOrder: (id) {
+              widget.taskContext?.linkedOrderId = id;
+              widget.taskContext?.selectedOrderId = id;
+              _open('orders', config.id);
+            },
             onOpen: () => _open('orders', config.id));
       case 'shortcuts':
         return Padding(
@@ -133,6 +143,39 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
             type: config.type,
             onOpenOrders: () => _open('orders', config.id),
             onOpenInventory: () => _open('inventory', config.id));
+      case 'time-tools':
+        return Padding(
+            padding: const EdgeInsets.all(16),
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('工作台订单日期', style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 12),
+              DesktopDateControl(
+                  value: widget.taskContext?.dateRange,
+                  label: '日期范围',
+                  onChanged: (r) =>
+                      setState(() => widget.taskContext?.dateRange = r)),
+              const SizedBox(height: 12),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                for (final (label, days) in [
+                  ('今天', 0),
+                  ('近 7 天', 6),
+                  ('近 30 天', 29)
+                ])
+                  ActionChip(
+                      label: Text(label),
+                      onPressed: () {
+                        final day = desktopDay(DateTime.now());
+                        setState(() => widget.taskContext?.dateRange =
+                            DateTimeRange(
+                                start: day.subtract(Duration(days: days)),
+                                end: day));
+                      })
+              ]),
+              const SizedBox(height: 12),
+              Text('筛选本工作台订单预览与工作区；趋势卡保留其标明的独立统计口径',
+                  style: Theme.of(context).textTheme.bodySmall),
+            ]));
       case 'date-range':
         return DesktopDatePanel(
           value: widget.taskContext?.dateRange,
@@ -717,45 +760,88 @@ class _DesktopChartState extends State<_DesktopChart> {
         final points = snapshot.data!;
         final first = points.map((x) => _flow ? x.inbound : x.orders).toList();
         final second = _flow ? points.map((x) => x.outbound).toList() : <int>[];
+        final sum = first.fold<int>(0, (n, v) => n + v),
+            out = second.fold<int>(0, (n, v) => n + v);
         return Padding(
             padding: const EdgeInsets.all(12),
-            child:
-                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(_flow
-                  ? '入库／出库数量（箱），不含财务金额'
-                  : _monthly
-                      ? '最近 6 个月订单数（按订单日期）'
-                      : '最近 7 天订单数（按订单日期）'),
-              const SizedBox(height: 12),
-              Semantics(
-                  label: '数量趋势图，详细数值见下方表格',
-                  child: SizedBox(
-                      height: 140,
-                      width: double.infinity,
-                      child: CustomPaint(
-                          painter: _ChartPainter(
-                              first,
-                              second,
-                              Theme.of(context).colorScheme.primary,
-                              Theme.of(context).colorScheme.tertiary,
-                              Theme.of(context).colorScheme.outlineVariant)))),
-              if (_flow) const Text('主色：入库 · 辅色：出库'),
-              ExpansionTile(
-                  title: const Text('查看数据与统计口径'),
-                  tilePadding: EdgeInsets.zero,
-                  children: [
-                    const Text('空日期显示 0。入库含初始／调整入库；出库含订单／调拨／损耗出库。'),
-                    for (final p in points)
-                      Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 4),
-                          child: Row(children: [
-                            Expanded(child: Text(p.label)),
-                            Text(_flow
-                                ? '入 ${p.inbound} / 出 ${p.outbound} 箱'
-                                : '${p.orders} 单')
-                          ])),
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(children: [
+                    Expanded(
+                        child: Text(
+                            _flow
+                                ? '入库 / 出库（箱）'
+                                : _monthly
+                                    ? '最近 6 个月 · 订单量'
+                                    : '最近 7 天 · 订单量',
+                            style: Theme.of(context).textTheme.bodySmall)),
+                    IconButton(
+                        tooltip: '查看数据与统计口径',
+                        onPressed: () => showDialog<void>(
+                            context: context,
+                            builder: (c) => AlertDialog(
+                                    title: const Text('统计数据与口径'),
+                                    content: SizedBox(
+                                        width: 480,
+                                        height: 320,
+                                        child: ListView(children: [
+                                          Text(_flow
+                                              ? '按库存流水日期；入库含初始/调整，出库含订单/调拨/损耗。不含财务金额。'
+                                              : '按订单日期统计订单数；没有数据的日期显示 0。'),
+                                          const SizedBox(height: 12),
+                                          for (final p in points)
+                                            ListTile(
+                                                dense: true,
+                                                title: Text(p.label),
+                                                trailing: Text(_flow
+                                                    ? '入 ${p.inbound} / 出 ${p.outbound} 箱'
+                                                    : '${p.orders} 单'))
+                                        ])),
+                                    actions: [
+                                      TextButton(
+                                          onPressed: () => Navigator.pop(c),
+                                          child: const Text('关闭'))
+                                    ])),
+                        icon: const Icon(Icons.info_outline, size: 18))
                   ]),
-            ]));
+                  Wrap(spacing: 16, children: [
+                    Text(_flow ? '入库 $sum 箱' : '合计 $sum 单',
+                        style: Theme.of(context).textTheme.titleMedium),
+                    if (_flow) Text('出库 $out 箱'),
+                    Text('峰值 ${first.fold<int>(0, math.max)}',
+                        style: Theme.of(context).textTheme.bodySmall)
+                  ]),
+                  const SizedBox(height: 8),
+                  Expanded(
+                      child: Semantics(
+                          label: '数量趋势图，详细数值可从查看数据按钮读取',
+                          child: CustomPaint(
+                              painter: _ChartPainter(
+                                  first,
+                                  second,
+                                  Theme.of(context).colorScheme.primary,
+                                  Theme.of(context).colorScheme.tertiary,
+                                  Theme.of(context)
+                                      .colorScheme
+                                      .outlineVariant)))),
+                  const SizedBox(height: 4),
+                  if (points.isNotEmpty)
+                    Row(children: [
+                      Expanded(
+                          child: Text(points.first.label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.bodySmall)),
+                      const SizedBox(width: 8),
+                      Expanded(
+                          child: Text(points.last.label,
+                              textAlign: TextAlign.right,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.bodySmall))
+                    ]),
+                ]));
       });
 }
 
@@ -805,7 +891,13 @@ class _ChartPainter extends CustomPainter {
 }
 
 class _CanvasOrderPreview extends StatefulWidget {
-  const _CanvasOrderPreview({required this.database, required this.onOpen});
+  const _CanvasOrderPreview(
+      {required this.database,
+      required this.onOpen,
+      this.range,
+      this.onOpenOrder});
+  final DateTimeRange? range;
+  final ValueChanged<int>? onOpenOrder;
   final AppDatabase database;
   final VoidCallback onOpen;
   @override
@@ -817,14 +909,16 @@ class _CanvasOrderPreviewState extends State<_CanvasOrderPreview> {
   @override
   void initState() {
     super.initState();
-    _stream = DesktopData(widget.database).watchOrders(limit: 6);
+    _stream =
+        DesktopData(widget.database).watchOrders(limit: 6, range: widget.range);
   }
 
   @override
   void didUpdateWidget(_CanvasOrderPreview old) {
     super.didUpdateWidget(old);
-    if (old.database != widget.database) {
-      _stream = DesktopData(widget.database).watchOrders(limit: 6);
+    if (old.database != widget.database || old.range != widget.range) {
+      _stream = DesktopData(widget.database)
+          .watchOrders(limit: 6, range: widget.range);
     }
   }
 
@@ -855,7 +949,13 @@ class _CanvasOrderPreviewState extends State<_CanvasOrderPreview> {
                         SizedBox(
                             height: 44,
                             child: InkWell(
-                                onTap: widget.onOpen,
+                                onTap: () {
+                                  if (widget.onOpenOrder != null) {
+                                    widget.onOpenOrder!(r.id);
+                                  } else {
+                                    widget.onOpen();
+                                  }
+                                },
                                 child: Padding(
                                     padding: const EdgeInsets.symmetric(
                                         horizontal: 12),
@@ -872,10 +972,8 @@ class _CanvasOrderPreviewState extends State<_CanvasOrderPreview> {
                                               overflow: TextOverflow.ellipsis)),
                                       Expanded(
                                           flex: 2,
-                                          child: Text(
-                                              desktopOrderStatus(r.status),
-                                              style: const TextStyle(
-                                                  fontSize: 12))),
+                                          child: DesktopStatusBadge(
+                                              status: r.status)),
                                       Text('${r.boxes} 箱')
                                     ])))),
                       if (rows.isEmpty) const Text('暂无订单')

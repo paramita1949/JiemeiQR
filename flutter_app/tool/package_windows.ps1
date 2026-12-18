@@ -45,15 +45,17 @@ $notes = @"
 解压整个压缩包，双击 qrscan_flutter.exe。不要只复制 EXE；data 和全部 DLL 必须放在同一目录。
 系统：Windows 10/11 x64。若提示缺少 VC++ DLL，请安装微软官方 Visual C++ 2015-2022 x64 Redistributable。
 数据：系统 Documents 下 JiemeiQR 子目录，不在程序安装目录；不要覆盖或删除用户数据。
-默认 C 工作台，主题及组件设置与业务快照分开。扫码枪按键盘输入、回车确认；Windows 图片由本地文件选择。
+默认 C 组件模板（标签名可自定义），主题及组件设置与业务快照分开。扫码枪按键盘输入、回车确认；Windows 图片由本地文件选择。
 Windows 不执行 Android APK 安装或 Android 定位/围栏/下班通知；已有备份/互传沿用原协议。
 局域网互传需允许程序访问专用网络。不要自动开放公共网络。
 更新时关闭程序，把新包解压到新目录，保留 Documents/JiemeiQR。
 手机真机双向互传、云端账号和另一台干净电脑需现场验收，不以单元测试代替。
-本轮以原生Flutter组件测试验证工作台切换、草稿、查询和选中返回、关闭保护及保存失败。完整业务表单和日期交互仍分阶段改造；实机DPI、屏幕阅读器和扫码硬件未验收。
+桌面模块：自命名工作台、拖拽吸附组件、订单/库存/出库日历/基础资料、交货计划、QR生成/范围/破损、新订单与图片复核、AI配置、备份互传。六轮内部优化及原生组件回归已完成；云端账号、实机DPI、屏幕阅读器和扫码硬件仍需现场确认。
 程序未经代码签名，可能有 SmartScreen 提示；不要关闭系统安全软件。
 "@
 Set-Content -LiteralPath (Join-Path $stage '使用说明.txt') -Value $notes -Encoding utf8
+[IO.File]::WriteAllText((Join-Path $stage '启动洁美.cmd'),([string]::Join([Environment]::NewLine,@('@echo off','start "" "%~dp0qrscan_flutter.exe"'))),[Text.Encoding]::ASCII)
+Copy-Item -LiteralPath (Join-Path $app 'tool/WINDOWS_GUIDE.md') -Destination (Join-Path $stage '电脑版使用指南.md')
 $manifest = Get-ChildItem -LiteralPath $stage -File -Recurse | Sort-Object FullName | ForEach-Object {
     [PSCustomObject]@{path=[IO.Path]::GetRelativePath($stage,$_.FullName).Replace('\','/');bytes=$_.Length;sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()}
 }

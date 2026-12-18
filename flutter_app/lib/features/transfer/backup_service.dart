@@ -67,7 +67,7 @@ class BackupService {
   final int sqliteSchemaVersion;
   static const int maxSnapshotCount = 90;
   static const String aiConfigFileName = 'ai_ocr_config.json';
-  static const String defaultAppVersion = '4.7.21';
+  static const String defaultAppVersion = '4.7.26';
   static const int currentSqliteSchemaVersion = 26;
   static const Duration dailyAutoBackupInterval = Duration(hours: 24);
   static const Duration weeklyAutoBackupInterval = Duration(days: 7);
@@ -637,8 +637,19 @@ class BackupService {
       db.execute('PRAGMA foreign_keys = OFF;');
       db.execute('BEGIN IMMEDIATE;');
       try {
+        for (final entry in _desktopHistoryTables.entries) {
+          db.execute(entry.value);
+        }
+        if (!_hasSqliteColumn(db,
+            schema: 'main',
+            table: 'qr_preview_histories',
+            column: 'generated_codes_json')) {
+          db.execute(
+              "ALTER TABLE qr_preview_histories ADD COLUMN generated_codes_json TEXT NOT NULL DEFAULT '[]';");
+        }
         _deleteBusinessRows(db, schema: 'main');
         _copyBusinessRows(db);
+        _copyDesktopHistoryRows(db);
         db.execute('COMMIT;');
       } on Object {
         db.execute('ROLLBACK;');
@@ -654,6 +665,11 @@ class BackupService {
   }
 
   void _deleteBusinessRows(sqlite.Database db, {required String schema}) {
+    for (final table in _desktopHistoryTables.keys.toList().reversed) {
+      if (_hasSqliteTable(db, schema: schema, table: table)) {
+        db.execute('DELETE FROM $schema.$table;');
+      }
+    }
     for (final table in _businessTables.reversed) {
       db.execute('DELETE FROM $schema.$table;');
     }
@@ -685,6 +701,28 @@ class BackupService {
         'INSERT OR REPLACE INTO main.sqlite_sequence(name, seq) '
         "SELECT '$table', COALESCE(MAX(id), 0) FROM main.$table;",
       );
+    }
+  }
+
+  void _copyDesktopHistoryRows(sqlite.Database db) {
+    for (final table in _desktopHistoryTables.keys) {
+      if (!_hasSqliteTable(db, schema: 'incoming', table: table)) continue;
+      final target = db
+          .select('PRAGMA main.table_info($table);')
+          .map((r) => r['name'] as String)
+          .toSet();
+      final source = db
+          .select('PRAGMA incoming.table_info($table);')
+          .map((r) => r['name'] as String)
+          .toSet();
+      final columns = target
+          .intersection(source)
+          .map((n) => '"${n.replaceAll('"', '""')}"')
+          .toList();
+      if (columns.isEmpty) continue;
+      final names = columns.join(',');
+      db.execute(
+          'INSERT INTO main.$table ($names) SELECT $names FROM incoming.$table;');
     }
   }
 
@@ -904,6 +942,20 @@ class BackupService {
 
   List<int> _archiveContentBytes(ArchiveFile file) => file.content;
 }
+
+// Only known desktop business/history tables. No SQL from an incoming file is executed.
+const _desktopHistoryTables = <String, String>{
+  'delivery_plan_records':
+      "CREATE TABLE IF NOT EXISTS delivery_plan_records(id INTEGER PRIMARY KEY AUTOINCREMENT,source_image_path TEXT,line_count INTEGER NOT NULL DEFAULT 0,total_need_boxes INTEGER NOT NULL DEFAULT 0,warnings_json TEXT NOT NULL DEFAULT '[]',created_at INTEGER NOT NULL DEFAULT (strftime('%s','now')),updated_at INTEGER);",
+  'delivery_plan_items':
+      "CREATE TABLE IF NOT EXISTS delivery_plan_items(id INTEGER PRIMARY KEY AUTOINCREMENT,record_id INTEGER NOT NULL,row_index INTEGER NOT NULL DEFAULT 0,product_code TEXT NOT NULL,product_name TEXT NOT NULL DEFAULT '',location TEXT NOT NULL DEFAULT '',actual_batch TEXT NOT NULL,date_batch TEXT NOT NULL,stock_total_boxes INTEGER NOT NULL DEFAULT 0,delivery_plan_available_boxes INTEGER NOT NULL DEFAULT 0,need_boxes INTEGER NOT NULL DEFAULT 0,created_at INTEGER NOT NULL DEFAULT (strftime('%s','now')));",
+  'qr_preview_histories':
+      "CREATE TABLE IF NOT EXISTS qr_preview_histories(id INTEGER PRIMARY KEY AUTOINCREMENT,source TEXT NOT NULL,actual_batch TEXT NOT NULL,start_serial TEXT NOT NULL,end_serial TEXT NOT NULL,generated_count INTEGER NOT NULL,raw_content TEXT NOT NULL DEFAULT '',prefix TEXT NOT NULL DEFAULT '',suffix TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL DEFAULT (datetime('now')),generated_codes_json TEXT NOT NULL DEFAULT '[]');",
+  'qr_range_histories':
+      "CREATE TABLE IF NOT EXISTS qr_range_histories(id INTEGER PRIMARY KEY AUTOINCREMENT,product_code TEXT NOT NULL,actual_batch TEXT NOT NULL,date_batch TEXT NOT NULL,start_serial TEXT NOT NULL,end_serial TEXT NOT NULL,generated_count INTEGER NOT NULL,ignored_count INTEGER NOT NULL DEFAULT 0,scanned_count INTEGER NOT NULL DEFAULT 0,raw_anchor_content TEXT NOT NULL DEFAULT '',scanned_codes_json TEXT NOT NULL DEFAULT '[]',created_at TEXT NOT NULL DEFAULT (datetime('now')));",
+  'broken_box_codes':
+      "CREATE TABLE IF NOT EXISTS broken_box_codes(id INTEGER PRIMARY KEY AUTOINCREMENT,day TEXT NOT NULL,product_code TEXT NOT NULL,actual_batch TEXT NOT NULL,full_code TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT (datetime('now')));",
+};
 
 const _businessTables = <String>[
   'products',

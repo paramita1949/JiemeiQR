@@ -4,11 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:qrscan_flutter/data/app_database.dart';
 import 'desktop_base.dart';
 import 'desktop_calendar.dart';
-import 'package:qrscan_flutter/features/delivery_plan/delivery_plan_screen.dart';
-import 'desktop_order_detail.dart';
+import 'desktop_delivery.dart';
 import 'desktop_inventory.dart';
 import 'package:qrscan_flutter/features/orders/ocr/ai_config_screen.dart';
-import 'package:qrscan_flutter/features/qr/qr_entry_screen.dart';
+import 'desktop_qr.dart';
+import 'desktop_new_order.dart';
+import 'desktop_search.dart';
+import 'package:flutter/services.dart';
 import 'package:qrscan_flutter/features/transfer/lan_transfer_screen.dart';
 import 'package:qrscan_flutter/shared/platform/app_storage_paths.dart';
 import 'desktop_preferences.dart';
@@ -138,7 +140,10 @@ class _DesktopShellState extends State<DesktopShell> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => CallbackShortcuts(bindings: {
+        const SingleActivator(LogicalKeyboardKey.keyK, control: true): _search
+      }, child: _build(context));
+  Widget _build(BuildContext context) {
     if (_preferences == null || _workspace == null) {
       return Scaffold(
           body: Center(
@@ -178,22 +183,21 @@ class _DesktopShellState extends State<DesktopShell> {
                                       fontWeight: FontWeight.w600)),
                               const SizedBox(width: 24),
                               Expanded(
-                                  child: Text(_modules[_module]?.$1 ?? '订单详情',
+                                  child: Text(
+                                      _modules[_module]?.$1 ??
+                                          (_module == 'new-order'
+                                              ? '新建订单'
+                                              : '订单详情'),
                                       style: const TextStyle(
                                           fontSize: 16,
                                           fontWeight: FontWeight.w600))),
-                              if (![
-                                'home',
-                                'orders',
-                                'order-list',
-                                'inventory',
-                                'calendar',
-                                'base'
-                              ].contains(_module))
-                                const Padding(
-                                    padding: EdgeInsets.only(right: 12),
-                                    child: Text('第一版 · 此业务页保留原流程',
-                                        style: TextStyle(fontSize: 12))),
+                              IconButton(
+                                  key: const ValueKey('desktop-global-search'),
+                                  tooltip: '全局搜索 · Ctrl+K',
+                                  onPressed: _importing || _workspaces!.saving
+                                      ? null
+                                      : _search,
+                                  icon: const Icon(Icons.search, size: 20)),
                               PopupMenuButton<String>(
                                   tooltip: '主题与显示',
                                   icon: const Icon(Icons.palette_outlined),
@@ -625,6 +629,32 @@ class _DesktopShellState extends State<DesktopShell> {
             task: _workspaces!.active.task,
             onOpenInventory: (id) => _related('inventory', batchId: id),
             onOpenOrders: (id) => _related('orders', batchId: id));
+      case 'new-order':
+        return DesktopNewOrderWorkspace(
+            database: widget.database,
+            task: _workspaces!.active.task,
+            onSettings: () => _related('ai'),
+            onCreated: (id) {
+              setState(() {
+                _workspaces!.active.task.selectedOrderId = id;
+                _workspaces!.active.task.linkedOrderId = id;
+                _module = 'orders';
+                _newOrderId = id;
+                _revision++;
+              });
+            });
+      case 'ai':
+        return const AiConfigScreen(desktop: true);
+      case 'qr':
+        return DesktopQrWorkspace(
+            database: widget.database,
+            task: _workspaces!.active.task,
+            onOpenBatch: (id) => _related('inventory', batchId: id));
+      case 'delivery':
+        return DesktopDeliveryWorkspace(
+            database: widget.database,
+            task: _workspaces!.active.task,
+            onOpenSettings: () => _related('ai'));
       case 'inventory':
         return DesktopInventory(
             database: widget.database,
@@ -661,6 +691,7 @@ class _DesktopShellState extends State<DesktopShell> {
               return Theme(
                   data: Theme.of(context),
                   child: LanTransferScreen(
+                      desktop: true,
                       databasePath: snapshot.data!,
                       onPrepareImport: _prepareImport,
                       onImportCompleted: _completeImport));
@@ -673,10 +704,6 @@ class _DesktopShellState extends State<DesktopShell> {
                     transitionDuration: Duration.zero,
                     reverseTransitionDuration: Duration.zero,
                     pageBuilder: (_, animation, secondary) => switch (_module) {
-                          'delivery' =>
-                            DeliveryPlanScreen(database: widget.database),
-                          'qr' => QrEntryScreen(database: widget.database),
-                          'ai' => const AiConfigScreen(),
                           _ => const Center(child: Text('模块不可用')),
                         })));
     }
@@ -709,6 +736,7 @@ class _DesktopShellState extends State<DesktopShell> {
   void _related(String destination, {int? orderId, int? batchId}) {
     if (_importing || _workspaces!.saving) return;
     setState(() {
+      if (orderId != null) _newOrderId = orderId;
       _workspaces!.active.task
           .openRelated(destination, orderId: orderId, batchId: batchId);
       _revision++;
@@ -750,15 +778,19 @@ class _DesktopShellState extends State<DesktopShell> {
 
   void _snack(String text) =>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  Future<void> _search() async {
+    if (_importing || _workspaces!.saving) return;
+    final hit = await showDialog<DesktopSearchHit>(
+        context: context,
+        builder: (_) => DesktopSearchDialog(database: widget.database));
+    if (hit == null || !mounted) return;
+    _related(hit.module,
+        orderId: hit.module == 'orders' ? hit.id : null,
+        batchId: hit.module == 'inventory' ? hit.id : null);
+  }
+
   Future<void> _newOrder(BuildContext context) async {
-    final id = await showDesktopOrderEditor(context, widget.database);
-    if (id != null && mounted) {
-      setState(() {
-        _module = 'orders';
-        _newOrderId = id;
-        _revision++;
-      });
-    }
+    _navigate('new-order');
   }
 
   Future<void> _prepareImport() async {
