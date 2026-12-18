@@ -7,10 +7,14 @@ import 'desktop_workspaces.dart';
 
 class DesktopInventory extends StatefulWidget {
   const DesktopInventory(
-      {super.key, required this.database, this.task, this.onOpenOrders});
+      {super.key,
+      required this.database,
+      this.task,
+      this.onOpenOrders,
+      this.onEditBase});
   final AppDatabase database;
   final DesktopTaskContext? task;
-  final ValueChanged<int>? onOpenOrders;
+  final ValueChanged<int>? onOpenOrders, onEditBase;
   @override
   State<DesktopInventory> createState() => _DesktopInventoryState();
 }
@@ -96,6 +100,11 @@ class _DesktopInventoryState extends State<DesktopInventory> {
                     : () => widget.onOpenOrders!(r.batch.id),
                 icon: const Icon(Icons.receipt_long_outlined, size: 18),
                 label: const Text('查看关联运单')),
+            if (widget.onEditBase != null)
+              TextButton.icon(
+                  onPressed: () => widget.onEditBase!(r.batch.id),
+                  icon: const Icon(Icons.edit_note_outlined),
+                  label: const Text('编辑基础资料与备注')),
             const SizedBox(height: 12),
             TextFormField(
                 key: ValueKey('freeze-${r.batch.id}-${r.frozenBoxes}'),

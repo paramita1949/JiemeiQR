@@ -4,9 +4,9 @@ import 'desktop_line_table.dart';
 import 'desktop_dates.dart';
 import 'desktop_workspaces.dart';
 import 'desktop_header_editor.dart';
+import 'desktop_item_editor.dart';
 import 'package:qrscan_flutter/data/app_database.dart';
 import 'package:qrscan_flutter/data/daos/order_dao.dart';
-import 'package:qrscan_flutter/data/daos/product_dao.dart';
 import 'package:qrscan_flutter/data/daos/stock_dao.dart';
 import 'package:qrscan_flutter/features/orders/order_completion_service.dart';
 
@@ -39,6 +39,8 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
   int? _batchId;
   bool _busy = false;
   bool _editingHeader = false;
+  bool _addingItem = false;
+  int? _editingItemId;
   String? _error;
   @override
   void initState() {
@@ -47,6 +49,14 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
     _editingHeader =
         widget.task?.drafts.containsKey('order-header-${widget.orderId}') ??
             false;
+    final prefix = 'item-editor-${widget.orderId}-';
+    final draft =
+        widget.task?.drafts.keys.where((k) => k.startsWith(prefix)).firstOrNull;
+    if (draft != null) {
+      final suffix = draft.substring(prefix.length);
+      _addingItem = suffix == 'new';
+      _editingItemId = int.tryParse(suffix);
+    }
   }
 
   @override
@@ -137,6 +147,32 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
               return const Center(child: CircularProgressIndicator());
             }
             final (detail, stocks) = s.data!;
+            if (_addingItem || _editingItemId != null) {
+              final line = detail.lines
+                  .where((l) => l.item.id == _editingItemId)
+                  .firstOrNull;
+              if (_addingItem || line != null) {
+                return DesktopItemEditor(
+                    key: ValueKey(
+                        'item-editor-${widget.orderId}-${_editingItemId?.toString() ?? 'new'}'),
+                    database: widget.database,
+                    detail: detail,
+                    line: line,
+                    task: widget.task,
+                    onOpenInventory: widget.onOpenBatch,
+                    onSaved: () {
+                      setState(() {
+                        _addingItem = false;
+                        _editingItemId = null;
+                      });
+                      _reload();
+                    },
+                    onCancel: () => setState(() {
+                          _addingItem = false;
+                          _editingItemId = null;
+                        }));
+              }
+            }
             final selected =
                 stocks.where((r) => r.batch.id == _batchId).firstOrNull ??
                     stocks.firstOrNull;
@@ -439,190 +475,11 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
             child: Text(b, style: const TextStyle(fontWeight: FontWeight.w600)))
       ]));
   Future<void> _editLine(OrderDetailLine line) async {
-    final count = TextEditingController(
-        text: (line.item.boxes * line.item.piecesPerBox).toString());
-    String? error;
-    await showDialog<void>(
-        context: context,
-        builder: (context) => StatefulBuilder(
-            builder: (context, local) => AlertDialog(
-                    title: const Text('编辑商品数量'),
-                    content: Column(mainAxisSize: MainAxisSize.min, children: [
-                      Text('${line.product.name} / ${line.batch.actualBatch}'),
-                      const SizedBox(height: 12),
-                      TextField(
-                          controller: count,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(labelText: '件数')),
-                      Text('每箱 ${line.item.piecesPerBox} 件，整箱录入'),
-                      if (error != null) Text(error!)
-                    ]),
-                    actions: [
-                      TextButton(
-                          onPressed: () => Navigator.pop(context),
-                          child: const Text('取消')),
-                      FilledButton(
-                          onPressed: () async {
-                            final pieces = int.tryParse(count.text);
-                            if (pieces == null ||
-                                pieces <= 0 ||
-                                pieces % line.item.piecesPerBox != 0) {
-                              local(() => error = '件数必须是每箱件数的正整数倍');
-                              return;
-                            }
-                            try {
-                              await OrderDao(widget.database).updateOrderItem(
-                                  itemId: line.item.id,
-                                  batchId: line.batch.id,
-                                  boxes: pieces ~/ line.item.piecesPerBox,
-                                  boxesPerBoard: line.item.boxesPerBoard,
-                                  piecesPerBox: line.item.piecesPerBox);
-                              if (context.mounted) Navigator.pop(context);
-                              if (mounted) _reload();
-                            } catch (_) {
-                              if (context.mounted) {
-                                local(() => error = '数量无效或库存不足，未保存');
-                              }
-                            }
-                          },
-                          child: const Text('保存数量'))
-                    ])));
-    await Future<void>.delayed(const Duration(milliseconds: 200));
-    count.dispose();
+    setState(() => _editingItemId = line.item.id);
   }
 
-  Future<void> _addLine(OrderDetail d) async {
-    final products = await ProductDao(widget.database).allProducts();
-    if (!mounted) return;
-    if (products.isEmpty) {
-      setState(() => _error = '暂无产品，请先录入基础资料');
-      return;
-    }
-    final entries = <InventoryDetailRow>[];
-    for (final p in products) {
-      final batches = await ProductDao(widget.database)
-          .availableBatchesForProduct(p.id, excludeOrderId: widget.orderId);
-      for (final b in batches) {
-        if (d.lines.any((l) => l.batch.id == b.batch.id)) continue;
-        entries.add(InventoryDetailRow(
-            product: p,
-            batch: b.batch,
-            currentBoxes: b.currentBoxes,
-            frozenBoxes: b.frozenBoxes,
-            reservedBoxes: b.reservedBoxes));
-      }
-    }
-    if (!mounted) return;
-    if (entries.isEmpty) {
-      setState(() => _error = '没有可添加的批号，已有批号可直接编辑数量');
-      return;
-    }
-    var chosen = entries.first;
-    final count = TextEditingController();
-    String? error;
-    var saving = false;
-    await showDialog<void>(
-        context: context,
-        builder: (context) => StatefulBuilder(
-            builder: (context, local) => AlertDialog(
-                    title: const Text('新增产品'),
-                    content: SizedBox(
-                        width: 400,
-                        child:
-                            Column(mainAxisSize: MainAxisSize.min, children: [
-                          DropdownButtonFormField<int>(
-                              isExpanded: true,
-                              initialValue: chosen.batch.id,
-                              decoration:
-                                  const InputDecoration(labelText: '产品 / 批号'),
-                              items: [
-                                for (final r in entries)
-                                  DropdownMenuItem(
-                                      value: r.batch.id,
-                                      child: Text(
-                                          '${r.product.name} / ${r.batch.actualBatch}',
-                                          overflow: TextOverflow.ellipsis))
-                              ],
-                              onChanged: saving
-                                  ? null
-                                  : (id) => local(() => chosen = entries
-                                      .firstWhere((r) => r.batch.id == id))),
-                          const SizedBox(height: 12),
-                          TextField(
-                              controller: count,
-                              keyboardType: TextInputType.number,
-                              decoration:
-                                  const InputDecoration(labelText: '件数')),
-                          Text(
-                              '每箱 ${chosen.product.piecesPerBox} 件 / 可用 ${chosen.availableBoxes} 箱'),
-                          if (error != null) Text(error!)
-                        ])),
-                    actions: [
-                      TextButton(
-                          onPressed:
-                              saving ? null : () => Navigator.pop(context),
-                          child: const Text('取消')),
-                      FilledButton(
-                          onPressed: saving
-                              ? null
-                              : () async {
-                                  final pieces = int.tryParse(count.text),
-                                      unit = chosen.product.piecesPerBox;
-                                  if (pieces == null ||
-                                      pieces <= 0 ||
-                                      pieces % unit != 0 ||
-                                      pieces ~/ unit > chosen.availableBoxes) {
-                                    local(() => error = '请输入整箱件数，且不得超过可用库存');
-                                    return;
-                                  }
-                                  local(() => saving = true);
-                                  try {
-                                    await widget.database.transaction(() async {
-                                      final fresh =
-                                          await OrderDao(widget.database)
-                                              .orderDetail(widget.orderId);
-                                      if (fresh.order.status ==
-                                              OrderStatus.done ||
-                                          fresh.lines.any((l) =>
-                                              l.batch.id == chosen.batch.id)) {
-                                        throw StateError('运单已变化');
-                                      }
-                                      final available =
-                                          await ProductDao(widget.database)
-                                              .availableBatchesForProduct(
-                                                  chosen.product.id,
-                                                  excludeOrderId:
-                                                      widget.orderId);
-                                      if (!available.any((b) =>
-                                          b.batch.id == chosen.batch.id &&
-                                          b.availableBoxes >= pieces ~/ unit)) {
-                                        throw StateError('库存已变化');
-                                      }
-                                      await OrderDao(widget.database)
-                                          .addOrderItem(
-                                              orderId: widget.orderId,
-                                              productId: chosen.product.id,
-                                              batchId: chosen.batch.id,
-                                              boxes: pieces ~/ unit,
-                                              boxesPerBoard:
-                                                  chosen.batch.boxesPerBoard,
-                                              piecesPerBox: unit);
-                                    });
-                                    if (context.mounted) Navigator.pop(context);
-                                    if (mounted) _reload();
-                                  } catch (_) {
-                                    if (context.mounted) {
-                                      local(() {
-                                        saving = false;
-                                        error = '库存或运单已变化，请重新选择';
-                                      });
-                                    }
-                                  }
-                                },
-                          child: const Text('添加'))
-                    ])));
-    await Future<void>.delayed(const Duration(milliseconds: 200));
-    count.dispose();
+  Future<void> _addLine(OrderDetail detail) async {
+    setState(() => _addingItem = true);
   }
 }
 

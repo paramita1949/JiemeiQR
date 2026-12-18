@@ -6,6 +6,7 @@ import 'desktop_preferences.dart';
 /// Session context only: never serialized with layouts or copied on clone.
 class DesktopTaskContext {
   int databaseGeneration = 0;
+  bool businessSaving = false;
   String module = 'home';
   String? returnOrigin;
   String orderQuery = '';
@@ -22,6 +23,8 @@ class DesktopTaskContext {
       inventoryStockFilter = '全部',
       orderView = 'orders';
   DateTimeRange? inventoryRange;
+  int? baseProductId, baseBatchId;
+  String baseQuery = '';
   bool calendarHistory = false;
   final List<(String, int?, int?)> returnStack = [];
   void openRelated(String destination, {int? orderId, int? batchId}) {
@@ -62,6 +65,8 @@ class DesktopTaskContext {
     linkedOrderId = null;
     linkedBatchId = null;
     inventorySelectedBatch = null;
+    baseProductId = null;
+    baseBatchId = null;
     calendarSelectedOrderId = null;
     returnStack.clear();
     orderOffset = 0;
@@ -107,7 +112,8 @@ class DesktopWorkspaceCollection extends ChangeNotifier {
   String get activeId => _activeId;
   DesktopWorkspaceEntry get active =>
       _entries.firstWhere((e) => e.id == _activeId);
-  bool get saving => _saving || _entries.any((e) => e.layout.saving);
+  bool get saving =>
+      _saving || _entries.any((e) => e.layout.saving || e.task.businessSaving);
   bool get dirty => _entries.any((e) => e.dirty);
 
   static Future<DesktopWorkspaceCollection> load({

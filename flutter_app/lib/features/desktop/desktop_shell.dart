@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:qrscan_flutter/data/app_database.dart';
-import 'package:qrscan_flutter/features/base_info/base_info_edit_screen.dart';
+import 'desktop_base.dart';
 import 'desktop_calendar.dart';
 import 'package:qrscan_flutter/features/delivery_plan/delivery_plan_screen.dart';
 import 'desktop_order_detail.dart';
@@ -187,7 +187,8 @@ class _DesktopShellState extends State<DesktopShell> {
                                 'orders',
                                 'order-list',
                                 'inventory',
-                                'calendar'
+                                'calendar',
+                                'base'
                               ].contains(_module))
                                 const Padding(
                                     padding: EdgeInsets.only(right: 12),
@@ -618,11 +619,18 @@ class _DesktopShellState extends State<DesktopShell> {
               _navigate(module);
             },
             onNewOrder: () => _newOrder(context));
+      case 'base':
+        return DesktopBaseWorkspace(
+            database: widget.database,
+            task: _workspaces!.active.task,
+            onOpenInventory: (id) => _related('inventory', batchId: id),
+            onOpenOrders: (id) => _related('orders', batchId: id));
       case 'inventory':
         return DesktopInventory(
             database: widget.database,
             task: _workspaces!.active.task,
-            onOpenOrders: (id) => _related('orders', batchId: id));
+            onOpenOrders: (id) => _related('orders', batchId: id),
+            onEditBase: (id) => _related('base', batchId: id));
       case 'calendar':
         return DesktopOutboundCalendar(
             database: widget.database,
@@ -668,8 +676,6 @@ class _DesktopShellState extends State<DesktopShell> {
                           'delivery' =>
                             DeliveryPlanScreen(database: widget.database),
                           'qr' => QrEntryScreen(database: widget.database),
-                          'base' =>
-                            BaseInfoEditScreen(database: widget.database),
                           'ai' => const AiConfigScreen(),
                           _ => const Center(child: Text('模块不可用')),
                         })));

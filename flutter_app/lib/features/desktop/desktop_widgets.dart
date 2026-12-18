@@ -10,6 +10,7 @@ import 'desktop_data.dart';
 import 'desktop_preferences.dart';
 import 'desktop_workspaces.dart';
 import 'desktop_dates.dart';
+import 'desktop_operation_components.dart';
 
 String desktopOrderStatus(OrderStatus status) => switch (status) {
       OrderStatus.pending => '待拣货',
@@ -124,6 +125,14 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
                     onPressed: () => _open(entry.key, config.id),
                     child: Text(entry.value)),
             ]));
+      case 'order-status':
+      case 'stock-ranking':
+        return DesktopOperationalComponent(
+            key: ValueKey('${config.id}-${widget.refreshToken}'),
+            database: widget.database,
+            type: config.type,
+            onOpenOrders: () => _open('orders', config.id),
+            onOpenInventory: () => _open('inventory', config.id));
       case 'date-range':
         return DesktopDatePanel(
           value: widget.taskContext?.dateRange,

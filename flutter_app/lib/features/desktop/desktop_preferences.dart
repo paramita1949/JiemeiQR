@@ -215,6 +215,8 @@ const desktopWidgetTitles = {
   'transfer': '备份传输',
   'ai': 'AI 设置',
   'date-range': '时间范围',
+  'order-status': '运单状态分布',
+  'stock-ranking': '产品库存排名',
 };
 
 /// Existing business entry points: add a registry entry, not another sidebar page.
