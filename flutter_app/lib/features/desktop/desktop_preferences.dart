@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'desktop_canvas_model.dart';
 
 import 'package:flutter/material.dart';
 import 'package:qrscan_flutter/shared/platform/app_storage_paths.dart';
@@ -122,6 +123,26 @@ class DesktopPreferences extends ChangeNotifier {
         ColorScheme.fromSeed(seedColor: seed, brightness: brightness);
     return ThemeData(
       useMaterial3: true,
+      textTheme: const TextTheme(
+          bodyMedium: TextStyle(fontSize: 14),
+          bodySmall: TextStyle(fontSize: 12),
+          titleMedium: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+          titleLarge: TextStyle(fontSize: 20, fontWeight: FontWeight.w600)),
+      inputDecorationTheme: InputDecorationTheme(
+          filled: true,
+          fillColor: colors.surfaceContainerLow,
+          isDense: true,
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(6)),
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 12, vertical: 12)),
+      filledButtonTheme: FilledButtonThemeData(
+          style: FilledButton.styleFrom(
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(6)))),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+          style: OutlinedButton.styleFrom(
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(6)))),
       colorScheme: colors,
       scaffoldBackgroundColor: colors.surfaceContainerLowest,
       fontFamily: 'Microsoft YaHei UI',
@@ -192,6 +213,43 @@ class DesktopWidgetConfig {
   /// Retain opaque settings and future fields without interpreting them.
   final Map<String, dynamic> extra;
   bool get known => desktopWidgetTitles.containsKey(type);
+  bool get positionLocked => extra['locked'] == true;
+  String get title =>
+      extra['title'] is String && (extra['title'] as String).trim().isNotEmpty
+          ? extra['title'] as String
+          : desktopWidgetTitles[type] ?? '不可用组件 · $type';
+  Rect? get rect {
+    final r = extra['rect'];
+    if (r is! Map ||
+        !['x', 'y', 'w', 'h']
+            .every((k) => r[k] is num && (r[k] as num).isFinite)) {
+      return null;
+    }
+    return DesktopGeometry.clamp(
+        Rect.fromLTWH((r['x'] as num).toDouble(), (r['y'] as num).toDouble(),
+            (r['w'] as num).toDouble(), (r['h'] as num).toDouble()),
+        type);
+  }
+
+  DesktopWidgetConfig withSettings(
+          {Rect? rect, bool? locked, String? title, String? period}) =>
+      DesktopWidgetConfig(
+          id: id,
+          type: type,
+          span: span,
+          period: period ?? this.period,
+          extra: {
+            ...extra,
+            if (rect != null)
+              'rect': {
+                'x': rect.left,
+                'y': rect.top,
+                'w': rect.width,
+                'h': rect.height
+              },
+            if (locked != null) 'locked': locked,
+            if (title != null) 'title': title
+          });
 
   DesktopWidgetConfig copyWith({int? span, String? period}) =>
       DesktopWidgetConfig(
@@ -219,7 +277,8 @@ class DesktopWidgetConfig {
       if (entry is! Map || entry['type'] is! String) continue;
       final type = entry['type'] as String;
       if (!RegExp(r'^[a-z][a-z0-9-]{0,63}$').hasMatch(type) ||
-          !types.add(type)) {
+          (!types.add(type) &&
+              !['order-trend', 'month-total', 'flow-trend'].contains(type))) {
         continue;
       }
       final rawId = entry['id'];
@@ -258,6 +317,15 @@ class DesktopWorkspace extends ChangeNotifier {
   bool _saving = false;
   bool _locked = false;
   String? warning;
+  String? _legacySource;
+  final List<List<DesktopWidgetConfig>> _history = [], _future = [];
+  bool get canUndo => editing && _history.isNotEmpty && !saving;
+  bool get canRedo => editing && _future.isNotEmpty && !saving;
+  bool get layoutLocked => !editing;
+  Rect geometry(DesktopWidgetConfig c) =>
+      c.rect ?? DesktopGeometry.initial(c.type, widgets.indexOf(c));
+  double get canvasHeight => widgets.fold<double>(
+      800, (h, c) => geometry(c).bottom + 24 > h ? geometry(c).bottom + 24 : h);
   DesktopPreset get preset => _preset;
   bool get editing => _draft != null;
   bool get saving => _saving;
@@ -288,14 +356,16 @@ class DesktopWorkspace extends ChangeNotifier {
   static Future<DesktopWorkspace> load({DesktopPreferenceStore? store}) async {
     final result = DesktopWorkspace(store: store);
     try {
-      final data = _document(await result.store.read('workspace'));
+      final raw = await result.store.read('workspace');
+      final data = _document(raw);
+      if (data['schemaVersion'] == 1) result._legacySource = raw;
       if (data.isEmpty) return result;
-      if (data['schemaVersion'] is num && data['schemaVersion'] > 1) {
+      if (data['schemaVersion'] is num && data['schemaVersion'] > 2) {
         result._locked = true;
         result.warning = '布局由较新版本创建；仅显示默认布局。确认恢复默认后才会覆盖。';
         return result;
       }
-      if (data['schemaVersion'] != 1 || data['layouts'] is! Map) {
+      if (![1, 2].contains(data['schemaVersion']) || data['layouts'] is! Map) {
         throw const FormatException('布局格式无法识别');
       }
       result._preset =
@@ -303,7 +373,16 @@ class DesktopWorkspace extends ChangeNotifier {
       for (final preset in DesktopPreset.values) {
         final source = (data['layouts'] as Map)[preset.name];
         if (source != null) {
-          result._layouts[preset] = DesktopWidgetConfig.parse(source);
+          final parsed = DesktopWidgetConfig.parse(source),
+              placed = <DesktopWidgetConfig>[];
+          for (var i = 0; i < parsed.length; i++) {
+            final c = parsed[i];
+            final rect = c.rect ??
+                DesktopGeometry.vacant(DesktopGeometry.initial(c.type, i),
+                    c.type, placed.map((x) => x.rect!));
+            placed.add(c.withSettings(rect: rect));
+          }
+          result._layouts[preset] = List.unmodifiable(placed);
         }
       }
     } catch (_) {
@@ -316,13 +395,18 @@ class DesktopWorkspace extends ChangeNotifier {
 
   void beginEdit() {
     if (saving || locked) return;
+    if (editing) return;
     _draft = List.of(widgets);
+    _history.clear();
+    _future.clear();
     notifyListeners();
   }
 
   void cancel() {
     if (saving) return;
     _draft = null;
+    _history.clear();
+    _future.clear();
     notifyListeners();
   }
 
@@ -350,6 +434,8 @@ class DesktopWorkspace extends ChangeNotifier {
 
   void remove(String id) {
     if (!editing || saving) return;
+    if (_draft!.any((x) => x.id == id && x.positionLocked)) return;
+    remember();
     _draft!.removeWhere((x) => x.id == id);
     notifyListeners();
   }
@@ -361,6 +447,7 @@ class DesktopWorkspace extends ChangeNotifier {
     if (index < 0 || (before != null && !_draft!.any((x) => x.id == before))) {
       return;
     }
+    if (_draft![index].positionLocked) return;
     final item = _draft!.removeAt(index);
     final target = _draft!.indexWhere((x) => x.id == before);
     _draft!.insert(target < 0 ? _draft!.length : target, item);
@@ -372,6 +459,7 @@ class DesktopWorkspace extends ChangeNotifier {
     final index = _draft!.indexWhere((x) => x.id == id);
     if (index < 0) return;
     final item = _draft![index];
+    if (item.positionLocked) return;
     if (item.type == 'summary') span = 12;
     if (item.type == 'order-workbench' && span < 8) span = 8;
     _draft![index] = item.copyWith(span: span);
@@ -387,28 +475,150 @@ class DesktopWorkspace extends ChangeNotifier {
     notifyListeners();
   }
 
+  void remember([List<DesktopWidgetConfig>? before]) {
+    if (!editing || saving) return;
+    _history.add(List.of(before ?? _draft!));
+    if (_history.length > 40) _history.removeAt(0);
+    _future.clear();
+  }
+
+  void undo() {
+    if (!canUndo) return;
+    _future.add(List.of(_draft!));
+    _draft = _history.removeLast();
+    notifyListeners();
+  }
+
+  void redo() {
+    if (!canRedo) return;
+    _history.add(List.of(_draft!));
+    _draft = _future.removeLast();
+    notifyListeners();
+  }
+
+  void restoreGesture(List<DesktopWidgetConfig> before) {
+    if (!editing || saving) return;
+    _draft = List.of(before);
+    notifyListeners();
+  }
+
+  bool place(String id, Rect rect, {bool allowCollision = false}) {
+    if (!editing || saving) return false;
+    final i = _draft!.indexWhere((c) => c.id == id);
+    if (i < 0 || _draft![i].positionLocked) return false;
+    final c = _draft![i], next = DesktopGeometry.clamp(rect, c.type);
+    if (!allowCollision &&
+        _draft!.any(
+            (o) => o.id != id && DesktopGeometry.overlaps(next, geometry(o)))) {
+      return false;
+    }
+    _draft![i] = c.withSettings(rect: next);
+    notifyListeners();
+    return true;
+  }
+
+  void addAt(String type, {Offset? position}) {
+    if (!editing ||
+        saving ||
+        !desktopWidgetTitles.containsKey(type) ||
+        widgets.length >= 24) {
+      return;
+    }
+    final chart = ['order-trend', 'month-total', 'flow-trend'].contains(type);
+    if (!chart && widgets.any((c) => c.type == type)) return;
+    final initial = DesktopGeometry.initial(type, widgets.length);
+    final rect = DesktopGeometry.vacant(
+        position == null
+            ? initial
+            : Rect.fromLTWH(
+                position.dx, position.dy, initial.width, initial.height),
+        type,
+        widgets.map(geometry));
+    remember();
+    _draft!.add(DesktopWidgetConfig(
+            id: '$type-${DateTime.now().microsecondsSinceEpoch}',
+            type: type,
+            span: type == 'summary'
+                ? 12
+                : type == 'order-workbench'
+                    ? 8
+                    : 4)
+        .withSettings(rect: rect));
+    notifyListeners();
+  }
+
+  void togglePositionLock(String id) {
+    if (!editing || saving) return;
+    final i = _draft!.indexWhere((c) => c.id == id);
+    if (i < 0) return;
+    remember();
+    _draft![i] = _draft![i].withSettings(locked: !_draft![i].positionLocked);
+    notifyListeners();
+  }
+
+  bool configure(String id,
+      {required String title, required String period, bool wide = false}) {
+    if (!editing || saving) return false;
+    final i = _draft!.indexWhere((c) => c.id == id);
+    if (i < 0) return false;
+    final c = _draft![i], r = geometry(c);
+    final rect = c.positionLocked || !wide
+        ? r
+        : DesktopGeometry.clamp(
+            Rect.fromLTWH(r.left, r.top, r.width + 120, r.height), c.type);
+    if (widgets.any(
+        (o) => o.id != id && DesktopGeometry.overlaps(rect, geometry(o)))) {
+      return false;
+    }
+    remember();
+    _draft![i] =
+        c.withSettings(rect: rect, title: title.trim(), period: period);
+    notifyListeners();
+    return true;
+  }
+
   Future<void> _persist(Map<DesktopPreset, List<DesktopWidgetConfig>> layouts,
       DesktopPreset preset) async {
     if (saving) throw StateError('布局正在保存');
     _saving = true;
     notifyListeners();
     try {
+      if (_legacySource != null) {
+        await store.write('workspace-v1', _legacySource!);
+      }
       await store.write(
           'workspace',
           jsonEncode({
-            'schemaVersion': 1,
+            'schemaVersion': 2,
             'preset': preset.name,
             'layouts': {
               for (final entry in layouts.entries)
-                entry.key.name: entry.value.map((x) => x.toJson()).toList()
+                entry.key.name: entry.value
+                    .asMap()
+                    .entries
+                    .map((e) => e.value
+                        .withSettings(
+                            rect: e.value.rect ??
+                                DesktopGeometry.initial(e.value.type, e.key))
+                        .toJson())
+                    .toList()
             },
           }));
       _layouts
         ..clear()
-        ..addAll(layouts);
+        ..addAll({
+          for (final entry in layouts.entries)
+            entry.key: List.unmodifiable(entry.value.asMap().entries.map((e) =>
+                e.value.withSettings(
+                    rect: e.value.rect ??
+                        DesktopGeometry.initial(e.value.type, e.key))))
+        });
       _preset = preset;
       _draft = null;
       _locked = false;
+      _legacySource = null;
+      _history.clear();
+      _future.clear();
       warning = null;
     } finally {
       _saving = false;

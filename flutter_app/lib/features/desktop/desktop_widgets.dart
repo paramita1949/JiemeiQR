@@ -3,7 +3,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:qrscan_flutter/data/app_database.dart';
-import 'package:qrscan_flutter/features/orders/order_detail_screen.dart';
+import 'desktop_canvas.dart';
+import 'desktop_order_detail.dart';
 import 'desktop_data.dart';
 import 'desktop_preferences.dart';
 
@@ -55,211 +56,12 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
   }
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-        listenable: widget.workspace,
-        builder: (context, _) {
-          final workspace = widget.workspace;
-          return ListView(padding: const EdgeInsets.all(16), children: [
-            if (workspace.warning != null) Text(workspace.warning!),
-            if (workspace.editing) _library(),
-            LayoutBuilder(builder: (context, constraints) {
-              final available = constraints.maxWidth;
-              return Wrap(spacing: 12, runSpacing: 12, children: [
-                for (var i = 0; i < workspace.widgets.length; i++)
-                  _card(
-                      workspace.widgets[i],
-                      i,
-                      available < 650
-                          ? available
-                          : available < 1100 &&
-                                  ['summary', 'order-workbench', 'flow-trend']
-                                      .contains(workspace.widgets[i].type)
-                              ? available
-                              : available < 1100
-                                  ? (available - 12) / 2
-                                  : (available + 12) *
-                                          workspace.widgets[i].span /
-                                          12 -
-                                      12),
-              ]);
-            }),
-            if (workspace.widgets.isEmpty)
-              const Padding(
-                  padding: EdgeInsets.all(24),
-                  child: Text('暂无组件；点击“自定义布局”添加。')),
-            if (workspace.editing)
-              DragTarget<String>(
-                onAcceptWithDetails: (details) => _drop(details.data),
-                builder: (_, candidate, rejected) => Container(
-                  margin: const EdgeInsets.only(top: 12),
-                  padding: const EdgeInsets.all(22),
-                  color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                  child: const Center(child: Text('拖到这里放在末尾，也可使用移动按钮')),
-                ),
-              ),
-          ]);
-        },
-      );
-  void _drop(String data, {String? before}) {
-    if (data.startsWith('add:')) {
-      widget.workspace.add(data.substring(4), before: before);
-    }
-    if (data.startsWith('move:')) {
-      widget.workspace.move(data.substring(5), before: before);
-    }
-  }
-
-  Widget _library() => Card(
-          child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('组件库 · 拖入或点击添加；保存前不更改已保存布局'),
-          const SizedBox(height: 8),
-          Wrap(spacing: 8, runSpacing: 8, children: [
-            for (final entry in desktopWidgetTitles.entries)
-              Draggable<String>(
-                data: 'add:${entry.key}',
-                maxSimultaneousDrags: widget.workspace.saving ||
-                        widget.workspace.widgets.any((x) => x.type == entry.key)
-                    ? 0
-                    : 1,
-                feedback: _feedback(entry.value),
-                child: OutlinedButton.icon(
-                    onPressed: widget.workspace.saving ||
-                            widget.workspace.widgets
-                                .any((x) => x.type == entry.key)
-                        ? null
-                        : () => widget.workspace.add(entry.key),
-                    icon: const Icon(Icons.add, size: 16),
-                    label: Text(entry.value)),
-              ),
-          ]),
-        ]),
-      ));
-  Widget _feedback(String title) => Material(
-      elevation: 4,
-      child: Padding(padding: const EdgeInsets.all(12), child: Text(title)));
-  Widget _card(DesktopWidgetConfig config, int index, double width) {
-    final workspace = widget.workspace;
-    final title = desktopWidgetTitles[config.type] ?? '不可用组件 · ${config.type}';
-    final card = SizedBox(
-        width: width,
-        child: Card(
-            margin: EdgeInsets.zero,
-            child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Padding(
-                      padding: const EdgeInsets.all(10),
-                      child: Wrap(
-                          spacing: 6,
-                          runSpacing: 4,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            if (workspace.editing)
-                              Draggable<String>(
-                                  data: 'move:${config.id}',
-                                  maxSimultaneousDrags:
-                                      workspace.saving ? 0 : 1,
-                                  feedback: _feedback(title),
-                                  child: const Tooltip(
-                                      message: '拖动排序（也可使用移动按钮）',
-                                      child: Icon(Icons.drag_indicator,
-                                          size: 20))),
-                            Text(title,
-                                style: Theme.of(context).textTheme.titleSmall),
-                            if (workspace.editing) ...[
-                              IconButton(
-                                  tooltip: '上移$title',
-                                  icon:
-                                      const Icon(Icons.arrow_upward, size: 18),
-                                  onPressed: index == 0 || workspace.saving
-                                      ? null
-                                      : () => workspace.move(config.id,
-                                          before:
-                                              workspace.widgets[index - 1].id)),
-                              IconButton(
-                                  tooltip: '下移$title',
-                                  icon: const Icon(Icons.arrow_downward,
-                                      size: 18),
-                                  onPressed: index ==
-                                              workspace.widgets.length - 1 ||
-                                          workspace.saving
-                                      ? null
-                                      : () => workspace.move(config.id,
-                                          before: index + 2 <
-                                                  workspace.widgets.length
-                                              ? workspace.widgets[index + 2].id
-                                              : null)),
-                              Semantics(
-                                  label: '$title宽度',
-                                  child: DropdownButton<int>(
-                                      value: config.span,
-                                      items: [
-                                        for (final span in [4, 6, 8, 12])
-                                          if (config.type == 'summary'
-                                              ? span == 12
-                                              : config.type == 'order-workbench'
-                                                  ? span >= 8
-                                                  : true)
-                                            DropdownMenuItem(
-                                                value: span,
-                                                child: Text('$span / 12'))
-                                      ],
-                                      onChanged: workspace.saving
-                                          ? null
-                                          : (value) => workspace.resize(
-                                              config.id, value!))),
-                              if (['order-trend', 'flow-trend']
-                                  .contains(config.type))
-                                Semantics(
-                                    label: '$title周期',
-                                    child: DropdownButton<String>(
-                                        value: config.period,
-                                        items: const [
-                                          DropdownMenuItem(
-                                              value: 'week',
-                                              child: Text('7 天')),
-                                          DropdownMenuItem(
-                                              value: 'month',
-                                              child: Text('6 个月'))
-                                        ],
-                                        onChanged: workspace.saving
-                                            ? null
-                                            : (v) => workspace.setPeriod(
-                                                config.id, v!))),
-                              IconButton(
-                                  tooltip: '移除$title',
-                                  icon: const Icon(Icons.close, size: 18),
-                                  onPressed: workspace.saving
-                                      ? null
-                                      : () => workspace.remove(config.id)),
-                            ],
-                          ])),
-                  const Divider(height: 1),
-                  if (workspace.editing)
-                    Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: Text(config.known
-                            ? '布局编辑预览 · 业务数据未修改'
-                            : '不支持此组件，可保留或移除。'))
-                  else
-                    _body(config),
-                ])));
-    if (!workspace.editing) return card;
-    return DragTarget<String>(
-        onAcceptWithDetails: (details) =>
-            _drop(details.data, before: config.id),
-        builder: (_, candidate, rejected) => DecoratedBox(
-            decoration: BoxDecoration(
-                border: candidate.isEmpty
-                    ? null
-                    : Border(
-                        top: BorderSide(
-                            width: 3,
-                            color: Theme.of(context).colorScheme.primary))),
-            child: card));
-  }
+  Widget build(BuildContext context) => DesktopCanvas(
+      workspace: widget.workspace,
+      componentBuilder: (config) {
+        if (config.type == 'order-workbench') return _body(config);
+        return SingleChildScrollView(child: _body(config));
+      });
 
   Widget _body(DesktopWidgetConfig config) {
     switch (config.type) {
@@ -286,14 +88,9 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
                   ]));
             });
       case 'order-workbench':
-        return SizedBox(
-            height: 650,
-            child: DesktopOrderWorkbench(
-                key: ValueKey('board-orders-${widget.refreshToken}'),
-                database: widget.database,
-                legacyTheme: widget.legacyTheme,
-                onNewOrder: widget.onNewOrder,
-                onOpenOrderList: () => widget.onOpenModule('order-list')));
+        return _CanvasOrderPreview(
+            database: widget.database,
+            onOpen: () => widget.onOpenModule('orders'));
       case 'shortcuts':
         return Padding(
             padding: const EdgeInsets.all(12),
@@ -339,7 +136,9 @@ class DesktopOrderWorkbench extends StatefulWidget {
       required this.database,
       required this.onNewOrder,
       required this.onOpenOrderList,
-      this.legacyTheme});
+      this.legacyTheme,
+      this.initialSelectedOrderId});
+  final int? initialSelectedOrderId;
   final AppDatabase database;
   final VoidCallback onNewOrder;
   final VoidCallback onOpenOrderList;
@@ -360,6 +159,7 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
   @override
   void initState() {
     super.initState();
+    _selected = widget.initialSelectedOrderId;
     _watch();
   }
 
@@ -456,10 +256,7 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
                   FilledButton.icon(
                       onPressed: widget.onNewOrder,
                       icon: const Icon(Icons.add),
-                      label: const Text('新增订单')),
-                  TextButton(
-                      onPressed: widget.onOpenOrderList,
-                      child: const Text('完整订单列表')),
+                      label: const Text('新建运单')),
                   IconButton(
                       tooltip: '刷新订单与详情',
                       icon: const Icon(Icons.refresh),
@@ -478,26 +275,14 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
                         final selected = _selected;
                         final detail = selected == null
                             ? const Center(child: Text('暂无订单，新增订单或调整筛选。'))
-                            : Navigator(
+                            : DesktopOrderDetail(
                                 key: ValueKey(
-                                    'detail-${identityHashCode(widget.database)}-$_selected-$_detailRevision'),
-                                // Isolate existing pop-on-delete from the application navigator.
-                                onGenerateRoute: (_) => PageRouteBuilder<void>(
-                                    transitionDuration: Duration.zero,
-                                    reverseTransitionDuration: Duration.zero,
-                                    pageBuilder: (_, animation, secondary) =>
-                                        Theme(
-                                            data:
-                                                widget.legacyTheme ??
-                                                    ThemeData.light(
-                                                        useMaterial3: true),
-                                            child: OrderDetailScreen(
-                                                database: widget.database,
-                                                orderId: selected,
-                                                onFinished: (deleted) =>
-                                                    _onOrderFinished(
-                                                        selected, deleted)))));
-                        if (constraints.maxWidth < 720) {
+                                    'native-detail-$selected-$_detailRevision'),
+                                database: widget.database,
+                                orderId: selected,
+                                onFinished: (deleted) =>
+                                    _onOrderFinished(selected, deleted));
+                        if (constraints.maxWidth < 600) {
                           return Column(children: [
                             SizedBox(height: 170, child: list),
                             const Divider(height: 1),
@@ -505,7 +290,9 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
                           ]);
                         }
                         return Row(children: [
-                          SizedBox(width: 270, child: list),
+                          SizedBox(
+                              width: constraints.maxWidth >= 1100 ? 288 : 220,
+                              child: list),
                           const VerticalDivider(width: 1),
                           Expanded(child: detail)
                         ]);
@@ -553,20 +340,53 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
       itemCount: _rows.length,
       itemBuilder: (context, i) {
         final row = _rows[i];
-        return ListTile(
-            key: ValueKey('desktop-order-${row.id}'),
-            selected: row.id == _selected,
-            selectedTileColor: Theme.of(context).colorScheme.primaryContainer,
-            title: Text('${row.urgent ? '加急 · ' : ''}${row.waybill}',
-                maxLines: 1, overflow: TextOverflow.ellipsis),
-            subtitle: Text(
-                '${row.merchant} · ${row.date.month}/${row.date.day} · '
-                '${desktopOrderStatus(row.status)} · ${row.boxes} 箱',
-                maxLines: 3,
-                overflow: TextOverflow.ellipsis),
-            onTap: () => setState(() {
-                  _selected = row.id;
-                }));
+        final selected = row.id == _selected,
+            colors = Theme.of(context).colorScheme;
+        return Material(
+            color: selected ? colors.primaryContainer : colors.surface,
+            child: InkWell(
+                key: ValueKey('desktop-order-${row.id}'),
+                onTap: () => setState(() => _selected = row.id),
+                child: Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                        border: Border(
+                            left: BorderSide(
+                                color: selected
+                                    ? colors.primary
+                                    : Colors.transparent,
+                                width: 3),
+                            bottom: BorderSide(color: colors.outlineVariant))),
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(children: [
+                            Expanded(
+                                child: Text(row.waybill,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w600))),
+                            Text(desktopOrderStatus(row.status),
+                                style: TextStyle(
+                                    fontSize: 12, color: colors.primary))
+                          ]),
+                          const SizedBox(height: 8),
+                          Text(row.merchant,
+                              maxLines: 1, overflow: TextOverflow.ellipsis),
+                          const SizedBox(height: 8),
+                          Row(children: [
+                            Text('${row.date.month}/${row.date.day}',
+                                style: const TextStyle(fontSize: 12)),
+                            const Spacer(),
+                            Text('${row.boxes} 箱',
+                                style: const TextStyle(fontSize: 12)),
+                            if (row.urgent)
+                              const Padding(
+                                  padding: EdgeInsets.only(left: 6),
+                                  child: Icon(Icons.priority_high, size: 16))
+                          ]),
+                        ]))));
       });
 }
 
@@ -695,4 +515,85 @@ class _ChartPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_ChartPainter oldDelegate) => true;
+}
+
+class _CanvasOrderPreview extends StatefulWidget {
+  const _CanvasOrderPreview({required this.database, required this.onOpen});
+  final AppDatabase database;
+  final VoidCallback onOpen;
+  @override
+  State<_CanvasOrderPreview> createState() => _CanvasOrderPreviewState();
+}
+
+class _CanvasOrderPreviewState extends State<_CanvasOrderPreview> {
+  late Stream<List<DesktopOrderRow>> _stream;
+  @override
+  void initState() {
+    super.initState();
+    _stream = DesktopData(widget.database).watchOrders(limit: 6);
+  }
+
+  @override
+  void didUpdateWidget(_CanvasOrderPreview old) {
+    super.didUpdateWidget(old);
+    if (old.database != widget.database) {
+      _stream = DesktopData(widget.database).watchOrders(limit: 6);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(children: [
+        Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            child: Row(children: [
+              const Expanded(
+                  child: Text('最近运单 · 预览', style: TextStyle(fontSize: 12))),
+              TextButton.icon(
+                  onPressed: widget.onOpen,
+                  icon: const Icon(Icons.open_in_new, size: 16),
+                  label: const Text('进入订单工作区'))
+            ])),
+        Expanded(
+            child: StreamBuilder<List<DesktopOrderRow>>(
+                stream: _stream,
+                builder: (context, s) {
+                  if (s.hasError) return _error('订单读取失败');
+                  if (!s.hasData) return _loading();
+                  final rows = s.data!;
+                  return LayoutBuilder(builder: (context, c) {
+                    final count =
+                        (c.maxHeight / 44).floor().clamp(0, rows.length);
+                    return Column(children: [
+                      for (final r in rows.take(count))
+                        SizedBox(
+                            height: 44,
+                            child: InkWell(
+                                onTap: widget.onOpen,
+                                child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 12),
+                                    child: Row(children: [
+                                      Expanded(
+                                          flex: 3,
+                                          child: Text(r.waybill,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis)),
+                                      Expanded(
+                                          flex: 3,
+                                          child: Text(r.merchant,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis)),
+                                      Expanded(
+                                          flex: 2,
+                                          child: Text(
+                                              desktopOrderStatus(r.status),
+                                              style: const TextStyle(
+                                                  fontSize: 12))),
+                                      Text('${r.boxes} 箱')
+                                    ])))),
+                      if (rows.isEmpty) const Text('暂无订单')
+                    ]);
+                  });
+                })),
+      ]);
 }

@@ -5,14 +5,13 @@ import 'package:qrscan_flutter/data/app_database.dart';
 import 'package:qrscan_flutter/features/base_info/base_info_edit_screen.dart';
 import 'package:qrscan_flutter/features/calendar/outbound_calendar_screen.dart';
 import 'package:qrscan_flutter/features/delivery_plan/delivery_plan_screen.dart';
-import 'package:qrscan_flutter/features/inventory/inventory_detail_screen.dart';
-import 'package:qrscan_flutter/features/orders/order_edit_screen.dart';
+import 'desktop_order_detail.dart';
+import 'desktop_inventory.dart';
 import 'package:qrscan_flutter/features/orders/order_list_screen.dart';
 import 'package:qrscan_flutter/features/orders/ocr/ai_config_screen.dart';
 import 'package:qrscan_flutter/features/qr/qr_entry_screen.dart';
 import 'package:qrscan_flutter/features/transfer/lan_transfer_screen.dart';
 import 'package:qrscan_flutter/shared/platform/app_storage_paths.dart';
-import 'package:qrscan_flutter/shared/utils/navigation_refresh.dart';
 import 'desktop_preferences.dart';
 import 'desktop_widgets.dart';
 
@@ -49,8 +48,8 @@ class DesktopShell extends StatefulWidget {
 }
 
 const _modules = <String, (String, IconData)>{
-  'home': ('工作台', Icons.space_dashboard_outlined),
-  'orders': ('订单', Icons.receipt_long_outlined),
+  'home': ('我的画布', Icons.dashboard_customize_outlined),
+  'orders': ('订单工作区', Icons.receipt_long_outlined),
   'inventory': ('库存', Icons.inventory_2_outlined),
   'calendar': ('出库日历', Icons.calendar_month_outlined),
   'delivery': ('交货计划', Icons.event_note_outlined),
@@ -66,8 +65,9 @@ class _DesktopShellState extends State<DesktopShell> {
   bool _ownPreferences = false, _ownWorkspace = false;
   bool _importing = false;
   String? _loadError;
-  String _module = 'home';
+  String _module = 'orders';
   int _revision = 0;
+  int? _newOrderId;
   Future<String>? _databasePath;
 
   @override
@@ -155,35 +155,44 @@ class _DesktopShellState extends State<DesktopShell> {
                   child: Scaffold(
                       body: SafeArea(
                           child: Column(children: [
-                    Padding(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 16, vertical: 10),
-                        child: Wrap(
-                            spacing: 12,
-                            runSpacing: 8,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              Text('洁美 · Windows 工作台',
-                                  style:
-                                      Theme.of(context).textTheme.titleMedium),
-                              const Text('本地数据库'),
-                              if (dark) const Text('业务页／订单详情沿用浅色显示'),
-                              OutlinedButton.icon(
+                    SizedBox(
+                        height: 68,
+                        child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 24),
+                            child: Row(children: [
+                              Icon(Icons.inventory_2_outlined,
+                                  color: Theme.of(context).colorScheme.primary),
+                              const SizedBox(width: 12),
+                              const Text('洁美',
+                                  style: TextStyle(
+                                      fontSize: 20,
+                                      fontWeight: FontWeight.w600)),
+                              const SizedBox(width: 24),
+                              Expanded(
+                                  child: Text(_modules[_module]?.$1 ?? '订单详情',
+                                      style: const TextStyle(
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.w600))),
+                              if (_module != 'home' && _module != 'orders')
+                                const Padding(
+                                    padding: EdgeInsets.only(right: 12),
+                                    child: Text('第一版 · 此业务页保留原流程',
+                                        style: TextStyle(fontSize: 12))),
+                              IconButton(
+                                  tooltip: '主题与显示',
                                   onPressed: _importing ? null : _appearance,
-                                  icon: const Icon(Icons.palette_outlined),
-                                  label: const Text('主题与显示')),
-                              OutlinedButton.icon(
+                                  icon: const Icon(Icons.palette_outlined)),
+                              IconButton(
+                                  tooltip: '备份传输',
                                   onPressed: _importing
                                       ? null
                                       : () => _navigate('transfer'),
-                                  icon: const Icon(Icons.sync),
-                                  label: const Text('备份传输')),
-                            ])),
+                                  icon: const Icon(Icons.cloud_sync_outlined)),
+                            ]))),
                     const Divider(height: 1),
                     Expanded(
                         child: LayoutBuilder(builder: (context, constraints) {
-                      final wideNav = workspace.preset == DesktopPreset.a &&
-                          constraints.maxWidth >= 1024;
+                      final wideNav = constraints.maxWidth >= 1100;
                       return Row(children: [
                         SizedBox(
                             width: wideNav ? 186 : 76,
@@ -244,46 +253,67 @@ class _DesktopShellState extends State<DesktopShell> {
       ]);
 
   Widget _toolbar(DesktopWorkspace workspace) => Padding(
-      padding: const EdgeInsets.all(12),
-      child: Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            for (final preset in DesktopPreset.values)
-              OutlinedButton(
-                  onPressed: workspace.editing ||
-                          workspace.saving ||
-                          workspace.locked ||
-                          _importing
-                      ? null
-                      : () => _action(() => workspace.choosePreset(preset)),
-                  child: Text(
-                      '${preset == DesktopPreset.c ? 'C · 列表详情' : 'A · 侧栏概览'}${workspace.preset == preset ? ' ✓' : ''}')),
-            if (workspace.editing) ...[
-              FilledButton(
-                  onPressed:
-                      workspace.saving ? null : () => _action(workspace.save),
-                  child: Text(workspace.saving ? '保存中…' : '保存布局')),
-              OutlinedButton(
-                  onPressed: workspace.saving ? null : _cancel,
-                  child: const Text('取消编辑')),
-            ] else
-              OutlinedButton(
-                  onPressed: workspace.locked || _importing
-                      ? null
-                      : workspace.beginEdit,
-                  child: const Text('自定义布局')),
-            TextButton(
-                onPressed: workspace.saving || _importing ? null : _reset,
-                child: const Text('恢复默认')),
-            IconButton(
-                tooltip: '刷新工作台',
-                onPressed: workspace.editing || _importing
-                    ? null
-                    : () => setState(() => _revision++),
-                icon: const Icon(Icons.refresh)),
-          ]));
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      child: Row(children: [
+        OutlinedButton.icon(
+            key: const ValueKey('desktop-edit-components'),
+            onPressed: workspace.saving || workspace.locked || _importing
+                ? null
+                : workspace.beginEdit,
+            icon: const Icon(Icons.edit_outlined, size: 18),
+            label: const Text('编辑组件')),
+        const SizedBox(width: 8),
+        FilledButton.icon(
+            key: const ValueKey('desktop-lock-layout'),
+            onPressed: !workspace.editing || workspace.saving
+                ? null
+                : () => _action(workspace.save),
+            icon: const Icon(Icons.lock_outline, size: 18),
+            label: Text(workspace.saving ? '保存中…' : '锁定布局')),
+        const Spacer(),
+        PopupMenuButton<String>(
+            tooltip: '更多布局操作',
+            onSelected: (v) {
+              if (v == 'reset') {
+                _reset();
+              } else if (v == 'cancel') {
+                _cancel();
+              } else if (v == 'undo') {
+                workspace.undo();
+              } else if (v == 'redo') {
+                workspace.redo();
+              } else {
+                _action(() => workspace.choosePreset(
+                    v == 'a' ? DesktopPreset.a : DesktopPreset.c));
+              }
+            },
+            itemBuilder: (_) => [
+                  PopupMenuItem(
+                      value: 'undo',
+                      enabled: workspace.canUndo,
+                      child: const Text('撤销')),
+                  PopupMenuItem(
+                      value: 'redo',
+                      enabled: workspace.canRedo,
+                      child: const Text('重做')),
+                  PopupMenuItem(
+                      value: 'cancel',
+                      enabled: workspace.editing && !workspace.saving,
+                      child: const Text('放弃未保存布局')),
+                  PopupMenuItem(
+                      value: 'c',
+                      enabled: !workspace.editing && !workspace.locked,
+                      child: const Text('C 业务优先模板')),
+                  PopupMenuItem(
+                      value: 'a',
+                      enabled: !workspace.editing && !workspace.locked,
+                      child: const Text('A 概览模板')),
+                  PopupMenuItem(
+                      value: 'reset',
+                      enabled: !workspace.saving,
+                      child: const Text('恢复当前模板（需确认）'))
+                ]),
+      ]));
 
   Widget _body() {
     final override = widget.moduleBuilders[_module];
@@ -293,14 +323,17 @@ class _DesktopShellState extends State<DesktopShell> {
         return DesktopDashboard(
             database: widget.database,
             workspace: _workspace!,
-            legacyTheme: _preferences!.theme,
+            legacyTheme: Theme.of(context),
             refreshToken: _revision + widget.refreshToken,
             onOpenModule: _navigate,
             onNewOrder: _newOrder);
+      case 'inventory':
+        return DesktopInventory(database: widget.database);
       case 'orders':
         return DesktopOrderWorkbench(
+            initialSelectedOrderId: _newOrderId,
             database: widget.database,
-            legacyTheme: _preferences!.theme,
+            legacyTheme: Theme.of(context),
             onNewOrder: _newOrder,
             onOpenOrderList: () => _navigate('order-list'));
       case 'transfer':
@@ -331,8 +364,6 @@ class _DesktopShellState extends State<DesktopShell> {
                     pageBuilder: (_, animation, secondary) => switch (_module) {
                           'order-list' =>
                             OrderListScreen(database: widget.database),
-                          'inventory' =>
-                            InventoryDetailScreen(database: widget.database),
                           'calendar' =>
                             OutboundCalendarScreen(database: widget.database),
                           'delivery' =>
@@ -401,14 +432,14 @@ class _DesktopShellState extends State<DesktopShell> {
   void _snack(String text) =>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
   Future<void> _newOrder() async {
-    await pushAndRefresh(context,
-        route: PageRouteBuilder<void>(
-            transitionDuration: Duration.zero,
-            reverseTransitionDuration: Duration.zero,
-            pageBuilder: (_, a, b) => Theme(
-                data: _preferences!.theme,
-                child: OrderEditScreen(database: widget.database))),
-        onRefresh: () => setState(() => _revision++));
+    final id = await showDesktopOrderEditor(context, widget.database);
+    if (id != null && mounted) {
+      setState(() {
+        _module = 'orders';
+        _newOrderId = id;
+        _revision++;
+      });
+    }
   }
 
   Future<void> _prepareImport() async {
