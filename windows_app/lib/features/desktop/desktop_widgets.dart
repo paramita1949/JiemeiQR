@@ -142,6 +142,14 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
         Expanded(
             child: DesktopCanvas(
                 compactCards: true,
+                contentRevision: (
+                  widget.database,
+                  widget.refreshToken,
+                  _liveRevision,
+                  _range,
+                  _dailyDate,
+                  widget.taskContext?.selectedOrderId
+                ),
                 workspace: widget.workspace,
                 componentBuilder: (config) {
                   if ([

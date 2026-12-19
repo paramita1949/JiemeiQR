@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -32,9 +33,11 @@ class DesktopCanvas extends StatefulWidget {
       {super.key,
       required this.workspace,
       required this.componentBuilder,
-      this.compactCards = false});
+      this.compactCards = false,
+      this.contentRevision});
   final DesktopWorkspace workspace;
   final bool compactCards;
+  final Object? contentRevision;
   final Widget Function(DesktopWidgetConfig) componentBuilder;
   @override
   State<DesktopCanvas> createState() => _DesktopCanvasState();
@@ -66,6 +69,35 @@ class _DesktopCanvasState extends State<DesktopCanvas> {
   Rect? _startRect;
   Offset? _startPointer;
   String? _dragId;
+  final _content = <String, (String, Object?, Widget)>{};
+  @override
+  void didUpdateWidget(DesktopCanvas old) {
+    super.didUpdateWidget(old);
+    if (old.workspace != widget.workspace ||
+        old.contentRevision != widget.contentRevision ||
+        (widget.contentRevision == null &&
+            old.componentBuilder != widget.componentBuilder)) {
+      _content.clear();
+    }
+  }
+
+  Widget _body(DesktopWidgetConfig c) {
+    final settings = c.toJson()
+      ..remove('rect')
+      ..remove('locked');
+    settings['compactDate'] = ['time-tools', 'date-range'].contains(c.type) &&
+        widget.workspace.geometry(c).height < 540;
+    final signature = jsonEncode(settings), cached = _content[c.id];
+    if (cached != null &&
+        cached.$1 == signature &&
+        cached.$2 == widget.contentRevision) {
+      return cached.$3;
+    }
+    final body = RepaintBoundary(child: widget.componentBuilder(c));
+    _content[c.id] = (signature, widget.contentRevision, body);
+    return body;
+  }
+
   @override
   void dispose() {
     _focus.dispose();
@@ -79,11 +111,39 @@ class _DesktopCanvasState extends State<DesktopCanvas> {
 
   void _add(String type, {Offset? position}) {
     try {
-      widget.workspace.addAt(type, position: position);
-      _message('已添加');
+      final w = widget.workspace;
+      final existing = w.widgets.where((c) => c.type == type).firstOrNull;
+      if (existing != null &&
+          !['order-trend', 'month-total', 'flow-trend'].contains(type)) {
+        _reveal(existing.id);
+        _message('已定位现有${desktopWidgetTitles[type] ?? type}');
+        return;
+      }
+      final id = w.addAt(type, position: position);
+      if (id == null) {
+        _message(w.widgets.length >= 24 ? '组件已达上限，请先移除不用的组件' : '请先开启布局编辑');
+        return;
+      }
+      _reveal(id);
+      _message('已添加${desktopWidgetTitles[type] ?? type}');
     } catch (_) {
       _message('画布空间不足，请移除不用的组件后再添加');
     }
+  }
+
+  void _reveal(String id) {
+    _selected = id;
+    widget.workspace.selectedComponentId = id;
+    _focus.requestFocus();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_vertical.hasClients) return;
+      final c = widget.workspace.widgets.where((c) => c.id == id).firstOrNull;
+      if (c == null) return;
+      final target = (widget.workspace.geometry(c).top - 12)
+          .clamp(0.0, _vertical.position.maxScrollExtent)
+          .toDouble();
+      _vertical.jumpTo(target);
+    });
   }
 
   @override
@@ -91,6 +151,7 @@ class _DesktopCanvasState extends State<DesktopCanvas> {
       listenable: widget.workspace,
       builder: (context, _) {
         final w = widget.workspace, colors = Theme.of(context).colorScheme;
+        _content.removeWhere((id, _) => !w.widgets.any((c) => c.id == id));
         return Focus(
             focusNode: _focus,
             onKeyEvent: _key,
@@ -106,7 +167,10 @@ class _DesktopCanvasState extends State<DesktopCanvas> {
                           Expanded(
                               child: Semantics(
                                   liveRegion: true,
-                                  child: Text(w.warning ?? _notice,
+                                  child: Text(
+                                      _notice.isNotEmpty
+                                          ? _notice
+                                          : w.warning ?? '拖动标题移动，点击铅笔编辑组件',
                                       style: Theme.of(context)
                                           .textTheme
                                           .bodySmall))),
@@ -129,10 +193,10 @@ class _DesktopCanvasState extends State<DesktopCanvas> {
                             // Expand card geometry horizontally, never scale text or controls.
                             final width = (viewport.maxWidth - 32)
                                 .clamp(1.0, double.infinity);
-                            _widthFactor = widget.compactCards
-                                ? (width / DesktopGeometry.width)
-                                    .clamp(0.0, 1.0)
-                                : width / DesktopGeometry.width;
+                            w.fitViewport(widget.compactCards
+                                ? width
+                                : DesktopGeometry.width);
+                            _widthFactor = width / w.canvasWidth;
                             final height = w.canvasHeight;
                             return ColoredBox(
                                 color: colors.surfaceContainerLow,
@@ -163,15 +227,26 @@ class _DesktopCanvasState extends State<DesktopCanvas> {
                                                         key: _boardKey,
                                                         children: [
                                                           Positioned.fill(
-                                                              child: CustomPaint(
-                                                                  painter: _GridPainter(
-                                                                      colors
-                                                                          .outlineVariant,
-                                                                      colors
-                                                                          .surface,
-                                                                      w.editing))),
-                                                          for (final config
-                                                              in w.widgets)
+                                                              child: RepaintBoundary(
+                                                                  child: CustomPaint(
+                                                                      painter: _GridPainter(
+                                                                          colors
+                                                                              .outlineVariant,
+                                                                          colors
+                                                                              .surface,
+                                                                          w.editing)))),
+                                                          for (final config in [
+                                                            ...w.widgets.where(
+                                                                (c) =>
+                                                                    !w.editing ||
+                                                                    c.id !=
+                                                                        _selected),
+                                                            if (w.editing)
+                                                              ...w.widgets
+                                                                  .where((c) =>
+                                                                      c.id ==
+                                                                      _selected),
+                                                          ])
                                                             _card(config),
                                                           if (_snap?.x != null)
                                                             Positioned(
@@ -229,6 +304,7 @@ class _DesktopCanvasState extends State<DesktopCanvas> {
                   padding: const EdgeInsets.only(bottom: 12),
                   child: Draggable<String>(
                       data: entry.key,
+                      maxSimultaneousDrags: _existing(entry.key) ? 0 : 1,
                       feedback: Material(
                           elevation: 4,
                           borderRadius: BorderRadius.circular(8),
@@ -262,14 +338,23 @@ class _DesktopCanvasState extends State<DesktopCanvas> {
                                               const TextStyle(fontSize: 12))),
                                   IconButton(
                                       key: ValueKey('canvas-add-${entry.key}'),
-                                      tooltip: '添加${entry.value}',
+                                      tooltip: _existing(entry.key)
+                                          ? '已添加，点击定位'
+                                          : '添加${entry.value}',
                                       onPressed: widget.workspace.saving
                                           ? null
                                           : () => _add(entry.key),
-                                      icon: const Icon(Icons.add, size: 18))
+                                      icon: Icon(
+                                          _existing(entry.key)
+                                              ? Icons.check
+                                              : Icons.add,
+                                          size: 18))
                                 ]))
                           ])))),
           ]));
+  bool _existing(String type) =>
+      !['order-trend', 'month-total', 'flow-trend'].contains(type) &&
+      widget.workspace.widgets.any((c) => c.type == type);
   Widget _card(DesktopWidgetConfig c) {
     final w = widget.workspace,
         r = w.geometry(c),
@@ -361,8 +446,7 @@ class _DesktopCanvasState extends State<DesktopCanvas> {
                             child: AbsorbPointer(
                                 absorbing: w.editing,
                                 child: ExcludeFocus(
-                                    excluding: w.editing,
-                                    child: widget.componentBuilder(c)))),
+                                    excluding: w.editing, child: _body(c)))),
                       ]),
                   if (w.editing && selected && !c.positionLocked)
                     Positioned(
@@ -423,6 +507,7 @@ class _DesktopCanvasState extends State<DesktopCanvas> {
             .map(widget.workspace.geometry),
         scale: 1,
         horizontalScale: _widthFactor,
+        canvasWidth: widget.workspace.canvasWidth,
         bypass: HardwareKeyboard.instance.isShiftPressed,
         resizing: resizing);
     widget.workspace.place(c.id, snap.rect, allowCollision: true);

@@ -278,10 +278,15 @@ class DesktopWidgetConfig {
             .every((k) => r[k] is num && (r[k] as num).isFinite)) {
       return null;
     }
-    return DesktopGeometry.clamp(
-        Rect.fromLTWH((r['x'] as num).toDouble(), (r['y'] as num).toDouble(),
-            (r['w'] as num).toDouble(), (r['h'] as num).toDouble()),
-        type);
+    final raw = Rect.fromLTWH(
+        (r['x'] as num).toDouble(),
+        (r['y'] as num).toDouble(),
+        (r['w'] as num).toDouble(),
+        (r['h'] as num).toDouble());
+    return DesktopGeometry.clamp(raw, type,
+        canvasWidth: raw.right > DesktopGeometry.width
+            ? raw.right
+            : DesktopGeometry.width);
   }
 
   DesktopWidgetConfig withSettings(
@@ -396,6 +401,14 @@ class DesktopWorkspace extends ChangeNotifier {
   bool get canUndo => editing && _history.isNotEmpty && !saving;
   bool get canRedo => editing && _future.isNotEmpty && !saving;
   bool get layoutLocked => !editing;
+  double _viewportWidth = DesktopGeometry.width;
+  void fitViewport(double width) => _viewportWidth = width
+      .clamp(DesktopGeometry.width, DesktopGeometry.maximumWidth)
+      .toDouble();
+  double get canvasWidth => widgets.fold<double>(_viewportWidth, (value, c) {
+        final right = (c.rect ?? DesktopGeometry.initial(c.type, 0)).right;
+        return right > value ? right : value;
+      });
   Rect geometry(DesktopWidgetConfig c) =>
       c.rect ?? DesktopGeometry.initial(c.type, widgets.indexOf(c));
   double get canvasHeight => widgets.fold<double>(
@@ -477,9 +490,17 @@ class DesktopWorkspace extends ChangeNotifier {
               placed = <DesktopWidgetConfig>[];
           for (var i = 0; i < parsed.length; i++) {
             final c = parsed[i];
-            final rect = c.rect ??
+            var rect = c.rect ??
                 DesktopGeometry.vacant(DesktopGeometry.initial(c.type, i),
                     c.type, placed.map((x) => x.rect!));
+            if (placed.any((x) => DesktopGeometry.overlaps(rect, x.rect!))) {
+              final extent = parsed.fold<double>(DesktopGeometry.width,
+                  (v, x) => (x.rect?.right ?? 0) > v ? x.rect!.right : v);
+              rect = DesktopGeometry.vacant(
+                  rect, c.type, placed.map((x) => x.rect!),
+                  canvasWidth: extent);
+              result.warning = '已整理重叠组件，保存后保留新位置';
+            }
             placed.add(c.withSettings(rect: rect));
           }
           result._layouts[preset] = List.unmodifiable(placed);
@@ -640,7 +661,8 @@ class DesktopWorkspace extends ChangeNotifier {
     if (!editing || saving) return false;
     final i = _draft!.indexWhere((c) => c.id == id);
     if (i < 0 || _draft![i].positionLocked) return false;
-    final c = _draft![i], next = DesktopGeometry.clamp(rect, c.type);
+    final c = _draft![i],
+        next = DesktopGeometry.clamp(rect, c.type, canvasWidth: canvasWidth);
     if (!allowCollision &&
         _draft!.any(
             (o) => o.id != id && DesktopGeometry.overlaps(next, geometry(o)))) {
@@ -651,23 +673,24 @@ class DesktopWorkspace extends ChangeNotifier {
     return true;
   }
 
-  void addAt(String type, {Offset? position}) {
+  String? addAt(String type, {Offset? position}) {
     if (!editing ||
         saving ||
         !desktopWidgetTitles.containsKey(type) ||
         widgets.length >= 24) {
-      return;
+      return null;
     }
     final chart = ['order-trend', 'month-total', 'flow-trend'].contains(type);
-    if (!chart && widgets.any((c) => c.type == type)) return;
+    if (!chart && widgets.any((c) => c.type == type)) return null;
     final initial = DesktopGeometry.initial(type, widgets.length);
     final rect = DesktopGeometry.vacant(
         position == null
-            ? initial
+            ? Rect.fromLTWH(24, 24, initial.width, initial.height)
             : Rect.fromLTWH(
                 position.dx, position.dy, initial.width, initial.height),
         type,
-        widgets.map(geometry));
+        widgets.map(geometry),
+        canvasWidth: canvasWidth);
     remember();
     _draft!.add(DesktopWidgetConfig(
             id: '$type-${DateTime.now().microsecondsSinceEpoch}',
@@ -679,6 +702,7 @@ class DesktopWorkspace extends ChangeNotifier {
                     : 4)
         .withSettings(rect: rect));
     notifyListeners();
+    return _draft!.last.id;
   }
 
   void togglePositionLock(String id) {
@@ -699,9 +723,11 @@ class DesktopWorkspace extends ChangeNotifier {
     final rect = c.positionLocked || !wide
         ? r
         : DesktopGeometry.clamp(
-            Rect.fromLTWH(r.left, r.top, r.width + 120, r.height), c.type);
-    if (widgets.any(
-        (o) => o.id != id && DesktopGeometry.overlaps(rect, geometry(o)))) {
+            Rect.fromLTWH(r.left, r.top, r.width + 120, r.height), c.type,
+            canvasWidth: canvasWidth);
+    if (rect != r &&
+        widgets.any(
+            (o) => o.id != id && DesktopGeometry.overlaps(rect, geometry(o)))) {
       return false;
     }
     remember();

@@ -4,6 +4,7 @@ import 'package:flutter/painting.dart';
 /// Logical coordinates are independent of window/DPI scale; never business data.
 class DesktopGeometry {
   static const double width = 1120;
+  static const double maximumWidth = 16000;
   static const double maxHeight = 12000;
   static Size minimum(String type) => switch (type) {
         'date-range' => const Size(320, 560),
@@ -25,21 +26,23 @@ class DesktopGeometry {
         'shortcuts' => const Rect.fromLTWH(736, 752, 360, 248),
         _ => Rect.fromLTWH(24, 1168 + index * 288.0, 480, 264),
       };
-  static Rect clamp(Rect rect, String type) {
+  static Rect clamp(Rect rect, String type, {double canvasWidth = width}) {
+    canvasWidth = canvasWidth.clamp(width, maximumWidth).toDouble();
     final min = minimum(type);
-    final w = rect.width.clamp(min.width, width).toDouble();
+    final w = rect.width.clamp(min.width, canvasWidth).toDouble();
     final h = rect.height.clamp(min.height, 2000).toDouble();
-    return Rect.fromLTWH(rect.left.clamp(0, width - w).toDouble(),
+    return Rect.fromLTWH(rect.left.clamp(0, canvasWidth - w).toDouble(),
         rect.top.clamp(0, maxHeight - h).toDouble(), w, h);
   }
 
   static bool overlaps(Rect a, Rect b) => a.deflate(.5).overlaps(b.deflate(.5));
   static CanvasSnap snap(Rect rect, String type, Iterable<Rect> peers,
       {double scale = 1,
+      double canvasWidth = width,
       double? horizontalScale,
       bool bypass = false,
       bool resizing = false}) {
-    if (bypass) return CanvasSnap(clamp(rect, type));
+    if (bypass) return CanvasSnap(clamp(rect, type, canvasWidth: canvasWidth));
     double? gx, gy;
     var x = rect.left, y = rect.top, w = rect.width, h = rect.height;
     for (var axis = 0; axis < 2; axis++) {
@@ -92,7 +95,8 @@ class DesktopGeometry {
         }
       }
     }
-    final result = clamp(Rect.fromLTWH(x, y, w, h), type);
+    final result =
+        clamp(Rect.fromLTWH(x, y, w, h), type, canvasWidth: canvasWidth);
     if (gx != null &&
         ![result.left, result.center.dx, result.right].contains(gx)) {
       gx = null;
@@ -104,15 +108,16 @@ class DesktopGeometry {
     return CanvasSnap(result, x: gx, y: gy);
   }
 
-  static Rect vacant(Rect wanted, String type, Iterable<Rect> occupied) {
+  static Rect vacant(Rect wanted, String type, Iterable<Rect> occupied,
+      {double canvasWidth = width}) {
     final peers = occupied.toList();
     bool free(Rect r) => !peers.any((p) => overlaps(r, p));
-    final candidate = clamp(wanted, type);
+    final candidate = clamp(wanted, type, canvasWidth: canvasWidth);
     if (free(candidate)) return candidate;
     // Test natural shelf boundaries, then append. No operator coordinates needed.
     final ys = {24.0, ...peers.map((p) => p.bottom + 24)}.toList()..sort();
     for (final y in ys) {
-      for (double x = 24; x + candidate.width <= width - 24; x += 8) {
+      for (double x = 24; x + candidate.width <= canvasWidth - 24; x += 8) {
         final r = Rect.fromLTWH(x, y, candidate.width, candidate.height);
         if (r.bottom <= maxHeight && free(r)) return r;
       }
