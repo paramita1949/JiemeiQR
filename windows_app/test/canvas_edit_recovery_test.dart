@@ -158,14 +158,15 @@ void main() {
     w.beginEdit();
     await t.pumpWidget(app(db, w, theme, GlobalKey()));
     await settle(t);
-    final metric = find.byKey(const ValueKey('desktop-overview-value-新增订单'));
-    expect(t.widget<Text>(metric).data, '0');
+    final metric =
+        find.byKey(const ValueKey('desktop-overview-value-new-orders'));
+    expect(t.widget<Text>(metric).data, '0 单');
     await t.runAsync(() => db.into(db.orders).insert(OrdersCompanion.insert(
         waybillNo: 'LIVE-CANVAS',
         merchantName: '商家',
         orderDate: DateTime.now())));
     await settle(t);
-    expect(t.widget<Text>(metric).data, '1');
+    expect(t.widget<Text>(metric).data, '1 单');
     expect(t.takeException(), isNull);
     print('CANVAS_CACHE liveDatabaseRefresh=1');
     await t.pumpWidget(const SizedBox.shrink());

@@ -162,15 +162,15 @@ void main() {
         home: Scaffold(
             body: DesktopCanvas(
                 workspace: model, componentBuilder: (c) => Text(c.title)))));
-    final add = find.byKey(const ValueKey('canvas-add-inventory'));
+    final add = find.byKey(const ValueKey('canvas-add-inventory-change'));
     await tester.ensureVisible(add);
     await tester.tap(add);
     await tester.pumpAndSettle();
-    expect(model.widgets.where((c) => c.type == 'inventory').length, 1);
-    expect(model.canvasHeight, greaterThan(800));
+    expect(model.widgets.where((c) => c.type == 'inventory-change').length, 1);
+    expect(model.widgets.last.type, 'inventory-change');
     await tester.tap(add);
     await tester.pumpAndSettle();
-    expect(model.widgets.where((c) => c.type == 'inventory').length, 1);
+    expect(model.widgets.where((c) => c.type == 'inventory-change').length, 1);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
     model.dispose();

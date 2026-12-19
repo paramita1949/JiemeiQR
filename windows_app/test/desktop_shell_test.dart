@@ -368,7 +368,7 @@ void main() {
         .pumpWidget(app(modules: {'inventory': (_) => const Text('库存测试模块')}));
     await tester.pumpAndSettle();
     workspace.beginEdit();
-    workspace.remove('summary');
+    workspace.remove('inventory');
     await tester.pumpAndSettle();
     await navigateDesktop(tester, 'inventory');
     await tester.pumpAndSettle();

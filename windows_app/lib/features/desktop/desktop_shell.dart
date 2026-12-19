@@ -56,11 +56,11 @@ const _modules = <String, (String, IconData)>{
   'home': ('概览', Icons.dashboard_customize_outlined),
   'orders': ('订单信息', Icons.receipt_long_outlined),
   'order-list': ('订单信息', Icons.list_alt_outlined),
-  'inventory': ('库存', Icons.inventory_2_outlined),
   'calendar': ('出库日历', Icons.calendar_month_outlined),
+  'inventory': ('成品库存', Icons.inventory_2_outlined),
   'delivery': ('交货计划', Icons.event_note_outlined),
   'qr': ('QR 箱码', Icons.qr_code_outlined),
-  'base': ('基础信息', Icons.edit_note_outlined),
+  'base': ('成品编码', Icons.edit_note_outlined),
   'transfer': ('备份传输', Icons.sync_outlined),
   'ai': ('AI 设置', Icons.settings_outlined),
 };

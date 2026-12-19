@@ -214,7 +214,7 @@ class _DesktopBaseEditorState extends State<DesktopBaseEditor> {
             padding: const EdgeInsets.all(12),
             child: Row(children: [
               Expanded(
-                  child: Text(widget.entry == null ? '新增基础资料' : '编辑批号资料',
+                  child: Text(widget.entry == null ? '新增成品资料' : '编辑批号资料',
                       style: Theme.of(context).textTheme.titleMedium)),
               TextButton(
                   onPressed: _saving
@@ -244,7 +244,7 @@ class _DesktopBaseEditorState extends State<DesktopBaseEditor> {
                       const SizedBox(height: 12),
                       _input('location', '库位'),
                       const SizedBox(height: 12),
-                      _input('remark', '基础资料备注'),
+                      _input('remark', '成品备注'),
                       CheckboxListTile(
                           value: _ts,
                           onChanged: _saving

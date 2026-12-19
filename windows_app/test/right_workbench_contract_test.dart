@@ -74,6 +74,12 @@ void main() {
       addTearDown(t.view.resetPhysicalSize);
       addTearDown(t.view.resetDevicePixelRatio);
       final db = AppDatabase.forTesting(NativeDatabase.memory());
+      final errorHandler = FlutterError.onError;
+      FlutterError.onError = (details) {
+        print('RENDER_DIAGNOSTIC=$details');
+        errorHandler?.call(details);
+      };
+      addTearDown(() => FlutterError.onError = errorHandler);
       final p = await db.into(db.products).insert(ProductsCompanion.insert(
           code: 'LS-095',
           name: '六神花露水 95ml',

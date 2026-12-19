@@ -59,7 +59,6 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
   StreamSubscription<Object?>? _changes;
   int _liveRevision = 0;
   late DateTimeRange? _overviewRange;
-  late DateTime _dailyDate;
   DateTimeRange? get _range => _overviewRange;
   void _reloadOverview() {
     _overview = DesktopData(widget.database).overview(range: _range);
@@ -92,7 +91,6 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
   void initState() {
     super.initState();
     final day = desktopDay(DateTime.now());
-    _dailyDate = widget.taskContext?.dailyReportDate ?? day;
     _overviewRange = widget.taskContext?.dateRange ??
         DateTimeRange(
             start: DateTime(day.year, day.month, day.day - 6), end: day);
@@ -103,6 +101,11 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
   @override
   void didUpdateWidget(DesktopDashboard oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.taskContext?.dateRange != null &&
+        widget.taskContext!.dateRange != _overviewRange) {
+      _overviewRange = widget.taskContext!.dateRange;
+      _reloadOverview();
+    }
     if (oldWidget.database != widget.database ||
         oldWidget.refreshToken != widget.refreshToken) {
       _reloadOverview();
@@ -147,10 +150,13 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
                   widget.refreshToken,
                   _liveRevision,
                   _range,
-                  _dailyDate,
                   widget.taskContext?.selectedOrderId
                 ),
                 workspace: widget.workspace,
+                componentTitles: {
+                  'daily-report':
+                      _range!.start == _range!.end ? '出库日报' : '出库汇总',
+                },
                 componentBuilder: (config) {
                   if ([
                     'order-workbench',
@@ -176,46 +182,123 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
 
   Widget _body(DesktopWidgetConfig config) {
     switch (config.type) {
-      case 'summary':
+      case 'summary': // Legacy card: inventory only, no mixed metrics.
       case 'inventory':
+      case 'inventory-change':
+      case 'pending-orders':
+      case 'picked-orders':
+      case 'new-orders':
+      case 'done-orders':
         return FutureBuilder<DesktopOverview>(
             future: _overview,
             builder: (context, snapshot) {
-              if (snapshot.hasError) return _error('库存概览读取失败，请刷新重试。');
-              if (!snapshot.hasData) return _loading();
-              final data = snapshot.data!;
+              if (snapshot.hasError) return _error('统计读取失败，请刷新重试。');
+              if (!snapshot.hasData ||
+                  snapshot.connectionState == ConnectionState.waiting) {
+                return _loading();
+              }
+              final data = snapshot.data!, type = config.type;
+              final stock = type == 'inventory' || type == 'summary';
+              final value = switch (type) {
+                'inventory-change' => data.inventoryChange,
+                'pending-orders' => data.pendingOrders,
+                'picked-orders' => data.pickedOrders,
+                'new-orders' => data.periodOrders,
+                'done-orders' => data.doneOrders,
+                _ => data.inventoryPieces,
+              };
               return Padding(
                   padding: const EdgeInsets.all(12),
-                  child: Wrap(spacing: 8, runSpacing: 8, children: [
-                    _metric('实时库存 · 件', data.inventoryPieces,
-                        onTap: () => _open('inventory', config.id)),
-                    _metric('区间库存变化 · 件', data.inventoryChange),
-                    if (config.type == 'summary') ...[
-                      _metric('新增订单', data.periodOrders),
-                      _metric('待拣货', data.pendingOrders),
-                      _metric('已拣待出库', data.pickedOrders),
-                      _metric('已出库', data.doneOrders)
-                    ],
-                  ]));
+                  child: InkWell(
+                      onTap: () {
+                        final task = widget.taskContext;
+                        if (task != null) {
+                          task.dateRange = _range;
+                          if (stock || type == 'inventory-change') {
+                            task.inventoryRange = _range;
+                          } else {
+                            task.orderStatus = switch (type) {
+                              'pending-orders' => 0,
+                              'picked-orders' => 1,
+                              'done-orders' => 2,
+                              _ => null
+                            };
+                            task.orderCreatedDate = true;
+                            task.orderQuery = '';
+                            task.orderOffset = 0;
+                            task.linkedOrderId = null;
+                            task.linkedBatchId = null;
+                            task.selectedOrderId = null;
+                            task.orderView = 'orders';
+                          }
+                        }
+                        _open(
+                            stock || type == 'inventory-change'
+                                ? 'inventory'
+                                : 'order-list',
+                            config.id);
+                      },
+                      child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                                '$value ${stock || type == 'inventory-change' ? '件' : '单'}',
+                                key: ValueKey(
+                                    'desktop-overview-value-${config.type}'),
+                                style: TextStyle(
+                                    fontSize: 30,
+                                    fontWeight: FontWeight.w700,
+                                    color:
+                                        Theme.of(context).colorScheme.primary)),
+                            const SizedBox(height: 4),
+                            Text(
+                                stock
+                                    ? '截至 ${desktopDate(_range!.end)}'
+                                    : desktopRangeText(_range),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 13)),
+                            if (!stock && type != 'inventory-change')
+                              Text(
+                                  type == 'picked-orders'
+                                      ? '按录入日期 · 已拣待出库'
+                                      : '按录入日期',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context).textTheme.bodySmall),
+                          ])));
             });
       case 'order-workbench':
         return DesktopOrderPreview(
             database: widget.database,
             range: _range,
-            selectedOrderId: widget.taskContext?.selectedOrderId,
             onOpenOrder: (id) {
               widget.taskContext?.linkedOrderId = id;
               widget.taskContext?.selectedOrderId = id;
               _open('orders', config.id);
             },
-            onOpen: () => _open('orders', config.id));
+            onOpen: () {
+              final task = widget.taskContext;
+              if (task != null) {
+                task.dateRange = _range;
+                task.orderCreatedDate = true;
+                task.orderStatus = null;
+                task.orderOffset = 0;
+                task.linkedOrderId = null;
+                task.linkedBatchId = null;
+              }
+              _open('order-list', config.id);
+            });
       case 'daily-report':
         return DesktopDailyReport(
             database: widget.database,
-            date: _dailyDate,
+            date: _range!.end,
+            range: _range,
             onDateChanged: (day) => setState(() {
-                  _dailyDate = day;
-                  widget.taskContext?.dailyReportDate = day;
+                  _overviewRange = DateTimeRange(start: day, end: day);
+                  widget.taskContext?.dateRange = _overviewRange;
+                  _reloadOverview();
                 }));
       case 'shortcuts':
         return Padding(
@@ -223,11 +306,11 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
             child: Wrap(spacing: 8, runSpacing: 8, children: [
               for (final entry in const {
                 'orders': '订单信息',
-                'inventory': '库存明细',
+                'inventory': '成品库存',
                 'calendar': '出库日历',
                 'delivery': '交货计划',
                 'qr': 'QR 箱码',
-                'base': '基础信息',
+                'base': '成品编码',
                 'transfer': '备份与传输'
               }.entries)
                 OutlinedButton(
@@ -241,6 +324,7 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
                 '${config.id}-${widget.refreshToken}-$_liveRevision-$_range'),
             database: widget.database,
             type: config.type,
+            range: _range,
             onOpenOrders: () => _open('orders', config.id),
             onOpenInventory: () => _open('inventory', config.id));
       case 'time-tools':
@@ -306,26 +390,6 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
         return _error('此组件由其他版本创建，已保留配置。自定义布局中可移除或替换。');
     }
   }
-
-  Widget _metric(String label, int value, {VoidCallback? onTap}) => SizedBox(
-      width: 144,
-      child: Tooltip(
-          message: onTap == null ? label : '查看库存明细',
-          child: InkWell(
-              onTap: onTap,
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(children: [
-                      Flexible(child: Text(label)),
-                      if (onTap != null)
-                        const Icon(Icons.chevron_right, size: 16)
-                    ]),
-                    const SizedBox(height: 2),
-                    Text('$value',
-                        key: ValueKey('desktop-overview-value-$label'),
-                        style: Theme.of(context).textTheme.headlineSmall)
-                  ]))));
 }
 
 /// C workbench: one real detail screen beside a virtualized, watched list.
@@ -400,7 +464,10 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
         : OrderStatus.values[task!.orderStatus!];
     _offset = task?.orderOffset ?? 0;
     _selected = widget.initialSelectedOrderId ?? task?.selectedOrderId;
-    if (_view == 'orders' && _selected == null && task?.linkedOrderId == null) {
+    if (_view == 'orders' &&
+        _selected == null &&
+        task?.linkedOrderId == null &&
+        task?.orderStatus == null) {
       _view = 'unpicked-view';
     }
     if (widget.initialSelectedOrderId != null || task?.linkedOrderId != null) {

@@ -15,13 +15,14 @@ class DesktopOutboundRow {
       this.waybill,
       this.merchant,
       this.product,
+      this.productCode,
       this.actualBatch,
       this.dateBatch,
       this.boxes);
   final int? orderId;
   final int batchId, boxes;
   final DateTime date;
-  final String waybill, merchant, product, actualBatch, dateBatch;
+  final String waybill, merchant, product, productCode, actualBatch, dateBatch;
 }
 
 Future<List<DesktopOutboundRow>> desktopOutboundRows(
@@ -45,7 +46,7 @@ Future<List<DesktopOutboundRow>> desktopOutboundRows(
   final rows = await db
       .customSelect(
           '''SELECT m.order_id,m.batch_id,m.movement_date,o.waybill_no,o.merchant_name,
-    p.name,b.actual_batch,b.date_batch,SUM(m.boxes) AS boxes FROM stock_movements m
+    p.name,p.code,b.actual_batch,b.date_batch,SUM(m.boxes) AS boxes FROM stock_movements m
     JOIN batches b ON b.id=m.batch_id JOIN products p ON p.id=b.product_id LEFT JOIN orders o ON o.id=m.order_id
     WHERE ${where.join(' AND ')} GROUP BY m.order_id,m.batch_id,m.movement_date
     ORDER BY m.movement_date DESC,m.order_id DESC''',
@@ -66,6 +67,7 @@ Future<List<DesktopOutboundRow>> desktopOutboundRows(
         r.readNullable<String>('waybill_no') ?? '运单已删除',
         r.readNullable<String>('merchant_name') ?? '',
         r.read<String>('name'),
+        r.read<String>('code'),
         r.read<String>('actual_batch'),
         r.read<String>('date_batch'),
         r.read<int>('boxes') + (previous?.boxes ?? 0));
@@ -238,9 +240,9 @@ class _DesktopOutboundCalendarState extends State<DesktopOutboundCalendar> {
                                               tooltip: '复制出库日报',
                                               onPressed: () async {
                                                 final lines = [
-                                                  '出库日期\t运单\t商家\t产品\t批号\t日期批号\t箱数',
+                                                  '出库日期\t运单\t商家\t成品码\t品名\t批号\t日期批号\t箱数',
                                                   ...rows.map((r) =>
-                                                      '${desktopDate(r.date)}\t${r.waybill}\t${r.merchant}\t${r.product}\t${r.actualBatch}\t${r.dateBatch}\t${r.boxes}')
+                                                      '${desktopDate(r.date)}\t${r.waybill}\t${r.merchant}\t${r.productCode}\t${r.product}\t${r.actualBatch}\t${r.dateBatch}\t${r.boxes}')
                                                 ];
                                                 await Clipboard.setData(
                                                     ClipboardData(
@@ -269,8 +271,7 @@ class _DesktopOutboundCalendarState extends State<DesktopOutboundCalendar> {
                                                       EdgeInsets.only(left: 12),
                                                   child: Text('出库 / 运单'))),
                                           Expanded(
-                                              flex: 3,
-                                              child: Text('商家 / 商品批号')),
+                                              flex: 3, child: Text('成品码 / 批号')),
                                           SizedBox(width: 64, child: Text('箱数'))
                                         ])),
                                     Expanded(
@@ -324,8 +325,9 @@ class _DesktopOutboundCalendarState extends State<DesktopOutboundCalendar> {
                                                                             crossAxisAlignment:
                                                                                 CrossAxisAlignment.start,
                                                                             children: [
-                                                                              Text(r.merchant, maxLines: 1, overflow: TextOverflow.ellipsis),
-                                                                              Text('${r.product} · ${r.actualBatch} / ${r.dateBatch}', maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall)
+                                                                              Text(r.productCode, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: 'Consolas', fontSize: 20, fontWeight: FontWeight.w700)),
+                                                                              Text('${r.actualBatch} / ${r.dateBatch}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16)),
+                                                                              Text('${r.product} · ${r.merchant}', maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall)
                                                                             ])),
                                                                     SizedBox(
                                                                         width:

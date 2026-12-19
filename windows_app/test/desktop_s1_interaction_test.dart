@@ -125,7 +125,7 @@ void main() {
     await t.pumpAndSettle();
     final c = collection.active;
     c.layout.beginEdit();
-    c.layout.remove('summary');
+    c.layout.remove('inventory');
     await t.pumpAndSettle();
     await t.tap(find.byTooltip('工作台 工作台 3 操作'));
     await t.pumpAndSettle();
@@ -157,7 +157,7 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.byKey(const ValueKey('desktop-edit-components')));
     await t.pumpAndSettle();
-    collection.active.layout.remove('summary');
+    collection.active.layout.remove('inventory');
     store.failWrite = true;
     await t.tap(find.byKey(const ValueKey('desktop-lock-layout')));
     await t.pumpAndSettle();

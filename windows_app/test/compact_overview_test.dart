@@ -132,7 +132,7 @@ void main() {
             .geometry(
                 upgraded.widgets.firstWhere((c) => c.type == 'order-workbench'))
             .width,
-        344);
+        520);
     expect(store.documents['workspace'], pristine);
     upgraded.dispose();
     old[1]['title'] = '发货复核';
@@ -221,14 +221,14 @@ void main() {
         }
         expect(
             find.byKey(const ValueKey('desktop-daily-report')), findsOneWidget);
-        expect(find.text('订单详情'), findsOneWidget);
+        expect(find.text('订单速览'), findsOneWidget);
         expect(find.text('订单工作台'), findsNothing);
         expect(find.text('20148'), findsOneWidget);
         expect(find.text('409 箱'), findsOneWidget);
         final tile = t
             .getSize(find.byKey(const ValueKey('canvas-card-order-workbench')));
-        expect(tile.height, 272);
-        expect(tile.width, lessThanOrEqualTo(360));
+        expect(tile.height, 304);
+        expect(tile.width, lessThanOrEqualTo(540));
         final copied = <String>[];
         t.binding.defaultBinaryMessenger
             .setMockMethodCallHandler(SystemChannels.platform, (call) async {

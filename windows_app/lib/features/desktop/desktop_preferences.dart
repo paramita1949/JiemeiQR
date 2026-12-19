@@ -216,19 +216,24 @@ class DesktopPreferences extends ChangeNotifier {
 }
 
 const desktopWidgetTitles = {
-  'summary': '库存与订单概览',
-  'order-workbench': '订单详情',
+  'summary': '实时库存',
+  'order-workbench': '订单速览',
   'daily-report': '出库日报',
-  'inventory': '库存概况',
+  'inventory': '实时库存',
+  'inventory-change': '区间库存变化',
+  'pending-orders': '待拣货',
+  'picked-orders': '已拣货',
+  'new-orders': '新增订单',
+  'done-orders': '已出库',
   'shortcuts': '常用操作',
   'order-trend': '订单趋势',
-  'month-total': '月度订单量',
+  'month-total': '区间订单量',
   'flow-trend': '库存流水趋势',
   'order-list': '订单信息',
   'calendar': '出库日历',
   'delivery': '交货计划',
   'qr': 'QR 箱码',
-  'base': '基础信息',
+  'base': '成品编码',
   'transfer': '备份传输',
   'ai': 'AI 设置',
   'time-tools': '时间筛选',
@@ -426,38 +431,43 @@ class DesktopWorkspace extends ChangeNotifier {
               .map((x) => x.toJson())
               .toList());
 
-  static List<DesktopWidgetConfig> defaults(DesktopPreset preset) {
-    return [
-      const DesktopWidgetConfig(id: 'summary', type: 'summary', extra: {
-        'rect': {'x': 24, 'y': 24, 'w': 344, 'h': 272}
-      }),
-      const DesktopWidgetConfig(
-          id: 'order-workbench',
-          type: 'order-workbench',
-          extra: {
-            'rect': {'x': 392, 'y': 24, 'w': 344, 'h': 272}
+  static List<DesktopWidgetConfig> defaults(DesktopPreset preset) => [
+        for (final (i, type) in [
+          'inventory',
+          'pending-orders',
+          'picked-orders',
+          'new-orders',
+          'done-orders'
+        ].indexed)
+          DesktopWidgetConfig(id: type, type: type, extra: {
+            'rect': {'x': 24 + i * 216, 'y': 24, 'w': 208, 'h': 168}
           }),
-      const DesktopWidgetConfig(
-          id: 'daily-report',
-          type: 'daily-report',
-          extra: {
-            'rect': {'x': 760, 'y': 24, 'w': 336, 'h': 272}
-          }),
-      if (preset == DesktopPreset.a)
-        const DesktopWidgetConfig(id: 'shortcuts', type: 'shortcuts', extra: {
-          'rect': {'x': 392, 'y': 584, 'w': 704, 'h': 184}
+        const DesktopWidgetConfig(
+            id: 'order-workbench',
+            type: 'order-workbench',
+            extra: {
+              'rect': {'x': 24, 'y': 208, 'w': 520, 'h': 304}
+            }),
+        const DesktopWidgetConfig(
+            id: 'daily-report',
+            type: 'daily-report',
+            extra: {
+              'rect': {'x': 560, 'y': 208, 'w': 536, 'h': 304}
+            }),
+        const DesktopWidgetConfig(
+            id: 'order-trend',
+            type: 'order-trend',
+            extra: {
+              'rect': {'x': 24, 'y': 528, 'w': 520, 'h': 240}
+            }),
+        const DesktopWidgetConfig(id: 'flow-trend', type: 'flow-trend', extra: {
+          'rect': {'x': 560, 'y': 528, 'w': 536, 'h': 240}
         }),
-      const DesktopWidgetConfig(id: 'order-trend', type: 'order-trend', extra: {
-        'rect': {'x': 24, 'y': 320, 'w': 520, 'h': 240}
-      }),
-      const DesktopWidgetConfig(id: 'month-total', type: 'month-total', extra: {
-        'rect': {'x': 24, 'y': 584, 'w': 344, 'h': 240}
-      }),
-      const DesktopWidgetConfig(id: 'flow-trend', type: 'flow-trend', extra: {
-        'rect': {'x': 568, 'y': 320, 'w': 528, 'h': 240}
-      }),
-    ];
-  }
+        if (preset == DesktopPreset.a)
+          const DesktopWidgetConfig(id: 'shortcuts', type: 'shortcuts', extra: {
+            'rect': {'x': 24, 'y': 784, 'w': 1072, 'h': 184}
+          }),
+      ];
 
   static Future<DesktopWorkspace> load({DesktopPreferenceStore? store}) async {
     final result = DesktopWorkspace(store: store);
@@ -514,7 +524,55 @@ class DesktopWorkspace extends ChangeNotifier {
     return result;
   }
 
+  static bool _isCompactFactory(Object? source, DesktopPreset preset) {
+    if (source is! List ||
+        source.length != (preset == DesktopPreset.a ? 7 : 6)) {
+      return false;
+    }
+    const rects = {
+      'summary': [24, 24, 344, 272],
+      'order-workbench': [392, 24, 344, 272],
+      'daily-report': [760, 24, 336, 272],
+      'order-trend': [24, 320, 520, 240],
+      'month-total': [24, 584, 344, 240],
+      'flow-trend': [568, 320, 528, 240],
+      'shortcuts': [392, 584, 704, 184],
+    };
+    final seen = <String>{};
+    for (final item in source) {
+      if (item is! Map ||
+          item['id'] != item['type'] ||
+          item['period'] != 'week' ||
+          item.keys.any(
+              (k) => !['id', 'type', 'span', 'period', 'rect'].contains(k))) {
+        return false;
+      }
+      final r = item['rect'], values = rects[item['type']];
+      if (values == null ||
+          r is! Map ||
+          r.length != 4 ||
+          !seen.add(item['id'] as String)) {
+        return false;
+      }
+      for (var i = 0; i < 4; i++) {
+        if (r[['x', 'y', 'w', 'h'][i]] != values[i]) return false;
+      }
+    }
+    return seen.containsAll([
+          'summary',
+          'order-workbench',
+          'daily-report',
+          'order-trend',
+          'month-total',
+          'flow-trend'
+        ]) &&
+        (preset == DesktopPreset.a
+            ? seen.contains('shortcuts')
+            : !seen.contains('shortcuts'));
+  }
+
   static bool _isPreviousDefault(Object? source, DesktopPreset preset) {
+    if (_isCompactFactory(source, preset)) return true;
     if (preset != DesktopPreset.c || source is! List || source.length != 6) {
       return false;
     }

@@ -164,7 +164,7 @@ class _DesktopBaseWorkspaceState extends State<DesktopBaseWorkspace> {
           return Center(
               child: TextButton(
                   onPressed: () => setState(_load),
-                  child: const Text('基础资料读取失败，重试')));
+                  child: const Text('成品资料读取失败，重试')));
         }
         if (!s.hasData) return const Center(child: CircularProgressIndicator());
         final (products, all) = s.data!;
@@ -215,7 +215,7 @@ class _DesktopBaseWorkspaceState extends State<DesktopBaseWorkspace> {
                                             color: Theme.of(context)
                                                 .colorScheme
                                                 .primary)),
-                                  Text('基础资料',
+                                  Text('成品资料',
                                       style: Theme.of(context)
                                           .textTheme
                                           .titleLarge),

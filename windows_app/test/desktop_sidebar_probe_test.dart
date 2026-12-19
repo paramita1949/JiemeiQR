@@ -37,7 +37,7 @@ void main() {
         .isNotEmpty;
     final available = t.getSize(find.byType(DesktopCanvas)).width;
     layout.beginEdit();
-    layout.remove('summary');
+    layout.remove('inventory');
     await t.pumpAndSettle();
     if (direct) {
       await t.tap(nav);

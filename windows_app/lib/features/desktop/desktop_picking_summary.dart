@@ -83,6 +83,64 @@ class _DesktopPickingSummaryState extends State<DesktopPickingSummary> {
           child: Align(
               alignment: number ? Alignment.centerRight : Alignment.centerLeft,
               child: child)));
+  Widget _compactRows(List<DesktopPickingRow> rows) => ListView.separated(
+      controller: _scroll,
+      itemCount: rows.length,
+      separatorBuilder: (_, __) => const Divider(height: 1),
+      itemBuilder: (context, i) {
+        final r = rows[i];
+        return InkWell(
+            key: ValueKey('desktop-summary-row-${r.key}'),
+            onTap: () => widget.onOpenOrders(r),
+            child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(children: [
+                        Expanded(
+                            child: Text(r.productCode,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    fontSize: 22,
+                                    fontFamily: 'Consolas',
+                                    fontWeight: FontWeight.w700))),
+                        Text('${r.orderIds.length} 单',
+                            style: const TextStyle(fontSize: 14))
+                      ]),
+                      Text(r.productName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 14)),
+                      const SizedBox(height: 8),
+                      DesktopBatchIdentity(
+                          batch: r.actualBatch,
+                          date: r.dateBatch,
+                          variants: r.batchCodeVariants),
+                      const SizedBox(height: 10),
+                      Wrap(spacing: 24, runSpacing: 8, children: [
+                        Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text('本次拣货',
+                                  style: TextStyle(fontSize: 14)),
+                              DesktopBoxQuantity(
+                                  boxes: r.boxes,
+                                  boxesPerBoard: r.boxesPerBoard,
+                                  pieces: r.pieces),
+                            ]),
+                        DesktopStockRemainder(
+                            actual: r.actualInventoryBoxes,
+                            reserved: r.availableAfterReserveBoxes,
+                            boxesPerBoard: r.boxesPerBoard),
+                      ]),
+                      const SizedBox(height: 8),
+                      Text('库位 ${r.location ?? '未填写'}',
+                          style: const TextStyle(fontSize: 15)),
+                    ])));
+      });
+
   @override
   Widget build(BuildContext context) {
     final c = Theme.of(context).colorScheme;
@@ -156,8 +214,10 @@ class _DesktopPickingSummaryState extends State<DesktopPickingSummary> {
                                   ? '当前范围内没有已拣商品'
                                   : '当前范围内没有待拣商品'))
                           : LayoutBuilder(
-                              builder: (context, bounds) =>
-                                  SingleChildScrollView(
+                              builder: (context, bounds) => bounds.maxWidth <
+                                      900
+                                  ? _compactRows(rows)
+                                  : SingleChildScrollView(
                                       scrollDirection: Axis.horizontal,
                                       child: SizedBox(
                                           width: bounds.maxWidth < 650
@@ -169,11 +229,12 @@ class _DesktopPickingSummaryState extends State<DesktopPickingSummary> {
                                                 height: 40,
                                                 color: c.surfaceContainerLow,
                                                 child: Row(children: [
-                                                  cell(const Text('产品号 / 品名'),
+                                                  cell(const Text('成品码 / 品名'),
                                                       4),
                                                   cell(const Text('批号 / 日期批号'),
                                                       4),
-                                                  cell(const Text('箱数 / 板数'), 3,
+                                                  cell(const Text('拣货板数 / 箱数'),
+                                                      3,
                                                       number: true),
                                                   cell(const Text('库存余量'), 3),
                                                   cell(const Text('来源'), 2,
@@ -200,7 +261,7 @@ class _DesktopPickingSummaryState extends State<DesktopPickingSummary> {
                                                                   .onOpenOrders(
                                                                       r),
                                                               child: SizedBox(
-                                                                  height: 84,
+                                                                  height: 112,
                                                                   child: Row(
                                                                       children: [
                                                                         cell(

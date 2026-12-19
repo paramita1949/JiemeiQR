@@ -23,7 +23,7 @@ void main() {
     collection.select('a');
     final a = collection.active;
     a.layout.beginEdit();
-    a.layout.remove('summary');
+    a.layout.remove('inventory');
     a.task.open('orders');
     a.task.orderQuery = '历史商家';
     a.task.selectedOrderId = 18;
@@ -34,20 +34,20 @@ void main() {
     b.task.orderQuery = '另一个商家';
     collection.select('a');
     expect(collection.active, same(a));
-    expect(a.layout.widgets.any((c) => c.id == 'summary'), false);
+    expect(a.layout.widgets.any((c) => c.id == 'inventory'), false);
     expect(a.layout.canUndo, true);
     expect(b.layout.dirty, true);
     expect(a.task.selectedOrderId, 18);
     expect(a.task.orderQuery, '历史商家');
     a.layout.undo();
-    expect(a.layout.widgets.any((c) => c.id == 'summary'), true);
+    expect(a.layout.widgets.any((c) => c.id == 'inventory'), true);
     expect(b.layout.widgets.any((c) => c.id == 'order-trend'), false);
   });
   test('saving A excludes B draft but does not clear its history', () async {
     collection.select('b');
     final b = collection.active;
     b.layout.beginEdit();
-    b.layout.remove('summary');
+    b.layout.remove('inventory');
     collection.select('a');
     final a = collection.active;
     a.layout.beginEdit();
@@ -69,7 +69,7 @@ void main() {
             .firstWhere((e) => e.id == 'b')
             .layout
             .widgets
-            .any((e) => e.id == 'summary'),
+            .any((e) => e.id == 'inventory'),
         true);
     loaded.dispose();
   });
@@ -90,15 +90,15 @@ void main() {
   test('clone copies displayed layout but never session or drafts', () async {
     final source = collection.active;
     source.layout.beginEdit();
-    source.layout.remove('summary');
+    source.layout.remove('inventory');
     source.task.orderQuery = 'PRIVATE';
     source.task.selectedOrderId = 42;
     source.task.drafts['TOKEN'] = 'NOT A LAYOUT FIELD';
     source.task.open('orders');
     await collection.clone('c');
     expect(collection.active.id, isNot('c'));
-    expect(
-        collection.active.layout.widgets.any((e) => e.id == 'summary'), false);
+    expect(collection.active.layout.widgets.any((e) => e.id == 'inventory'),
+        false);
     expect(collection.active.task.orderQuery, '');
     expect(collection.active.task.selectedOrderId, null);
     expect(collection.active.task.drafts, isEmpty);
@@ -113,7 +113,7 @@ void main() {
     await collection.rename('c', '主工作台');
     final original = store.documents['workspaces'];
     collection.active.layout.beginEdit();
-    collection.active.layout.remove('summary');
+    collection.active.layout.remove('inventory');
     store.failWrite = true;
     await expectLater(
         collection.active.layout.save(), throwsA(isA<FileSystemException>()));
@@ -221,7 +221,7 @@ void main() {
       expect(collection.locked, true);
       await expectLater(collection.rename('c', 'overwrite'), throwsStateError);
       collection.active.layout.beginEdit();
-      collection.active.layout.remove('summary');
+      collection.active.layout.remove('inventory');
       await expectLater(collection.active.layout.save(), throwsStateError);
       expect(store.documents[name], raw);
       expect(store.documents['workspaces'], name == 'workspaces' ? raw : null);
@@ -234,7 +234,7 @@ void main() {
       e.task.orderQuery = 'keep query';
       e.task.orderOffset = 50;
       e.layout.beginEdit();
-      e.layout.remove('summary');
+      e.layout.remove('inventory');
     }
     collection.invalidateDatabase();
     for (final e in collection.entries) {

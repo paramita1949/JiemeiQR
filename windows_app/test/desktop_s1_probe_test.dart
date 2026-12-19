@@ -32,7 +32,7 @@ void main() {
             find.byKey(ValueKey('desktop-workspace-$id')).evaluate().isNotEmpty)
         .length;
     layout.beginEdit();
-    layout.remove('summary');
+    layout.remove('inventory');
     await tester.pumpAndSettle();
     if (tabs == 3) {
       await tester.tap(find.byKey(const ValueKey('desktop-workspace-b')));

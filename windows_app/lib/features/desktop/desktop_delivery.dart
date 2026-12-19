@@ -178,7 +178,7 @@ class _DesktopDeliveryWorkspaceState extends State<DesktopDeliveryWorkspace> {
         await prepared.dispose();
       }
       if (!_alive(ticket, generation)) return;
-      setState(() => _progress = '匹配基础资料与库位…');
+      setState(() => _progress = '匹配成品资料与库位…');
       final enriched = await _dao.draftWithBaseLocations(raw);
       if (!_alive(ticket, generation)) return;
       if (enriched.positiveRows.isEmpty) {

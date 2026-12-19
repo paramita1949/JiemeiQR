@@ -54,7 +54,7 @@ void main() {
       final original =
           collection.active.layout.widgets.map((c) => c.toJson()).toList();
       collection.active.layout.beginEdit();
-      collection.active.layout.remove('summary');
+      collection.active.layout.remove('inventory');
       for (final module in modules) {
         final nav = find.byKey(ValueKey('desktop-nav-$module'));
         await t.ensureVisible(nav);

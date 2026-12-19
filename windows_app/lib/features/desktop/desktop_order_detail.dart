@@ -587,7 +587,7 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
                   _stockRow('可用箱数', r.availableBoxes.toString()),
                   _stockRow('库位', r.batch.location ?? '未填写'),
                   const SizedBox(height: 12),
-                  Text('基础资料备注：${r.batch.remark ?? '无'}'),
+                  Text('成品备注：${r.batch.remark ?? '无'}'),
                   const SizedBox(height: 12),
                   const Text('总数包含占用和冻结，数量单位不变。',
                       style: TextStyle(fontSize: 12)),

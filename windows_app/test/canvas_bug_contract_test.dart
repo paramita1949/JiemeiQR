@@ -42,7 +42,7 @@ void main() {
     final c = w.widgets.firstWhere((c) => c.type == 'order-workbench');
     final handle = find.byKey(ValueKey('canvas-handle-${c.id}'));
     final gesture = await t.startGesture(t.getCenter(handle));
-    await gesture.moveBy(const Offset(1040, 400));
+    await gesture.moveBy(const Offset(1250, 400));
     await t.pump();
     await gesture.up();
     await t.pumpAndSettle();
@@ -112,9 +112,9 @@ void main() {
   testWidgets('new components appear in the available work area, not far below',
       (t) async {
     final w = await mount(t);
-    await t.tap(find.byKey(const ValueKey('canvas-add-inventory')));
+    await t.tap(find.byKey(const ValueKey('canvas-add-inventory-change')));
     await t.pumpAndSettle();
-    final c = w.widgets.firstWhere((x) => x.type == 'inventory');
+    final c = w.widgets.firstWhere((x) => x.type == 'inventory-change');
     final f = find.byKey(ValueKey('canvas-handle-${c.id}'));
     final visible = f.hitTestable().evaluate().isNotEmpty;
     final top = t.getTopLeft(f).dy;

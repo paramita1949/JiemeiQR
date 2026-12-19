@@ -58,7 +58,7 @@ class DesktopItemStockComponent extends StatelessWidget {
                   const Divider(),
                   Text('库位：${row.batch.location ?? '未填写'}'),
                   const SizedBox(height: 8),
-                  Text('基础资料备注：${row.batch.remark ?? '无'}',
+                  Text('成品备注：${row.batch.remark ?? '无'}',
                       maxLines: 4, overflow: TextOverflow.ellipsis),
                   if (onOpenInventory != null) ...[
                     const SizedBox(height: 12),

@@ -164,7 +164,7 @@ class DesktopData {
     final atEnd = periodEnd.subtract(const Duration(seconds: 1));
     final atStart = periodStart.subtract(const Duration(seconds: 1));
     return DesktopOverview(
-      inventoryPieces: await stock.totalInventoryPiecesAt(today),
+      inventoryPieces: await stock.totalInventoryPiecesAt(atEnd),
       frozenBoxes: await stock.totalFrozenBoxes(),
       todayOrders: row.read<int>('today'),
       unfinishedOrders: row.read<int>('unfinished'),
@@ -368,7 +368,8 @@ class DesktopData {
     conditions.add('i.is_picked = ?');
     variables.add(Variable.withBool(picked));
     if (picked && unfinishedOnly) conditions.add('o.status != 2');
-    if (!picked && (status == OrderStatus.picked || status == OrderStatus.done)) {
+    if (!picked &&
+        (status == OrderStatus.picked || status == OrderStatus.done)) {
       conditions.add('0=1');
     }
     if (batchId != null) {

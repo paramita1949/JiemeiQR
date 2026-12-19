@@ -39,7 +39,7 @@ void main() {
     final c = await DesktopWorkspaceCollection.load(store: store);
     final original = c.active;
     original.layout.beginEdit();
-    original.layout.remove('summary');
+    original.layout.remove('inventory');
     original.task.orderQuery = '历史';
     original.task.drafts['form'] = 'private';
     await c.create('订单复核', empty: true);
@@ -60,7 +60,7 @@ void main() {
             .firstWhere((e) => e.id == original.id)
             .layout
             .widgets
-            .any((e) => e.id == 'summary'),
+            .any((e) => e.id == 'inventory'),
         true);
     loaded.dispose();
     c.dispose();

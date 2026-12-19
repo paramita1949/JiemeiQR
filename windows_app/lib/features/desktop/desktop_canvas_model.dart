@@ -8,7 +8,14 @@ class DesktopGeometry {
   static const double maxHeight = 12000;
   static Size minimum(String type) => switch (type) {
         'date-range' => const Size(320, 560),
-        'summary' => const Size(280, 208),
+        'summary' ||
+        'inventory' ||
+        'inventory-change' ||
+        'pending-orders' ||
+        'picked-orders' ||
+        'new-orders' ||
+        'done-orders' =>
+          const Size(192, 160),
         'order-workbench' => const Size(224, 208),
         'daily-report' => const Size(248, 208),
         'time-tools' => const Size(224, 96),

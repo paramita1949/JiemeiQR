@@ -94,6 +94,7 @@ class DesktopSourceOrdersDialog extends StatelessWidget {
                                           itemBuilder: (context, i) {
                                             final l = lines[i];
                                             return ListTile(
+                                                isThreeLine: true,
                                                 contentPadding:
                                                     const EdgeInsets.symmetric(
                                                         horizontal: 16,

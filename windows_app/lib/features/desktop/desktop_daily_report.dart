@@ -16,8 +16,10 @@ class DesktopDailyReportRow {
 }
 
 Stream<List<DesktopDailyReportRow>> watchDesktopDailyReport(
-    AppDatabase db, DateTime date) {
-  final day = desktopDay(date);
+    AppDatabase db, DateTime date,
+    {DateTimeRange? range}) {
+  final day = desktopDay(range?.start ?? date);
+  final end = desktopDay(range?.end ?? date);
   return db
       .customSelect('''
     SELECT p.code, p.name, b.actual_batch, b.date_batch, SUM(m.boxes) AS boxes
@@ -30,7 +32,7 @@ Stream<List<DesktopDailyReportRow>> watchDesktopDailyReport(
   ''', variables: [
         Variable.withInt(StockMovementType.orderOut.index),
         Variable.withDateTime(day),
-        Variable.withDateTime(DateTime(day.year, day.month, day.day + 1))
+        Variable.withDateTime(DateTime(end.year, end.month, end.day + 1))
       ], readsFrom: {
         db.stockMovements,
         db.batches,
@@ -48,11 +50,12 @@ Stream<List<DesktopDailyReportRow>> watchDesktopDailyReport(
           ]);
 }
 
-String desktopDailyReportText(DateTime day, List<DesktopDailyReportRow> rows) {
+String desktopDailyReportText(DateTime day, List<DesktopDailyReportRow> rows,
+    {DateTimeRange? range}) {
   // Three columns only. Include the date in the quantity header, not an extra row
   // that would shift the columns when pasted into a spreadsheet.
   return [
-    '产品号\t批号\t${desktopDate(day)} 出库箱数',
+    '产品号\t批号\t${range == null ? desktopDate(day) : desktopRangeText(range)} 出库箱数',
     for (final r in rows)
       '${r.productCode}\t${r.actualBatch}${r.dateBatch.isEmpty ? '' : ' / ${r.dateBatch}'}\t${r.boxes}',
     '合计\t\t${rows.fold<int>(0, (n, r) => n + r.boxes)}'
@@ -64,9 +67,11 @@ class DesktopDailyReport extends StatefulWidget {
       {super.key,
       required this.database,
       required this.date,
-      required this.onDateChanged});
+      required this.onDateChanged,
+      this.range});
   final AppDatabase database;
   final DateTime date;
+  final DateTimeRange? range;
   final ValueChanged<DateTime> onDateChanged;
   @override
   State<DesktopDailyReport> createState() => _DesktopDailyReportState();
@@ -81,11 +86,16 @@ class _DesktopDailyReportState extends State<DesktopDailyReport> {
   }
 
   void _watch() =>
-      _stream = watchDesktopDailyReport(widget.database, widget.date);
+      _stream = watchDesktopDailyReport(widget.database, widget.date,
+          range: widget.range);
   @override
   void didUpdateWidget(DesktopDailyReport old) {
     super.didUpdateWidget(old);
-    if (old.database != widget.database || old.date != widget.date) _watch();
+    if (old.database != widget.database ||
+        old.date != widget.date ||
+        old.range != widget.range) {
+      _watch();
+    }
   }
 
   Future<void> _pickDate() async {
@@ -118,19 +128,22 @@ class _DesktopDailyReportState extends State<DesktopDailyReport> {
                         alignment: Alignment.centerLeft,
                         child: TextButton.icon(
                             key: const ValueKey('desktop-daily-date'),
-                            onPressed: _pickDate,
+                            onPressed: widget.range == null ? _pickDate : null,
                             icon: const Icon(Icons.calendar_today_outlined,
                                 size: 16),
-                            label:
-                                Text(desktopDate(widget.date), maxLines: 1)))),
+                            label: Text(
+                                widget.range == null
+                                    ? desktopDate(widget.date)
+                                    : desktopRangeText(widget.range),
+                                maxLines: 1)))),
                 IconButton(
                     key: const ValueKey('desktop-daily-copy'),
                     tooltip: '复制日报表格',
                     onPressed: ready && rows.isNotEmpty
                         ? () async {
                             await Clipboard.setData(ClipboardData(
-                                text:
-                                    desktopDailyReportText(widget.date, rows)));
+                                text: desktopDailyReportText(widget.date, rows,
+                                    range: widget.range)));
                             if (context.mounted) {
                               ScaffoldMessenger.of(context).showSnackBar(
                                   const SnackBar(content: Text('日报已复制')));
@@ -157,7 +170,11 @@ class _DesktopDailyReportState extends State<DesktopDailyReport> {
                   : !ready
                       ? const Center(child: CircularProgressIndicator())
                       : rows.isEmpty
-                          ? const Center(child: Text('当天暂无出库'))
+                          ? Center(
+                              child: Text(widget.range != null &&
+                                      widget.range!.start != widget.range!.end
+                                  ? '所选区间暂无出库'
+                                  : '当天暂无出库'))
                           : ListView.builder(
                               key: const ValueKey('desktop-daily-rows'),
                               itemCount: rows.length,

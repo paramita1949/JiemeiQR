@@ -195,8 +195,12 @@ class StockDao {
     return totalPieces;
   }
 
-  Future<List<InventoryDetailRow>> inventoryDetailRows() async {
+  Future<List<InventoryDetailRow>> inventoryDetailRows(
+      {DateTime? snapshotAt}) async {
     final batches = await (_database.select(_database.batches)
+          ..where((b) => snapshotAt == null
+              ? const Constant(true)
+              : b.createdAt.isSmallerOrEqualValue(snapshotAt))
           ..orderBy([
             (table) => OrderingTerm.desc(table.createdAt),
           ]))
@@ -207,7 +211,8 @@ class StockDao {
     final batchIds = batches.map((batch) => batch.id).toList();
     final productIds = batches.map((batch) => batch.productId).toSet().toList();
     final productsById = await _productsByIds(productIds);
-    final deltas = await _movementDeltasByBatchIds(batchIds);
+    final deltas =
+        await _movementDeltasByBatchIds(batchIds, snapshotAt: snapshotAt);
     final reservedByBatch = await _pendingReservedByBatchIds(batchIds);
     final rows = <InventoryDetailRow>[];
 
@@ -539,9 +544,14 @@ class StockDao {
     return {for (final product in products) product.id: product};
   }
 
-  Future<Map<int, int>> _movementDeltasByBatchIds(List<int> batchIds) async {
+  Future<Map<int, int>> _movementDeltasByBatchIds(List<int> batchIds,
+      {DateTime? snapshotAt}) async {
     final movements = await (_database.select(_database.stockMovements)
-          ..where((table) => table.batchId.isIn(batchIds)))
+          ..where((table) =>
+              table.batchId.isIn(batchIds) &
+              (snapshotAt == null
+                  ? const Constant(true)
+                  : table.movementDate.isSmallerOrEqualValue(snapshotAt))))
         .get();
     final deltas = <int, int>{};
     for (final movement in movements) {

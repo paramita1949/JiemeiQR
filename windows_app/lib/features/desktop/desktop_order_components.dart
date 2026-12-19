@@ -70,22 +70,26 @@ class DesktopBoxQuantity extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
-            Text('$boxes 箱',
-                style: TextStyle(
-                    fontSize: large ? 26 : 21,
-                    fontWeight: FontWeight.w700,
-                    color: Theme.of(context).colorScheme.primary)),
-            if (boxes >= (boxesPerBoard > 0 ? boxesPerBoard : 1))
+            if (boxesPerBoard > 0)
               Text(
                   BoardCalculator.format(
-                      boxes: boxes,
-                      boxesPerBoard: boxesPerBoard > 0 ? boxesPerBoard : 1),
-                  style: Theme.of(context).textTheme.bodySmall),
+                      boxes: boxes, boxesPerBoard: boxesPerBoard),
+                  style: TextStyle(
+                      fontSize: large ? 24 : 20,
+                      height: 1.1,
+                      fontWeight: FontWeight.w700,
+                      color: Theme.of(context).colorScheme.primary))
+            else
+              const Text('板数换算未设置', style: TextStyle(fontSize: 14)),
+            Text('$boxes 箱',
+                style: const TextStyle(
+                    fontSize: 17, height: 1.1, fontWeight: FontWeight.w600)),
             if (pieces != null)
-              Text('$pieces 件', style: Theme.of(context).textTheme.bodySmall)
+              Text('$pieces 件', style: Theme.of(context).textTheme.bodySmall),
           ]);
 }
 
+/// Existing DAO meanings: actual excludes picked unfinished; reserved is remainder after reservation.
 class DesktopStockRemainder extends StatelessWidget {
   const DesktopStockRemainder(
       {super.key,
@@ -95,21 +99,26 @@ class DesktopStockRemainder extends StatelessWidget {
   final int actual, reserved, boxesPerBoard;
   @override
   Widget build(BuildContext context) {
-    String fmt(int n) => BoardCalculator.format(
-        boxes: n, boxesPerBoard: boxesPerBoard > 0 ? boxesPerBoard : 1);
+    String fmt(int n) => boxesPerBoard > 0 && n >= 0
+        ? BoardCalculator.format(boxes: n, boxesPerBoard: boxesPerBoard)
+        : '$n箱';
     final c = Theme.of(context).colorScheme;
     return Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('实际 ${fmt(actual)}',
-              style: TextStyle(fontSize: 13, color: c.onSurfaceVariant)),
-          Text('预占 ${fmt(reserved)}',
+          Text('实际余量 ${fmt(actual)}',
               style: TextStyle(
-                  fontSize: 13,
-                  color: reserved < boxesPerBoard * 10
-                      ? c.error
-                      : c.onSurfaceVariant))
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600,
+                  color: c.onSurface)),
+          Text('扣预占后 ${fmt(reserved)}',
+              style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  color: reserved < 0 ? c.error : c.primary)),
+          if (reserved < 0)
+            Text('库存不足', style: TextStyle(fontSize: 14, color: c.error)),
         ]);
   }
 }

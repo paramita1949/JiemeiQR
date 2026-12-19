@@ -2,6 +2,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:qrscan_windows/data/app_database.dart';
 import 'package:qrscan_windows/data/daos/stock_dao.dart';
+import 'desktop_data.dart';
+import 'desktop_dates.dart';
 
 /// Read-only operational cards. No sample values or inferred financial figures.
 class DesktopOperationalComponent extends StatefulWidget {
@@ -10,9 +12,11 @@ class DesktopOperationalComponent extends StatefulWidget {
       required this.database,
       required this.type,
       required this.onOpenOrders,
-      required this.onOpenInventory});
+      required this.onOpenInventory,
+      this.range});
   final AppDatabase database;
   final String type;
+  final DateTimeRange? range;
   final VoidCallback onOpenOrders, onOpenInventory;
   @override
   State<DesktopOperationalComponent> createState() =>
@@ -31,20 +35,30 @@ class _DesktopOperationalComponentState
   @override
   void didUpdateWidget(DesktopOperationalComponent old) {
     super.didUpdateWidget(old);
-    if (old.database != widget.database || old.type != widget.type) _load();
+    if (old.database != widget.database ||
+        old.type != widget.type ||
+        old.range != widget.range) {
+      _load();
+    }
   }
 
   void _load() {
     _future = () async {
       if (widget.type == 'order-status') {
-        final rows = await widget.database.select(widget.database.orders).get();
+        final data =
+            await DesktopData(widget.database).overview(range: widget.range);
         return [
-          ('待拣货', rows.where((r) => r.status == OrderStatus.pending).length),
-          ('已拣货', rows.where((r) => r.status == OrderStatus.picked).length),
-          ('已出库', rows.where((r) => r.status == OrderStatus.done).length)
+          ('待拣货', data.pendingOrders),
+          ('已拣货', data.pickedOrders),
+          ('已出库', data.doneOrders)
         ];
       }
-      final rows = await StockDao(widget.database).inventoryDetailRows();
+      final end = widget.range?.end;
+      final rows = await StockDao(widget.database).inventoryDetailRows(
+          snapshotAt: end == null
+              ? null
+              : DateTime(end.year, end.month, end.day + 1)
+                  .subtract(const Duration(seconds: 1)));
       final values = <String, int>{};
       for (final r in rows) {
         values.update(
@@ -76,8 +90,8 @@ class _DesktopOperationalComponentState
                 children: [
                   Text(
                       widget.type == 'order-status'
-                          ? '全库运单状态 · 按单数'
-                          : '产品实物库存排名 · 件数含占用冻结',
+                          ? '按录入日期 · ${desktopRangeText(widget.range)}'
+                          : '截至 ${endDateText()} · 实物库存件数',
                       style: Theme.of(context).textTheme.bodySmall),
                   const SizedBox(height: 12),
                   if (rows.isEmpty) const Text('暂无数据，录入业务后自动显示'),
@@ -111,4 +125,6 @@ class _DesktopOperationalComponentState
                           label: const Text('打开关联工作区'))),
                 ]));
       });
+  String endDateText() =>
+      widget.range == null ? '当前' : desktopDate(widget.range!.end);
 }

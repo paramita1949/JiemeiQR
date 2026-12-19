@@ -39,7 +39,15 @@ class _DesktopInventoryState extends State<DesktopInventory> {
     _load();
   }
 
-  void _load() => _rows = StockDao(widget.database).inventoryDetailRows();
+  bool get _historical =>
+      _range != null &&
+      desktopDay(_range!.end).isBefore(desktopDay(DateTime.now()));
+  void _load() => _rows = StockDao(widget.database).inventoryDetailRows(
+      snapshotAt: _range == null
+          ? null
+          : DateTime(_range!.end.year, _range!.end.month, _range!.end.day + 1)
+              .subtract(const Duration(seconds: 1)));
+
   @override
   void didUpdateWidget(DesktopInventory old) {
     super.didUpdateWidget(old);
@@ -70,28 +78,44 @@ class _DesktopInventoryState extends State<DesktopInventory> {
               const Icon(Icons.inventory_2_outlined, size: 20),
               const SizedBox(width: 8),
               const Expanded(
-                  child: Text('批号上下文',
+                  child: Text('成品批次详情',
                       style: TextStyle(fontWeight: FontWeight.w600))),
               IconButton(
                   tooltip: '关闭批号详情',
                   onPressed: () => setState(() => _selected = null),
                   icon: const Icon(Icons.close, size: 18))
             ]),
-            Text(r.product.name,
-                style: Theme.of(context).textTheme.titleMedium),
+            SelectableText(r.product.code,
+                style: const TextStyle(
+                    fontFamily: 'Consolas',
+                    fontSize: 24,
+                    fontWeight: FontWeight.w700)),
+            const SizedBox(height: 4),
+            Text(r.product.name, style: Theme.of(context).textTheme.bodyMedium),
             const SizedBox(height: 8),
             Text('${r.batch.actualBatch} / ${r.batch.dateBatch}'),
             const SizedBox(height: 16),
             Text('总数 ${r.totalPieces}',
                 style: Theme.of(context).textTheme.headlineSmall),
             const SizedBox(height: 8),
-            Text(
-                '实物 ${r.currentBoxes} 箱 · 占用 ${r.reservedBoxes} 箱 · 冻结 ${r.frozenBoxes} 箱'),
-            Text('可用 ${r.availableBoxes} 箱'),
+            if (!_historical)
+              Text(
+                  '实物 ${r.currentBoxes} 箱 · 占用 ${r.reservedBoxes} 箱 · 冻结 ${r.frozenBoxes} 箱'),
+            if (_historical) const Text('历史实物库存；历史占用与冻结未记录，不显示当前值代替'),
+            if (_historical)
+              Text('实物 ${r.currentBoxes} 箱',
+                  style: const TextStyle(
+                      fontSize: 22, fontWeight: FontWeight.w700)),
+            if (!_historical)
+              Text('可用 ${r.availableBoxes} 箱',
+                  style: TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w700,
+                      color: Theme.of(context).colorScheme.primary)),
             const SizedBox(height: 16),
             Text('库位：${r.batch.location ?? '未填写'}'),
             const SizedBox(height: 8),
-            Text('基础资料备注：${r.batch.remark ?? '无'}'),
+            Text('成品备注：${r.batch.remark ?? '无'}'),
             const SizedBox(height: 16),
             OutlinedButton.icon(
                 key: ValueKey('inventory-related-orders-${r.batch.id}'),
@@ -104,9 +128,10 @@ class _DesktopInventoryState extends State<DesktopInventory> {
               TextButton.icon(
                   onPressed: () => widget.onEditBase!(r.batch.id),
                   icon: const Icon(Icons.edit_note_outlined),
-                  label: const Text('编辑基础资料与备注')),
+                  label: const Text('编辑成品资料与备注')),
             const SizedBox(height: 12),
             TextFormField(
+                enabled: !_historical,
                 key: ValueKey('freeze-${r.batch.id}-${r.frozenBoxes}'),
                 initialValue: r.frozenBoxes.toString(),
                 keyboardType: TextInputType.number,
@@ -117,7 +142,7 @@ class _DesktopInventoryState extends State<DesktopInventory> {
             Align(
                 alignment: Alignment.centerRight,
                 child: TextButton(
-                    onPressed: _saving
+                    onPressed: _saving || _historical
                         ? null
                         : () => _freeze(
                             r, _freezeDraft ?? r.frozenBoxes.toString()),
@@ -218,7 +243,7 @@ class _DesktopInventoryState extends State<DesktopInventory> {
                           child: Padding(
                               padding: const EdgeInsets.all(8),
                               child: LayoutBuilder(builder: (context, bounds) {
-                                const title = Text('库存台账',
+                                const title = Text('成品库存',
                                     style: TextStyle(
                                         fontSize: 24,
                                         fontWeight: FontWeight.w700));
@@ -261,10 +286,11 @@ class _DesktopInventoryState extends State<DesktopInventory> {
                                     key: const ValueKey(
                                         'desktop-inventory-dates'),
                                     value: _range,
-                                    label: '库存变化日期',
+                                    label: '库存日期',
                                     onChanged: (r) => setState(() {
                                           _range = r;
                                           widget.task?.inventoryRange = r;
+                                          _load();
                                         }));
                                 if (bounds.maxWidth >= 1040) {
                                   return Row(children: [
@@ -420,14 +446,16 @@ class _DesktopInventoryState extends State<DesktopInventory> {
                                                                           number:
                                                                               true),
                                                                       cell(
-                                                                          Text(
-                                                                              '${r.reservedBoxes} / ${r.frozenBoxes}'),
+                                                                          Text(_historical
+                                                                              ? '—'
+                                                                              : '${r.reservedBoxes} / ${r.frozenBoxes}'),
                                                                           3,
                                                                           number:
                                                                               true),
                                                                       cell(
-                                                                          Text(
-                                                                              '${r.availableBoxes}'),
+                                                                          Text(_historical
+                                                                              ? '—'
+                                                                              : '${r.availableBoxes}'),
                                                                           2,
                                                                           number:
                                                                               true),
@@ -443,7 +471,7 @@ class _DesktopInventoryState extends State<DesktopInventory> {
                                       Padding(
                                           padding: const EdgeInsets.all(8),
                                           child: Text(
-                                              '点击批号在右侧查看上下文与关联运单；备注仍由基础资料维护。',
+                                              '点击批号在右侧查看上下文与关联运单；备注仍由成品资料维护。',
                                               style: Theme.of(context)
                                                   .textTheme
                                                   .bodySmall)),
@@ -462,7 +490,7 @@ class _DesktopInventoryState extends State<DesktopInventory> {
                                 child: Row(children: [
                                   Expanded(
                                       child: Text(
-                                          '${selected.product.name} · ${selected.batch.actualBatch} · 总数 ${selected.totalPieces}')),
+                                          '${selected.product.code} · ${selected.batch.actualBatch} · 总数 ${selected.totalPieces}')),
                                   TextButton(
                                       onPressed: widget.onOpenOrders == null
                                           ? null

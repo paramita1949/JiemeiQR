@@ -23,7 +23,7 @@ void main() {
         initialBoxes: 100,
         boxesPerBoard: 40,
         frozenBoxes: Value(frozen),
-        remark: const Value('基础资料备注')));
+        remark: const Value('成品备注')));
     final o = await db.into(db.orders).insert(OrdersCompanion.insert(
         waybillNo: 'V1-ORDER',
         merchantName: '商家',
@@ -62,7 +62,7 @@ void main() {
     await mount(t, id);
     expect(find.text('1200'), findsOneWidget);
     expect(find.text('70'), findsOneWidget);
-    expect(find.text('基础资料备注：基础资料备注'), findsOneWidget);
+    expect(find.text('成品备注：成品备注'), findsOneWidget);
     expect(find.byType(DesktopLineTable), findsOneWidget);
     expect(find.text('240'), findsOneWidget);
     await close(t);

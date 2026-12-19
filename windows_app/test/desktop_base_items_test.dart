@@ -103,7 +103,7 @@ void main() {
     expect(c.active.task.dirty, false);
     await t.tap(find.text('关联库存'));
     await t.pumpAndSettle();
-    expect(find.text('基础资料备注：统一备注'), findsOneWidget);
+    expect(find.text('成品备注：统一备注'), findsOneWidget);
     await t.tap(find.byKey(const ValueKey('desktop-return-canvas')));
     await t.pumpAndSettle();
     expect(find.byKey(ValueKey('base-batch-$batch')), findsOneWidget);

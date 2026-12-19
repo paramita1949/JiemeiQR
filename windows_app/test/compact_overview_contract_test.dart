@@ -8,7 +8,7 @@ void main() {
   test('overview order workbench is named order detail', () {
     final title = desktopWidgetTitles['order-workbench'];
     print('COMPACT_ORDER_TITLE=$title');
-    expect(title, '订单详情');
+    expect(title, '订单速览');
   });
   test('daily report is a real default overview component', () {
     final types = DesktopWorkspace.defaults(DesktopPreset.c).map((c) => c.type);
@@ -23,8 +23,8 @@ void main() {
     final min = DesktopGeometry.minimum(c.type);
     print(
         'COMPACT_ORDER_SIZE=${r.width}x${r.height};MIN=${min.width}x${min.height}');
-    expect(r.width, lessThanOrEqualTo(360));
-    expect(r.height, lessThanOrEqualTo(280));
+    expect(r.width, lessThanOrEqualTo(540));
+    expect(r.height, lessThanOrEqualTo(320));
     expect(min.width, lessThanOrEqualTo(240));
   });
   test('native first frame shows maximized without fullscreen', () {

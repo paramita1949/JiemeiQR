@@ -4,7 +4,7 @@ import 'desktop_data.dart';
 import 'desktop_dates.dart';
 import 'desktop_status_badge.dart';
 
-/// A single identifiable order in a small overview tile, not another order table.
+/// Stable multi-order overview. No autoplay while the operator reads or clicks.
 class DesktopOrderPreview extends StatefulWidget {
   const DesktopOrderPreview(
       {super.key,
@@ -25,9 +25,9 @@ class DesktopOrderPreview extends StatefulWidget {
 class _DesktopOrderPreviewState extends State<DesktopOrderPreview> {
   late Stream<List<DesktopOrderRow>> _stream;
   void _watch() => _stream = DesktopData(widget.database).watchOrders(
-      limit: 1,
+      limit: 50,
       orderId: widget.selectedOrderId,
-      range: widget.selectedOrderId == null ? widget.range : null,
+      range: widget.range,
       createdDate: true);
   @override
   void initState() {
@@ -51,7 +51,10 @@ class _DesktopOrderPreviewState extends State<DesktopOrderPreview> {
             padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Row(children: [
               Expanded(
-                  child: Text(widget.selectedOrderId == null ? '订单速览' : '当前订单',
+                  child: Text(
+                      widget.selectedOrderId == null
+                          ? '按录入日期 · ${desktopRangeText(widget.range)}'
+                          : '当前订单',
                       style: Theme.of(context).textTheme.bodySmall)),
               TextButton(onPressed: widget.onOpen, child: const Text('查看全部')),
             ])),
@@ -74,65 +77,69 @@ class _DesktopOrderPreviewState extends State<DesktopOrderPreview> {
                             ? '暂无订单'
                             : '当前订单已移除'));
                   }
-                  final r = s.data!.single;
-                  return Semantics(
-                      button: true,
-                      label: '${r.merchant}，订单 ${r.waybill}，${r.boxes} 箱，打开详情',
-                      child: InkWell(
-                          key: ValueKey('desktop-preview-order-${r.id}'),
-                          onTap: () {
-                            if (widget.onOpenOrder != null) {
-                              widget.onOpenOrder!(r.id);
-                            } else {
-                              widget.onOpen();
-                            }
-                          },
-                          child: SingleChildScrollView(
-                              child: Padding(
-                                  padding:
-                                      const EdgeInsets.fromLTRB(14, 4, 14, 12),
-                                  child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.stretch,
-                                      children: [
-                                        Text(r.merchant,
-                                            maxLines: 2,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
-                                                fontSize: 21,
-                                                fontWeight: FontWeight.w700)),
-                                        const SizedBox(height: 6),
-                                        Text(r.waybill,
-                                            style: const TextStyle(
-                                                fontFamily: 'Consolas',
-                                                fontSize: 18,
-                                                fontWeight: FontWeight.w600)),
-                                        const SizedBox(height: 12),
-                                        Wrap(
-                                            alignment:
-                                                WrapAlignment.spaceBetween,
-                                            crossAxisAlignment:
-                                                WrapCrossAlignment.center,
-                                            spacing: 8,
-                                            runSpacing: 4,
-                                            children: [
-                                              DesktopStatusBadge(
-                                                  status: r.status),
-                                              Text('${r.boxes} 箱',
-                                                  style: TextStyle(
-                                                      fontSize: 27,
+                  final rows = s.data!;
+                  return Column(children: [
+                    Expanded(
+                        child: ListView.separated(
+                            key: const ValueKey('desktop-preview-orders'),
+                            itemCount: rows.length,
+                            separatorBuilder: (_, __) =>
+                                const Divider(height: 1),
+                            itemBuilder: (context, i) {
+                              final r = rows[i];
+                              return InkWell(
+                                  key:
+                                      ValueKey('desktop-preview-order-${r.id}'),
+                                  onTap: () => widget.onOpenOrder != null
+                                      ? widget.onOpenOrder!(r.id)
+                                      : widget.onOpen(),
+                                  child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 12, vertical: 10),
+                                      child: Row(children: [
+                                        Expanded(
+                                            child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                              Text(r.waybill,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: const TextStyle(
+                                                      fontSize: 18,
+                                                      fontFamily: 'Consolas',
                                                       fontWeight:
-                                                          FontWeight.w700,
-                                                      color: Theme.of(context)
-                                                          .colorScheme
-                                                          .primary)),
-                                            ]),
-                                        const SizedBox(height: 8),
-                                        Text(desktopDate(r.date),
-                                            style: Theme.of(context)
-                                                .textTheme
-                                                .bodySmall),
-                                      ])))));
+                                                          FontWeight.w700)),
+                                              Text(r.merchant,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: const TextStyle(
+                                                      fontSize: 14)),
+                                            ])),
+                                        const SizedBox(width: 8),
+                                        DesktopStatusBadge(status: r.status),
+                                        const SizedBox(width: 12),
+                                        SizedBox(
+                                            width: 68,
+                                            child: Text('${r.boxes} 箱',
+                                                textAlign: TextAlign.right,
+                                                style: const TextStyle(
+                                                    fontSize: 17,
+                                                    fontWeight:
+                                                        FontWeight.w600))),
+                                      ])));
+                            })),
+                    Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 4),
+                        child: Text(
+                            rows.length == 50
+                                ? '前 50 单 · 查看全部可翻页'
+                                : '共 ${rows.length} 单',
+                            style: Theme.of(context).textTheme.bodySmall)),
+                  ]);
                 })),
       ]);
 }

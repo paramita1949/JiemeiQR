@@ -51,14 +51,14 @@ void main() {
     final workspace = await DesktopWorkspace.load(store: MemoryDesktopStore());
     final original = workspace.widgets.map((x) => x.type).toList();
     workspace.beginEdit();
-    workspace.remove('summary');
+    workspace.remove('inventory');
     workspace.cancel();
     expect(workspace.widgets.map((x) => x.type), original);
     workspace.beginEdit();
-    workspace.remove('summary');
+    workspace.remove('inventory');
     await workspace.save();
     await workspace.reset(confirmed: false);
-    expect(workspace.widgets.any((x) => x.type == 'summary'), isFalse);
+    expect(workspace.widgets.any((x) => x.type == 'inventory'), isFalse);
     await workspace.reset(confirmed: true);
     expect(workspace.widgets.map((x) => x.type), original);
     workspace.dispose();
@@ -66,13 +66,13 @@ void main() {
   test('A and C preserve independent customized layouts', () async {
     final workspace = await DesktopWorkspace.load(store: MemoryDesktopStore());
     workspace.beginEdit();
-    workspace.remove('summary');
+    workspace.remove('inventory');
     await workspace.save();
     await workspace.choosePreset(DesktopPreset.a);
-    expect(workspace.widgets.any((x) => x.type == 'summary'), isTrue);
+    expect(workspace.widgets.any((x) => x.type == 'inventory'), isTrue);
     expect(workspace.widgets.any((x) => x.type == 'shortcuts'), isTrue);
     await workspace.choosePreset(DesktopPreset.c);
-    expect(workspace.widgets.any((x) => x.type == 'summary'), isFalse);
+    expect(workspace.widgets.any((x) => x.type == 'inventory'), isFalse);
     workspace.dispose();
   });
   test('unknown widget and known extra settings survive parse resize save',
@@ -146,7 +146,7 @@ void main() {
     final store = MemoryDesktopStore();
     final workspace = await DesktopWorkspace.load(store: store);
     workspace.beginEdit();
-    workspace.remove('summary');
+    workspace.remove('inventory');
     store.failWrite = true;
     await expectLater(workspace.save(), throwsA(isA<FileSystemException>()));
     expect(workspace.editing, isTrue);
@@ -166,7 +166,7 @@ void main() {
     preferences.addListener(() => notices++);
     final workspace = await DesktopWorkspace.load(store: store);
     workspace.beginEdit();
-    workspace.remove('summary');
+    workspace.remove('inventory');
     await preferences.setAppearance(
         choice: DesktopThemeChoice.dark, density: DesktopDensity.comfortable);
     workspace.cancel();
