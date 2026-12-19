@@ -25,6 +25,7 @@ class DesktopTaskContext {
       inventoryStockFilter = '全部',
       orderView = 'orders';
   DateTimeRange? inventoryRange;
+  DateTime? dailyReportDate;
   int? baseProductId, baseBatchId;
   String baseQuery = '';
   bool calendarHistory = false;

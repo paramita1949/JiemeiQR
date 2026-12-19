@@ -7,6 +7,7 @@ import 'desktop_preferences.dart';
 IconData desktopComponentIcon(String type) => switch (type) {
       'summary' || 'inventory' => Icons.inventory_2_outlined,
       'order-workbench' => Icons.receipt_long_outlined,
+      'daily-report' => Icons.summarize_outlined,
       'order-trend' => Icons.show_chart,
       'month-total' => Icons.bar_chart_outlined,
       'flow-trend' => Icons.swap_horiz,
@@ -28,8 +29,12 @@ IconData desktopComponentIcon(String type) => switch (type) {
 /// Real Flutter canvas, not a WebView or an ordering Wrap.
 class DesktopCanvas extends StatefulWidget {
   const DesktopCanvas(
-      {super.key, required this.workspace, required this.componentBuilder});
+      {super.key,
+      required this.workspace,
+      required this.componentBuilder,
+      this.compactCards = false});
   final DesktopWorkspace workspace;
+  final bool compactCards;
   final Widget Function(DesktopWidgetConfig) componentBuilder;
   @override
   State<DesktopCanvas> createState() => _DesktopCanvasState();
@@ -124,7 +129,10 @@ class _DesktopCanvasState extends State<DesktopCanvas> {
                             // Expand card geometry horizontally, never scale text or controls.
                             final width = (viewport.maxWidth - 32)
                                 .clamp(1.0, double.infinity);
-                            _widthFactor = width / DesktopGeometry.width;
+                            _widthFactor = widget.compactCards
+                                ? (width / DesktopGeometry.width)
+                                    .clamp(0.0, 1.0)
+                                : width / DesktopGeometry.width;
                             final height = w.canvasHeight;
                             return ColoredBox(
                                 color: colors.surfaceContainerLow,

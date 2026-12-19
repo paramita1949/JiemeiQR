@@ -217,7 +217,8 @@ class DesktopPreferences extends ChangeNotifier {
 
 const desktopWidgetTitles = {
   'summary': '库存与订单概览',
-  'order-workbench': '订单工作台',
+  'order-workbench': '订单详情',
+  'daily-report': '出库日报',
   'inventory': '库存概况',
   'shortcuts': '常用操作',
   'order-trend': '订单趋势',
@@ -413,63 +414,35 @@ class DesktopWorkspace extends ChangeNotifier {
               .toList());
 
   static List<DesktopWidgetConfig> defaults(DesktopPreset preset) {
-    if (preset == DesktopPreset.c) {
-      return [
-        const DesktopWidgetConfig(
-            id: 'summary',
-            type: 'summary',
-            span: 12,
-            extra: {
-              'rect': {'x': 24, 'y': 24, 'w': 1072, 'h': 128}
-            }),
-        const DesktopWidgetConfig(
-            id: 'order-workbench',
-            type: 'order-workbench',
-            span: 8,
-            extra: {
-              'rect': {'x': 24, 'y': 176, 'w': 688, 'h': 328}
-            }),
-        const DesktopWidgetConfig(id: 'time-tools', type: 'time-tools', extra: {
-          'rect': {'x': 736, 'y': 176, 'w': 360, 'h': 568}
-        }),
-        const DesktopWidgetConfig(
-            id: 'month-total',
-            type: 'month-total',
-            extra: {
-              'rect': {'x': 736, 'y': 768, 'w': 360, 'h': 256}
-            }),
-        const DesktopWidgetConfig(
-            id: 'order-trend',
-            type: 'order-trend',
-            span: 12,
-            extra: {
-              'rect': {'x': 24, 'y': 1048, 'w': 1072, 'h': 256}
-            }),
-        const DesktopWidgetConfig(
-            id: 'flow-trend',
-            type: 'flow-trend',
-            span: 8,
-            extra: {
-              'rect': {'x': 24, 'y': 528, 'w': 688, 'h': 240}
-            }),
-      ];
-    }
     return [
-      const DesktopWidgetConfig(id: 'summary', type: 'summary', span: 12),
+      const DesktopWidgetConfig(id: 'summary', type: 'summary', extra: {
+        'rect': {'x': 24, 'y': 24, 'w': 344, 'h': 272}
+      }),
       const DesktopWidgetConfig(
-          id: 'order-workbench', type: 'order-workbench', span: 8),
+          id: 'order-workbench',
+          type: 'order-workbench',
+          extra: {
+            'rect': {'x': 392, 'y': 24, 'w': 344, 'h': 272}
+          }),
+      const DesktopWidgetConfig(
+          id: 'daily-report',
+          type: 'daily-report',
+          extra: {
+            'rect': {'x': 760, 'y': 24, 'w': 336, 'h': 272}
+          }),
       if (preset == DesktopPreset.a)
-        const DesktopWidgetConfig(id: 'shortcuts', type: 'shortcuts'),
-      const DesktopWidgetConfig(id: 'order-trend', type: 'order-trend'),
-      const DesktopWidgetConfig(id: 'month-total', type: 'month-total'),
-      if (preset == DesktopPreset.c)
-        const DesktopWidgetConfig(id: 'time-tools', type: 'time-tools', extra: {
-          'rect': {'x': 24, 'y': 792, 'w': 688, 'h': 248}
+        const DesktopWidgetConfig(id: 'shortcuts', type: 'shortcuts', extra: {
+          'rect': {'x': 392, 'y': 584, 'w': 704, 'h': 184}
         }),
-      DesktopWidgetConfig(
-          id: 'flow-trend',
-          type: 'flow-trend',
-          span: preset == DesktopPreset.c ? 8 : 4),
+      const DesktopWidgetConfig(id: 'order-trend', type: 'order-trend', extra: {
+        'rect': {'x': 24, 'y': 320, 'w': 520, 'h': 240}
+      }),
+      const DesktopWidgetConfig(id: 'month-total', type: 'month-total', extra: {
+        'rect': {'x': 24, 'y': 584, 'w': 344, 'h': 240}
+      }),
+      const DesktopWidgetConfig(id: 'flow-trend', type: 'flow-trend', extra: {
+        'rect': {'x': 568, 'y': 320, 'w': 528, 'h': 240}
+      }),
     ];
   }
 
@@ -494,6 +467,12 @@ class DesktopWorkspace extends ChangeNotifier {
       for (final preset in DesktopPreset.values) {
         final source = (data['layouts'] as Map)[preset.name];
         if (source != null) {
+          // Only the exact former factory layout is upgraded. User positions,
+          // titles, locks and additional settings must never be reset.
+          if (_isPreviousDefault(source, preset)) {
+            result._layouts[preset] = List.unmodifiable(defaults(preset));
+            continue;
+          }
           final parsed = DesktopWidgetConfig.parse(source),
               placed = <DesktopWidgetConfig>[];
           for (var i = 0; i < parsed.length; i++) {
@@ -512,6 +491,41 @@ class DesktopWorkspace extends ChangeNotifier {
       result.warning = '布局无法读取，已显示 C 默认布局；保存布局会替换损坏设置。';
     }
     return result;
+  }
+
+  static bool _isPreviousDefault(Object? source, DesktopPreset preset) {
+    if (preset != DesktopPreset.c || source is! List || source.length != 6) {
+      return false;
+    }
+    const rects = {
+      'summary': [24, 24, 1072, 128],
+      'order-workbench': [24, 176, 688, 328],
+      'time-tools': [736, 176, 360, 568],
+      'month-total': [736, 768, 360, 256],
+      'order-trend': [24, 1048, 1072, 256],
+      'flow-trend': [24, 528, 688, 240],
+    };
+    final seen = <String>{};
+    for (final item in source) {
+      if (item is! Map ||
+          item['id'] != item['type'] ||
+          item['period'] != 'week' ||
+          item.keys.any(
+              (k) => !['id', 'type', 'span', 'period', 'rect'].contains(k))) {
+        return false;
+      }
+      final expected = rects[item['id']], r = item['rect'];
+      if (expected == null ||
+          r is! Map ||
+          r.length != 4 ||
+          !seen.add(item['id'] as String)) {
+        return false;
+      }
+      for (var i = 0; i < 4; i++) {
+        if (r[['x', 'y', 'w', 'h'][i]] != expected[i]) return false;
+      }
+    }
+    return seen.length == rects.length;
   }
 
   void beginEdit() {

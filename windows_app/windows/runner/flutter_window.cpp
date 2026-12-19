@@ -28,7 +28,11 @@ bool FlutterWindow::OnCreate() {
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
-    this->Show();
+    // Show the first rendered frame maximized, not fullscreen. Users can still
+    // restore and resize the standard Windows window normally.
+    // Consume any launcher-supplied first-show mode without a normal-size flash.
+    ::ShowWindow(GetHandle(), SW_HIDE);
+    ::ShowWindow(GetHandle(), SW_SHOWMAXIMIZED);
   });
 
   // Flutter can complete the first frame before the "show window" callback is

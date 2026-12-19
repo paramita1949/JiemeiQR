@@ -1,0 +1,226 @@
+import 'package:drift/drift.dart' hide Column;
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:qrscan_windows/data/app_database.dart';
+import 'desktop_dates.dart';
+
+class DesktopDailyReportRow {
+  const DesktopDailyReportRow(
+      {required this.productCode,
+      required this.productName,
+      required this.actualBatch,
+      required this.dateBatch,
+      required this.boxes});
+  final String productCode, productName, actualBatch, dateBatch;
+  final int boxes;
+}
+
+Stream<List<DesktopDailyReportRow>> watchDesktopDailyReport(
+    AppDatabase db, DateTime date) {
+  final day = desktopDay(date);
+  return db
+      .customSelect('''
+    SELECT p.code, p.name, b.actual_batch, b.date_batch, SUM(m.boxes) AS boxes
+    FROM stock_movements m
+    JOIN batches b ON b.id = m.batch_id
+    JOIN products p ON p.id = b.product_id
+    WHERE m.type = ? AND m.movement_date >= ? AND m.movement_date < ?
+    GROUP BY p.code, b.actual_batch, b.date_batch
+    ORDER BY boxes DESC, p.code, b.actual_batch, b.date_batch
+  ''', variables: [
+        Variable.withInt(StockMovementType.orderOut.index),
+        Variable.withDateTime(day),
+        Variable.withDateTime(DateTime(day.year, day.month, day.day + 1))
+      ], readsFrom: {
+        db.stockMovements,
+        db.batches,
+        db.products
+      })
+      .watch()
+      .map((rows) => [
+            for (final r in rows)
+              DesktopDailyReportRow(
+                  productCode: r.read<String>('code'),
+                  productName: r.read<String>('name'),
+                  actualBatch: r.read<String>('actual_batch'),
+                  dateBatch: r.read<String>('date_batch'),
+                  boxes: r.read<int>('boxes'))
+          ]);
+}
+
+String desktopDailyReportText(DateTime day, List<DesktopDailyReportRow> rows) {
+  // Three columns only. Include the date in the quantity header, not an extra row
+  // that would shift the columns when pasted into a spreadsheet.
+  return [
+    '产品号\t批号\t${desktopDate(day)} 出库箱数',
+    for (final r in rows)
+      '${r.productCode}\t${r.actualBatch}${r.dateBatch.isEmpty ? '' : ' / ${r.dateBatch}'}\t${r.boxes}',
+    '合计\t\t${rows.fold<int>(0, (n, r) => n + r.boxes)}'
+  ].join('\n');
+}
+
+class DesktopDailyReport extends StatefulWidget {
+  const DesktopDailyReport(
+      {super.key,
+      required this.database,
+      required this.date,
+      required this.onDateChanged});
+  final AppDatabase database;
+  final DateTime date;
+  final ValueChanged<DateTime> onDateChanged;
+  @override
+  State<DesktopDailyReport> createState() => _DesktopDailyReportState();
+}
+
+class _DesktopDailyReportState extends State<DesktopDailyReport> {
+  late Stream<List<DesktopDailyReportRow>> _stream;
+  @override
+  void initState() {
+    super.initState();
+    _watch();
+  }
+
+  void _watch() =>
+      _stream = watchDesktopDailyReport(widget.database, widget.date);
+  @override
+  void didUpdateWidget(DesktopDailyReport old) {
+    super.didUpdateWidget(old);
+    if (old.database != widget.database || old.date != widget.date) _watch();
+  }
+
+  Future<void> _pickDate() async {
+    final picked = await showDatePicker(
+        context: context,
+        initialDate: widget.date,
+        firstDate: DateTime(2020),
+        lastDate: DateTime(DateTime.now().year + 5),
+        locale: const Locale('zh', 'CN'));
+    if (picked != null && mounted) widget.onDateChanged(desktopDay(picked));
+  }
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder<
+          List<DesktopDailyReportRow>>(
+      stream: _stream,
+      builder: (context, s) {
+        final ready = s.hasData &&
+            !s.hasError &&
+            s.connectionState != ConnectionState.waiting;
+        final rows = ready ? s.data! : const <DesktopDailyReportRow>[];
+        final total = rows.fold<int>(0, (n, r) => n + r.boxes);
+        final colors = Theme.of(context).colorScheme;
+        return Column(key: const ValueKey('desktop-daily-report'), children: [
+          Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Row(children: [
+                Expanded(
+                    child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                            key: const ValueKey('desktop-daily-date'),
+                            onPressed: _pickDate,
+                            icon: const Icon(Icons.calendar_today_outlined,
+                                size: 16),
+                            label:
+                                Text(desktopDate(widget.date), maxLines: 1)))),
+                IconButton(
+                    key: const ValueKey('desktop-daily-copy'),
+                    tooltip: '复制日报表格',
+                    onPressed: ready && rows.isNotEmpty
+                        ? () async {
+                            await Clipboard.setData(ClipboardData(
+                                text:
+                                    desktopDailyReportText(widget.date, rows)));
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(content: Text('日报已复制')));
+                            }
+                          }
+                        : null,
+                    icon: const Icon(Icons.copy_outlined, size: 18)),
+              ])),
+          Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+              child: _columns(
+                  Text('产品号', style: TextStyle(color: colors.onSurfaceVariant)),
+                  Text('批号', style: TextStyle(color: colors.onSurfaceVariant)),
+                  Text('箱数',
+                      style: TextStyle(color: colors.onSurfaceVariant),
+                      textAlign: TextAlign.right))),
+          const Divider(height: 1),
+          Expanded(
+              child: s.hasError
+                  ? Center(
+                      child: TextButton(
+                          onPressed: () => setState(_watch),
+                          child: const Text('读取失败，重试')))
+                  : !ready
+                      ? const Center(child: CircularProgressIndicator())
+                      : rows.isEmpty
+                          ? const Center(child: Text('当天暂无出库'))
+                          : ListView.builder(
+                              key: const ValueKey('desktop-daily-rows'),
+                              itemCount: rows.length,
+                              itemBuilder: (context, i) {
+                                final r = rows[i];
+                                return Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 12, vertical: 8),
+                                    child: _columns(
+                                        Tooltip(
+                                            message: r.productName,
+                                            child: Text(r.productCode,
+                                                style: const TextStyle(
+                                                    fontFamily: 'Consolas',
+                                                    fontSize: 17,
+                                                    fontWeight:
+                                                        FontWeight.w700))),
+                                        Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(r.actualBatch,
+                                                  style: const TextStyle(
+                                                      fontFamily: 'Consolas',
+                                                      fontWeight:
+                                                          FontWeight.w600)),
+                                              if (r.dateBatch.isNotEmpty)
+                                                Text(r.dateBatch,
+                                                    style: TextStyle(
+                                                        fontSize: 13,
+                                                        color: colors
+                                                            .onSurfaceVariant)),
+                                            ]),
+                                        Text('${r.boxes}',
+                                            textAlign: TextAlign.right,
+                                            style: TextStyle(
+                                                fontSize: 20,
+                                                fontWeight: FontWeight.w700,
+                                                color: colors.primary,
+                                                fontFeatures: const [
+                                                  FontFeature.tabularFigures()
+                                                ]))));
+                              })),
+          const Divider(height: 1),
+          Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              child: Row(children: [
+                const Expanded(child: Text('合计')),
+                Text(ready ? '$total 箱' : '—',
+                    key: const ValueKey('desktop-daily-total'),
+                    style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                        color: colors.primary)),
+              ])),
+        ]);
+      });
+  Widget _columns(Widget code, Widget batch, Widget boxes) =>
+      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Expanded(flex: 3, child: code),
+        const SizedBox(width: 8),
+        Expanded(flex: 5, child: batch),
+        const SizedBox(width: 8),
+        Expanded(flex: 2, child: boxes),
+      ]);
+}

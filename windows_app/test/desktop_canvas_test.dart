@@ -125,7 +125,8 @@ void main() {
     expect(find.textContaining('布局编辑预览'), findsNothing);
     final handle = find.byKey(ValueKey('canvas-handle-${c.id}'));
     await tester.ensureVisible(handle);
-    await tester.drag(handle, const Offset(40, 16));
+    // Cross the pointer slop, moving left rather than into the adjacent tile.
+    await tester.drag(handle, const Offset(-40, 0));
     await tester.pumpAndSettle();
     expect(model.geometry(model.widgets.firstWhere((x) => x.id == c.id)),
         isNot(r));

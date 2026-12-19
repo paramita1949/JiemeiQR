@@ -7,15 +7,18 @@ class DesktopGeometry {
   static const double maxHeight = 12000;
   static Size minimum(String type) => switch (type) {
         'date-range' => const Size(320, 560),
-        'summary' => const Size(480, 112),
-        'order-workbench' => const Size(560, 240),
+        'summary' => const Size(280, 208),
+        'order-workbench' => const Size(224, 208),
+        'daily-report' => const Size(248, 208),
+        'time-tools' => const Size(224, 96),
         'shortcuts' => const Size(280, 180),
         _ => const Size(280, 240),
       };
   static Rect initial(String type, int index) => switch (type) {
         'date-range' => const Rect.fromLTWH(24, 24, 384, 580),
-        'summary' => const Rect.fromLTWH(24, 24, 1072, 144),
-        'order-workbench' => const Rect.fromLTWH(24, 192, 688, 312),
+        'summary' => const Rect.fromLTWH(24, 24, 344, 272),
+        'order-workbench' => const Rect.fromLTWH(392, 24, 344, 272),
+        'daily-report' => const Rect.fromLTWH(760, 24, 336, 272),
         'order-trend' => const Rect.fromLTWH(736, 192, 360, 256),
         'month-total' => const Rect.fromLTWH(736, 472, 360, 256),
         'flow-trend' => const Rect.fromLTWH(24, 528, 688, 240),

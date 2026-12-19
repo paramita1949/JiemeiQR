@@ -1,4 +1,6 @@
 import 'desktop_right_transition.dart';
+import 'desktop_daily_report.dart';
+import 'desktop_order_preview.dart';
 import 'desktop_order_components.dart';
 import 'desktop_source_orders.dart';
 import 'package:qrscan_windows/data/daos/order_dao.dart';
@@ -57,6 +59,7 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
   StreamSubscription<Object?>? _changes;
   int _liveRevision = 0;
   late DateTimeRange? _overviewRange;
+  late DateTime _dailyDate;
   DateTimeRange? get _range => _overviewRange;
   void _reloadOverview() {
     _overview = DesktopData(widget.database).overview(range: _range);
@@ -89,6 +92,7 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
   void initState() {
     super.initState();
     final day = desktopDay(DateTime.now());
+    _dailyDate = widget.taskContext?.dailyReportDate ?? day;
     _overviewRange = widget.taskContext?.dateRange ??
         DateTimeRange(
             start: DateTime(day.year, day.month, day.day - 6), end: day);
@@ -137,10 +141,12 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
                 ])),
         Expanded(
             child: DesktopCanvas(
+                compactCards: true,
                 workspace: widget.workspace,
                 componentBuilder: (config) {
                   if ([
                     'order-workbench',
+                    'daily-report',
                     'order-trend',
                     'month-total',
                     'flow-trend'
@@ -171,9 +177,10 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
               if (!snapshot.hasData) return _loading();
               final data = snapshot.data!;
               return Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Wrap(spacing: 24, runSpacing: 16, children: [
-                    _metric('实时库存 · 件', data.inventoryPieces),
+                  padding: const EdgeInsets.all(12),
+                  child: Wrap(spacing: 8, runSpacing: 8, children: [
+                    _metric('实时库存 · 件', data.inventoryPieces,
+                        onTap: () => _open('inventory', config.id)),
                     _metric('区间库存变化 · 件', data.inventoryChange),
                     if (config.type == 'summary') ...[
                       _metric('新增订单', data.periodOrders),
@@ -181,27 +188,33 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
                       _metric('已拣待出库', data.pickedOrders),
                       _metric('已出库', data.doneOrders)
                     ],
-                    TextButton(
-                        onPressed: () => _open('inventory', config.id),
-                        child: const Text('查看库存明细')),
                   ]));
             });
       case 'order-workbench':
-        return _CanvasOrderPreview(
+        return DesktopOrderPreview(
             database: widget.database,
             range: _range,
+            selectedOrderId: widget.taskContext?.selectedOrderId,
             onOpenOrder: (id) {
               widget.taskContext?.linkedOrderId = id;
               widget.taskContext?.selectedOrderId = id;
               _open('orders', config.id);
             },
             onOpen: () => _open('orders', config.id));
+      case 'daily-report':
+        return DesktopDailyReport(
+            database: widget.database,
+            date: _dailyDate,
+            onDateChanged: (day) => setState(() {
+                  _dailyDate = day;
+                  widget.taskContext?.dailyReportDate = day;
+                }));
       case 'shortcuts':
         return Padding(
             padding: const EdgeInsets.all(12),
             child: Wrap(spacing: 8, runSpacing: 8, children: [
               for (final entry in const {
-                'orders': '订单工作台',
+                'orders': '订单信息',
                 'inventory': '库存明细',
                 'calendar': '出库日历',
                 'delivery': '交货计划',
@@ -286,15 +299,25 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
     }
   }
 
-  Widget _metric(String label, int value) => SizedBox(
-      width: 140,
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(label),
-        const SizedBox(height: 8),
-        Text('$value',
-            key: ValueKey('desktop-overview-value-$label'),
-            style: Theme.of(context).textTheme.headlineMedium)
-      ]));
+  Widget _metric(String label, int value, {VoidCallback? onTap}) => SizedBox(
+      width: 144,
+      child: Tooltip(
+          message: onTap == null ? label : '查看库存明细',
+          child: InkWell(
+              onTap: onTap,
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(children: [
+                      Flexible(child: Text(label)),
+                      if (onTap != null)
+                        const Icon(Icons.chevron_right, size: 16)
+                    ]),
+                    const SizedBox(height: 2),
+                    Text('$value',
+                        key: ValueKey('desktop-overview-value-$label'),
+                        style: Theme.of(context).textTheme.headlineSmall)
+                  ]))));
 }
 
 /// C workbench: one real detail screen beside a virtualized, watched list.
@@ -1027,6 +1050,8 @@ class _DesktopChartState extends State<_DesktopChart> {
                                     : (widget.range == null
                                         ? '最近 7 天 · 订单量'
                                         : '${desktopRangeText(widget.range)} · 订单量'),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
                             style: Theme.of(context).textTheme.bodySmall)),
                     IconButton(
                         tooltip: '统计明细',
@@ -1140,109 +1165,4 @@ class _ChartPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_ChartPainter oldDelegate) => true;
-}
-
-class _CanvasOrderPreview extends StatefulWidget {
-  const _CanvasOrderPreview(
-      {required this.database,
-      required this.onOpen,
-      this.range,
-      this.onOpenOrder});
-  final DateTimeRange? range;
-  final ValueChanged<int>? onOpenOrder;
-  final AppDatabase database;
-  final VoidCallback onOpen;
-  @override
-  State<_CanvasOrderPreview> createState() => _CanvasOrderPreviewState();
-}
-
-class _CanvasOrderPreviewState extends State<_CanvasOrderPreview> {
-  late Stream<List<DesktopOrderRow>> _stream;
-  @override
-  void initState() {
-    super.initState();
-    _stream = DesktopData(widget.database)
-        .watchOrders(limit: 6, range: widget.range, createdDate: true);
-  }
-
-  @override
-  void didUpdateWidget(_CanvasOrderPreview old) {
-    super.didUpdateWidget(old);
-    if (old.database != widget.database || old.range != widget.range) {
-      _stream = DesktopData(widget.database)
-          .watchOrders(limit: 6, range: widget.range, createdDate: true);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => Column(children: [
-        Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-            child: Row(children: [
-              Expanded(
-                  child: Text('最近运单',
-                      style: Theme.of(context).textTheme.bodySmall)),
-              TextButton.icon(
-                  onPressed: widget.onOpen,
-                  icon: const Icon(Icons.arrow_forward, size: 16),
-                  label: const Text('查看全部')),
-            ])),
-        Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-            child: _columns(
-                const Text('运单号'),
-                const Text('商家'),
-                const Text('状态'),
-                const Text('箱数', textAlign: TextAlign.right))),
-        const Divider(height: 1),
-        Expanded(
-            child: StreamBuilder<List<DesktopOrderRow>>(
-                stream: _stream,
-                builder: (context, s) {
-                  if (s.hasError) return _error('订单读取失败');
-                  if (!s.hasData) return _loading();
-                  final rows = s.data!;
-                  return ListView(children: [
-                    for (final r in rows)
-                      SizedBox(
-                          height: 44,
-                          child: InkWell(
-                              onTap: () {
-                                if (widget.onOpenOrder != null) {
-                                  widget.onOpenOrder!(r.id);
-                                } else {
-                                  widget.onOpen();
-                                }
-                              },
-                              child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 16),
-                                  child: _columns(
-                                      Text(r.waybill,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis),
-                                      Text(r.merchant,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis),
-                                      DesktopStatusBadge(status: r.status),
-                                      Text(r.boxes.toString(),
-                                          textAlign: TextAlign.right))))),
-                    if (rows.isEmpty)
-                      const Padding(
-                          padding: EdgeInsets.all(16), child: Text('暂无订单')),
-                  ]);
-                })),
-      ]);
-
-  Widget _columns(
-          Widget waybill, Widget merchant, Widget status, Widget boxes) =>
-      Row(children: [
-        Expanded(flex: 3, child: waybill),
-        const SizedBox(width: 12),
-        Expanded(flex: 3, child: merchant),
-        const SizedBox(width: 12),
-        SizedBox(width: 88, child: status),
-        const SizedBox(width: 12),
-        SizedBox(width: 48, child: boxes),
-      ]);
 }
