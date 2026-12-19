@@ -3,6 +3,7 @@ name: JIEMEI Windows CI
 on:
   push:
     branches: [main]
+    paths: ["windows_app/**", ".github/workflows/flutter-windows-build.yml"]
   workflow_dispatch:
 
 concurrency:
@@ -16,7 +17,7 @@ jobs:
       contents: write
     defaults:
       run:
-        working-directory: flutter_app
+        working-directory: windows_app
         shell: pwsh
     steps:
       - uses: actions/checkout@v7
@@ -28,6 +29,8 @@ jobs:
         run: flutter pub get
       - name: Static analysis
         run: flutter analyze
+      - name: Windows core tests
+        run: flutter test test/desktop_separation_contract_test.dart test/desktop_order_query_test.dart test/desktop_data_test.dart test/desktop_status_flow_test.dart
       - name: Windows release build
         run: flutter build windows --release
       - name: Package full application
@@ -36,21 +39,17 @@ jobs:
         with:
           name: jiemei-windows-x64
           path: windows-output/*.zip
-      - name: Attach Windows package to matching Android release
+      - name: Publish independent Windows release
         if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          $version = ((Get-Content pubspec.yaml | Where-Object { $_ -match '^version:' }) -replace '^version:\s*','').Trim().Split('+')[0]
-          $tag = 'v' + $version
-          $found = $false
-          for ($i = 0; $i -lt 30; $i++) {
-            gh release view $tag *> $null
-            if ($LASTEXITCODE -eq 0) { $found = $true; break }
-            Start-Sleep -Seconds 20
-          }
-          if (-not $found) { Write-Warning 'Android release not ready; Windows ZIP remains available as workflow artifact.'; exit 0 }
+          $version = ((Get-Content pubspec.yaml | Where-Object { $_.StartsWith('version:') }).Split(':',2)[1]).Trim().Split('+')[0]
+          $tag = 'windows-v' + $version
           $zip = Get-ChildItem ../windows-output -Filter '*.zip' | Select-Object -First 1
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -ne 0) { gh release create $tag --title "洁美 Windows $version" --notes "独立 Windows 桌面工程与完整应用包。" --target $env:GITHUB_SHA }
+          if ($LASTEXITCODE -ne 0) { throw 'Windows release creation failed' }
           gh release upload $tag $zip.FullName --clobber
           if ($LASTEXITCODE -ne 0) { throw 'Windows release asset upload failed' }

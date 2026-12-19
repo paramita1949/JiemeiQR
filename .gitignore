@@ -22,3 +22,14 @@ flutter_app/flutter_*.log
 
 # Local Android/Kotlin build caches
 flutter_app/android/.kotlin/
+
+# Independent Windows app, own dependencies/tests/runner/build.
+!windows_app/
+!windows_app/**
+windows_app/.dart_tool/
+windows_app/build/
+windows_app/windows/flutter/ephemeral/
+windows_app/flutter_*.log
+windows_app/coverage/
+windows_app/.flutter-plugins
+windows_app/.flutter-plugins-dependencies

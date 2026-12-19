@@ -1,7 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-import '../desktop/desktop_feedback.dart';
-import '../desktop/desktop_dates.dart';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -37,11 +35,9 @@ class LanTransferScreen extends StatefulWidget {
     this.onImportCompleted,
     this.shareFile,
     this.pickImportFile,
-    this.desktop = false,
   });
 
   final String databasePath;
-  final bool desktop;
   final String? initialImportPath;
   final BackupService? backupService;
   final LanTransferService? lanTransferService;
@@ -127,7 +123,6 @@ class _LanTransferScreenState extends State<LanTransferScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (widget.desktop) return _desktopBody(context);
     final sending = _sendSession != null;
     return Scaffold(
       body: SafeArea(
@@ -159,264 +154,6 @@ class _LanTransferScreenState extends State<LanTransferScreen> {
         ),
       ),
     );
-  }
-
-  Widget _desktopBody(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final busy = _receiving ||
-        _cloudRestoring ||
-        _resettingDatabase ||
-        _importingSharedBackup ||
-        _restoringBackupPath != null;
-    Widget panel(String key, String title, Widget content) => Card(
-        key: ValueKey(key),
-        margin: EdgeInsets.zero,
-        child:
-            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Padding(
-              padding: const EdgeInsets.all(16),
-              child:
-                  Text(title, style: Theme.of(context).textTheme.titleMedium)),
-          const Divider(height: 1),
-          Expanded(child: content)
-        ]));
-    final tools = panel(
-        'desktop-backup-actions',
-        '备份与传输',
-        ListView(padding: const EdgeInsets.all(16), children: [
-          Text('云端账号', style: Theme.of(context).textTheme.titleSmall),
-          const SizedBox(height: 8),
-          Text(_loadingCloudSession ? '读取账号…' : _cloudSession?.email ?? '未登录'),
-          Text(
-              _cloudSession == null
-                  ? '登录后读取云端备份'
-                  : _cloudSession!.canUpload
-                      ? '可上传和恢复'
-                      : '仅恢复权限',
-              style: Theme.of(context).textTheme.bodySmall),
-          const SizedBox(height: 8),
-          Wrap(spacing: 8, runSpacing: 8, children: [
-            if (_cloudSession == null)
-              FilledButton.icon(
-                  onPressed:
-                      busy || _cloudSigningIn ? null : _showCloudLoginDialog,
-                  icon: const Icon(Icons.login, size: 18),
-                  label: const Text('账号登录'))
-            else ...[
-              TextButton(
-                  onPressed: busy ? null : _logoutCloudBackup,
-                  child: const Text('退出账号')),
-              if (_cloudSession!.canUpload)
-                IconButton(
-                    tooltip: '账号管理',
-                    onPressed: busy ? null : _showCloudAccountManager,
-                    icon: const Icon(Icons.manage_accounts_outlined))
-            ],
-            if (_cloudSession?.canUpload == true)
-              OutlinedButton.icon(
-                  onPressed: busy || _cloudUploading
-                      ? null
-                      : _confirmAndUploadCloudBackup,
-                  icon: const Icon(Icons.cloud_upload_outlined, size: 18),
-                  label: Text(_cloudUploading ? '上传中…' : '上传当前数据')),
-          ]),
-          const SizedBox(height: 24),
-          Text('本地快照', style: Theme.of(context).textTheme.titleSmall),
-          const SizedBox(height: 8),
-          Wrap(spacing: 8, runSpacing: 8, children: [
-            FilledButton.tonalIcon(
-                onPressed: busy || _creatingBackup ? null : _createBackup,
-                icon: const Icon(Icons.save_alt, size: 18),
-                label: Text(_creatingBackup ? '创建中…' : '创建快照')),
-            OutlinedButton.icon(
-                onPressed: busy ? null : _pickAndImportSharedBackup,
-                icon: const Icon(Icons.file_open_outlined, size: 18),
-                label: const Text('导入备份'))
-          ]),
-          const SizedBox(height: 12),
-          const Text('自动备份'),
-          Wrap(spacing: 8, children: [
-            for (final schedule in BackupSchedule.values)
-              ChoiceChip(
-                  label: Text(switch (schedule) {
-                    BackupSchedule.off => '关闭',
-                    BackupSchedule.daily => '每日',
-                    BackupSchedule.weekly => '每周'
-                  }),
-                  selected: _backupSchedule == schedule,
-                  onSelected: busy || _applyingSchedule
-                      ? null
-                      : (_) => _selectBackupSchedule(schedule))
-          ]),
-          const SizedBox(height: 24),
-          Text('局域网', style: Theme.of(context).textTheme.titleSmall),
-          const SizedBox(height: 8),
-          Wrap(spacing: 8, runSpacing: 8, children: [
-            OutlinedButton.icon(
-                onPressed: busy || _startingSend
-                    ? null
-                    : _sendSession == null
-                        ? _startSend
-                        : _stopSend,
-                icon: const Icon(Icons.upload_outlined, size: 18),
-                label: Text(_sendSession == null ? '发送数据' : '停止发送')),
-            OutlinedButton.icon(
-                onPressed: busy ? null : _showReceiveOptions,
-                icon: const Icon(Icons.download_outlined, size: 18),
-                label: const Text('接收数据'))
-          ]),
-          if (_sendSession != null)
-            Padding(
-                padding: const EdgeInsets.only(top: 12),
-                child: _buildSendPanel(_sendSession!)),
-          const SizedBox(height: 12),
-          Text('两台设备需在同一网络；防火墙允许专用网络。接收和恢复将覆盖本地数据。',
-              style: Theme.of(context).textTheme.bodySmall),
-          const SizedBox(height: 24),
-          const Divider(),
-          Wrap(spacing: 8, children: [
-            TextButton.icon(
-                onPressed:
-                    busy || _cleaningBackups ? null : _confirmAndCleanupBackups,
-                icon: const Icon(Icons.auto_delete_outlined, size: 18),
-                label: const Text('清理旧快照')),
-            TextButton.icon(
-                onPressed: busy ? null : _confirmAndResetDatabase,
-                icon: Icon(Icons.warning_amber, size: 18, color: colors.error),
-                label: Text('重置数据', style: TextStyle(color: colors.error)))
-          ])
-        ]));
-    final cloud = _selectedTab == _BackupTab.cloud;
-    final list = panel(
-        'desktop-backup-records',
-        cloud ? '云端备份' : '本地快照',
-        Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Padding(
-              padding: const EdgeInsets.all(12),
-              child: Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    ChoiceChip(
-                        label: const Text('云端备份'),
-                        selected: cloud,
-                        onSelected: (_) =>
-                            setState(() => _selectedTab = _BackupTab.cloud)),
-                    ChoiceChip(
-                        label: const Text('本地快照'),
-                        selected: !cloud,
-                        onSelected: (_) =>
-                            setState(() => _selectedTab = _BackupTab.local)),
-                    IconButton(
-                        tooltip: '刷新备份记录',
-                        onPressed: busy
-                            ? null
-                            : cloud
-                                ? _cloudSession == null
-                                    ? null
-                                    : () => _loadCloudBackups(_cloudSession!)
-                                : _loadBackupSnapshots,
-                        icon: const Icon(Icons.refresh, size: 18)),
-                    Text(
-                        cloud
-                            ? '${_cloudBackups.length} 个云端文件'
-                            : '${_backupSnapshots.length} 个本地快照',
-                        style: Theme.of(context).textTheme.bodySmall)
-                  ])),
-          const Divider(height: 1),
-          Expanded(
-              child: cloud
-                  ? _loadingCloudBackups
-                      ? const Center(child: CircularProgressIndicator())
-                      : _cloudBackups.isEmpty
-                          ? Center(
-                              child: Text(_cloudSession == null
-                                  ? '登录后显示云端备份'
-                                  : '暂无云端备份'))
-                          : ListView.builder(
-                              itemCount: _cloudBackups.length,
-                              itemBuilder: (c, i) {
-                                final b = _cloudBackups[i];
-                                return ListTile(
-                                    leading:
-                                        const Icon(Icons.cloud_done_outlined),
-                                    title: Text(b.fileName),
-                                    subtitle: Text(
-                                        '${desktopDate(b.createdAt.toLocal())} · ${b.createdAt.toLocal().hour.toString().padLeft(2, '0')}:${b.createdAt.toLocal().minute.toString().padLeft(2, '0')} · ${b.sizeBytes ?? 0} 字节'),
-                                    trailing: OutlinedButton(
-                                        onPressed: busy
-                                            ? null
-                                            : () =>
-                                                _confirmAndRestoreCloudBackup(
-                                                    backup: b),
-                                        child: const Text('恢复此备份')));
-                              })
-                  : _loadingBackups
-                      ? const Center(child: CircularProgressIndicator())
-                      : _backupSnapshots.isEmpty
-                          ? const Center(child: Text('暂无本地快照，创建快照后可恢复'))
-                          : ListView.builder(
-                              itemCount: _backupSnapshots.length,
-                              itemBuilder: (c, i) {
-                                final b = _backupSnapshots[i];
-                                return ListTile(
-                                    leading: const Icon(Icons.history),
-                                    title: Text(b.fileName),
-                                    subtitle: Text(
-                                        '${desktopDate(b.createdAt)} · ${b.sizeBytes} 字节'),
-                                    trailing: Wrap(spacing: 4, children: [
-                                      OutlinedButton(
-                                          onPressed: busy
-                                              ? null
-                                              : () =>
-                                                  _confirmAndRestoreBackup(b),
-                                          child: const Text('恢复')),
-                                      IconButton(
-                                          tooltip: '导出此快照',
-                                          onPressed: busy
-                                              ? null
-                                              : () => _shareBackupSnapshot(b),
-                                          icon: const Icon(Icons.ios_share,
-                                              size: 18)),
-                                      IconButton(
-                                          tooltip: '删除此快照',
-                                          onPressed: busy
-                                              ? null
-                                              : () =>
-                                                  _confirmAndDeleteBackup(b),
-                                          icon: const Icon(Icons.delete_outline,
-                                              size: 18))
-                                    ]));
-                              })),
-        ]));
-    return Padding(
-        key: const ValueKey('desktop-transfer-workspace'),
-        padding: const EdgeInsets.all(16),
-        child:
-            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          DesktopFeedback(
-              message: _statusText ?? '恢复会覆盖本地数据；操作前自动创建快照。未选择文件时不会覆盖。',
-              kind: busy
-                  ? DesktopFeedbackKind.progress
-                  : _receiveStage == _ReceiveStage.error
-                      ? DesktopFeedbackKind.error
-                      : _receiveStage == _ReceiveStage.success
-                          ? DesktopFeedbackKind.success
-                          : DesktopFeedbackKind.warning),
-          const SizedBox(height: 12),
-          Expanded(
-              child: LayoutBuilder(
-                  builder: (c, b) => Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            SizedBox(
-                                width: b.maxWidth >= 1000 ? 360 : 300,
-                                child: tools),
-                            const SizedBox(width: 16),
-                            Expanded(child: list)
-                          ])))
-        ]));
   }
 
   Widget _buildCloudBackupPage() {

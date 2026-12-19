@@ -1,8 +1,4 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
-import '../../desktop/desktop_dates.dart';
-import '../../desktop/desktop_feedback.dart';
-import '../../desktop/desktop_workspaces.dart';
 import 'package:qrscan_flutter/data/app_database.dart';
 import 'package:qrscan_flutter/data/daos/order_dao.dart';
 import 'package:qrscan_flutter/data/daos/stock_dao.dart';
@@ -19,16 +15,12 @@ class WaybillOcrReviewScreen extends StatefulWidget {
     this.merchantHistoryNames = const <String>[],
     this.initialOrderDate,
     this.initialProgressText,
-    this.desktop = false,
     this.database,
-    this.task,
     this.sourceImagePath,
     this.onSaved,
   });
 
-  final bool desktop;
   final AppDatabase? database;
-  final DesktopTaskContext? task;
   final String? sourceImagePath;
   final ValueChanged<String>? onSaved;
   final OrderDao orderDao;
@@ -87,9 +79,6 @@ class _InsufficientStockItem {
 
 class _WaybillOcrReviewScreenState extends State<WaybillOcrReviewScreen> {
   bool _saving = false;
-  String? _desktopError;
-  DateTime? _desktopDate;
-  bool _showSource = false;
   late final TextEditingController _merchantController =
       TextEditingController(text: widget.matched.source.merchantName);
   late final List<_LineEntry> _entries = [
@@ -99,42 +88,6 @@ class _WaybillOcrReviewScreenState extends State<WaybillOcrReviewScreen> {
       _buildBatchVariantsByProductDate(_entries);
 
   @override
-  void initState() {
-    super.initState();
-    final saved =
-        widget.task?.drafts['order-ocr-review-input'] as Map<String, Object?>?;
-    if (saved != null) {
-      _merchantController.text =
-          saved['merchant'] as String? ?? _merchantController.text;
-      _desktopDate = saved['date'] as DateTime?;
-      final included = saved['included'] as List<bool>?;
-      final batches = saved['batches'] as List<int?>?;
-      for (var i = 0; i < _entries.length; i++) {
-        if (included != null && i < included.length) {
-          _entries[i].included = included[i];
-        }
-        if (batches != null && i < batches.length) {
-          _entries[i].selectedBatch = _entries[i]
-                  .line
-                  .candidateBatches
-                  .where((b) => b.id == batches[i])
-                  .firstOrNull ??
-              _entries[i].selectedBatch;
-        }
-      }
-    }
-    _merchantController.addListener(_remember);
-  }
-
-  void _remember() {
-    widget.task?.drafts['order-ocr-review-input'] = <String, Object?>{
-      'merchant': _merchantController.text,
-      'date': _desktopDate,
-      'included': _entries.map((e) => e.included).toList(),
-      'batches': _entries.map((e) => e.selectedBatch?.id).toList()
-    };
-  }
-
   @override
   void dispose() {
     _merchantController.dispose();
@@ -143,7 +96,6 @@ class _WaybillOcrReviewScreenState extends State<WaybillOcrReviewScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (widget.desktop) return _desktopBody(context);
     final draft = widget.matched.source;
     final selected = _entries.where((entry) => entry.included).toList();
     final selectedMatched = selected.where((entry) => entry.line.isMatched);
@@ -270,225 +222,12 @@ class _WaybillOcrReviewScreenState extends State<WaybillOcrReviewScreen> {
     );
   }
 
-  Widget _desktopBody(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final selected =
-        _entries.where((e) => e.included && e.line.isMatched).toList();
-    final boxes = selected.fold<int>(0, (n, e) => n + e.line.boxes);
-    final warnings = _visibleWarnings(widget.matched.source.warnings);
-    Widget source() => Card(
-        margin: EdgeInsets.zero,
-        child:
-            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Padding(
-              padding: const EdgeInsets.all(16),
-              child:
-                  Text('原图对照', style: Theme.of(context).textTheme.titleMedium)),
-          Expanded(
-              child: widget.sourceImagePath == null
-                  ? const Center(child: Text('未提供原图'))
-                  : InteractiveViewer(
-                      minScale: 0.5,
-                      maxScale: 5,
-                      child: Center(
-                          child: Image.file(File(widget.sourceImagePath!),
-                              fit: BoxFit.contain,
-                              errorBuilder: (_, __, ___) =>
-                                  const Text('原图不可用，复核信息仍保留')))))
-        ]));
-    final table = Card(
-        key: const ValueKey('desktop-order-ocr-review'),
-        margin: EdgeInsets.zero,
-        child:
-            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Padding(
-              padding: const EdgeInsets.all(16),
-              child: Wrap(
-                  spacing: 16,
-                  runSpacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Text('识别复核', style: Theme.of(context).textTheme.titleLarge),
-                    Chip(label: Text('${selected.length} 项 · $boxes 箱')),
-                    const Text('确认后只录入订单，不出库')
-                  ])),
-          Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Wrap(spacing: 12, runSpacing: 12, children: [
-                SizedBox(
-                    width: 240,
-                    child: TextField(
-                        controller: _merchantController,
-                        decoration: const InputDecoration(labelText: '商家'))),
-                Text('运单 ${widget.matched.source.waybillNo}'),
-                DesktopDateControl(
-                    value: DateTimeRange(
-                        start: _effectiveOrderDate(),
-                        end: _effectiveOrderDate()),
-                    label: '运单日期',
-                    onChanged: (r) {
-                      if (r != null) setState(() => _desktopDate = r.start);
-                      _remember();
-                    })
-              ])),
-          if (_desktopError != null)
-            Padding(
-                padding: const EdgeInsets.all(12),
-                child: DesktopFeedback(
-                    message: _desktopError!, kind: DesktopFeedbackKind.error)),
-          if (warnings.isNotEmpty)
-            Padding(
-                padding: const EdgeInsets.all(12),
-                child: DesktopFeedback(
-                    message: warnings.join('；'),
-                    kind: DesktopFeedbackKind.warning)),
-          const SizedBox(height: 12),
-          const Divider(height: 1),
-          const Padding(
-              padding: EdgeInsets.all(12),
-              child: Row(children: [
-                SizedBox(width: 40),
-                Expanded(flex: 3, child: Text('产品 / 原识别内容')),
-                Expanded(flex: 3, child: Text('匹配批号 / 候选')),
-                Expanded(flex: 1, child: Text('箱数')),
-                Expanded(flex: 2, child: Text('状态 / 校验说明'))
-              ])),
-          Expanded(
-              child: ListView.builder(
-                  itemCount: _entries.length,
-                  itemBuilder: (c, i) {
-                    final e = _entries[i],
-                        line = e.line,
-                        raw = line.sourceRows
-                            .map((r) =>
-                                '${r.productCode} · ${r.actualBatch} · ${r.dateBatch}')
-                            .join('\n');
-                    return Container(
-                        color: i.isOdd ? colors.surfaceContainerLowest : null,
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 12),
-                        child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              SizedBox(
-                                  width: 40,
-                                  child: Checkbox(
-                                      value: e.included,
-                                      onChanged: _saving || !line.isMatched
-                                          ? null
-                                          : (v) {
-                                              setState(() =>
-                                                  e.included = v ?? false);
-                                              _remember();
-                                            })),
-                              Expanded(
-                                  flex: 3,
-                                  child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(line.product?.name ?? '未匹配',
-                                            style: Theme.of(context)
-                                                .textTheme
-                                                .titleSmall),
-                                        Text(raw,
-                                            style: Theme.of(context)
-                                                .textTheme
-                                                .bodySmall)
-                                      ])),
-                              Expanded(
-                                  flex: 3,
-                                  child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                            '${e.selectedBatch?.actualBatch ?? '--'} / ${e.selectedBatch?.dateBatch ?? '--'}'),
-                                        if (line.candidateBatches.length > 1)
-                                          DropdownButton<int>(
-                                              isExpanded: true,
-                                              value: e.selectedBatch?.id,
-                                              items: line.candidateBatches
-                                                  .map((b) => DropdownMenuItem(
-                                                      value: b.id,
-                                                      child: Text(
-                                                          '${b.actualBatch} · ${b.dateBatch}',
-                                                          overflow: TextOverflow
-                                                              .ellipsis)))
-                                                  .toList(),
-                                              onChanged: _saving
-                                                  ? null
-                                                  : (id) {
-                                                      setState(() =>
-                                                          e.selectedBatch = line
-                                                              .candidateBatches
-                                                              .firstWhere((b) =>
-                                                                  b.id == id));
-                                                      _remember();
-                                                    })
-                                      ])),
-                              Expanded(
-                                  child: Text('${line.boxes} 箱',
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .titleSmall)),
-                              Expanded(
-                                  flex: 2,
-                                  child: Text(
-                                      '${switch (line.resolvedStatus) {
-                                        OcrLineStatus.matched => '已匹配',
-                                        OcrLineStatus.autoFixed => '已修正',
-                                        OcrLineStatus.needReview => '待复核',
-                                        OcrLineStatus.unmatched => '未匹配'
-                                      }}\n${[
-                                        ...line.messages,
-                                        ...line.reasons
-                                      ].join('；')}',
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .bodySmall)),
-                            ]));
-                  })),
-          Padding(
-              padding: const EdgeInsets.all(12),
-              child: Wrap(alignment: WrapAlignment.end, spacing: 8, children: [
-                if (_entries.any((e) => !e.line.isMatched))
-                  const Text('未匹配行不录入'),
-                FilledButton.icon(
-                    key: const ValueKey('desktop-ocr-save'),
-                    onPressed: _saving || selected.isEmpty ? null : _save,
-                    icon: Icon(_saving ? Icons.hourglass_top : Icons.check,
-                        size: 18),
-                    label: Text(_saving ? '录入中…' : '确认录入'))
-              ]))
-        ]));
-    return LayoutBuilder(
-        builder: (c, b) => b.maxWidth >= 1150
-            ? Row(children: [
-                Expanded(child: table),
-                const SizedBox(width: 16),
-                SizedBox(width: 320, child: source())
-              ])
-            : Column(children: [
-                Row(children: [
-                  TextButton(
-                      onPressed: () => setState(() => _showSource = false),
-                      child: const Text('复核明细')),
-                  TextButton(
-                      onPressed: () => setState(() => _showSource = true),
-                      child: const Text('原图对照'))
-                ]),
-                Expanded(child: _showSource ? source() : table)
-              ]));
-  }
-
   Future<void> _save() async {
     try {
       await _saveInner();
     } catch (_) {
       _showError('录入未完成，当前复核保留，请检查数据库后重试');
     } finally {
-      widget.task?.businessSaving = false;
       if (mounted) setState(() => _saving = false);
     }
   }
@@ -496,7 +235,6 @@ class _WaybillOcrReviewScreenState extends State<WaybillOcrReviewScreen> {
   Future<void> _saveInner() async {
     if (_saving) return;
     setState(() => _saving = true);
-    widget.task?.businessSaving = true;
     final draft = widget.matched.source;
     final normalizedWaybillNo = _normalizeWaybillNo(draft.waybillNo);
     final merchantName = _merchantController.text.trim().isEmpty
@@ -523,7 +261,6 @@ class _WaybillOcrReviewScreenState extends State<WaybillOcrReviewScreen> {
       );
       if (shouldContinue != true) {
         if (mounted) {
-          widget.task?.businessSaving = false;
           setState(() => _saving = false);
         }
         return;
@@ -564,21 +301,11 @@ class _WaybillOcrReviewScreenState extends State<WaybillOcrReviewScreen> {
         }
       }
 
-      if (widget.desktop && widget.database != null) {
-        await widget.database!.transaction(commitLines);
-      } else {
-        await commitLines();
-      }
+      await commitLines();
       if (!mounted) {
         return;
       }
-      widget.task?.businessSaving = false;
-      if (widget.desktop) {
-        widget.task?.drafts.remove('order-ocr-review-input');
-        widget.onSaved?.call(merchantName);
-      } else {
-        Navigator.of(context).pop(merchantName);
-      }
+      Navigator.of(context).pop(merchantName);
     } on InsufficientStockException {
       _showError('库存不足，无法录入识别明细');
     } on InvalidStockQuantityException {
@@ -596,10 +323,7 @@ class _WaybillOcrReviewScreenState extends State<WaybillOcrReviewScreen> {
 
   DateTime _effectiveOrderDate() {
     return _normalizedOrderDate(
-      _desktopDate ??
-          widget.initialOrderDate ??
-          widget.matched.orderDate ??
-          DateTime.now(),
+      widget.initialOrderDate ?? widget.matched.orderDate ?? DateTime.now(),
     );
   }
 
@@ -693,12 +417,9 @@ class _WaybillOcrReviewScreenState extends State<WaybillOcrReviewScreen> {
     if (!mounted) {
       return;
     }
-    widget.task?.businessSaving = false;
     setState(() {
       _saving = false;
-      _desktopError = message;
     });
-    if (widget.desktop) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(message)),
     );
