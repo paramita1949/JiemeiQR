@@ -103,12 +103,12 @@ void main() {
           greaterThan(size.height * .45));
       final header =
               t.getRect(find.byKey(const ValueKey('desktop-merchant-title'))),
-          footer = t.getRect(find.text('商品件数合计'));
+          footer = t.getRect(find.text('合计'));
       await t.drag(find.byType(ListView), const Offset(0, -400));
       await t.pumpAndSettle();
       expect(t.getRect(find.byKey(const ValueKey('desktop-merchant-title'))),
           header);
-      expect(t.getRect(find.text('商品件数合计')), footer);
+      expect(t.getRect(find.text('合计')), footer);
       expect(t.takeException(), isNull);
       await t.pumpWidget(const SizedBox.shrink());
       await t.pumpAndSettle();

@@ -197,10 +197,11 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Expanded(
-                            child: c.maxHeight < 420
+                            child: c.maxHeight < 420 || c.maxWidth < 500
                                 ? SingleChildScrollView(
-                                    child:
-                                        SizedBox(height: 560, child: content))
+                                    child: SizedBox(
+                                        height: c.maxWidth < 500 ? 760 : 560,
+                                        child: content))
                                 : content),
                         if (wide) ...[
                           const SizedBox(width: 16),
@@ -213,6 +214,19 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
                       ]));
             });
           });
+  Widget _headerEditButton(double width) => Tooltip(
+      message: '编辑订单',
+      child: width < 500
+          ? IconButton(
+              onPressed:
+                  _busy ? null : () => setState(() => _editingHeader = true),
+              icon: const Icon(Icons.edit_outlined, size: 20))
+          : FilledButton.tonalIcon(
+              onPressed:
+                  _busy ? null : () => setState(() => _editingHeader = true),
+              icon: const Icon(Icons.edit_outlined, size: 18),
+              label: const Text('编辑订单')));
+
   Widget _content(OrderDetail d,
       {Widget? compactStock, bool dense = false, bool tight = false}) {
     final colors = Theme.of(context).colorScheme, o = d.order;
@@ -238,86 +252,85 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
             Padding(
                 padding: EdgeInsets.symmetric(
                     horizontal: 16, vertical: dense ? 6 : 8),
-                child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (!tight)
-                        Text('${o.waybillNo} / ${_date(o.orderDate)}',
-                            style: Theme.of(context).textTheme.bodySmall),
-                      SizedBox(
-                          height: tight
-                              ? 0
-                              : dense
-                                  ? 4
-                                  : 8),
-                      Row(children: [
-                        Expanded(
-                            child: Text(o.merchantName,
-                                key: const ValueKey('desktop-merchant-title'),
-                                style: const TextStyle(
-                                    fontSize: 30, fontWeight: FontWeight.w700),
-                                overflow: TextOverflow.ellipsis)),
-                        DesktopStatusBadge(status: o.status)
-                      ]),
-                      SizedBox(
-                          height: tight
-                              ? 0
-                              : dense
-                                  ? 4
-                                  : 12),
-                      Wrap(spacing: 8, runSpacing: 8, children: [
-                        FilledButton.tonalIcon(
-                            onPressed: _busy
-                                ? null
-                                : () async {
-                                    setState(() => _editingHeader = true);
-                                  },
-                            icon: const Icon(Icons.edit_outlined, size: 18),
-                            label: const Text('编辑订单')),
-                        if (o.status != OrderStatus.done)
-                          OutlinedButton.icon(
-                              onPressed: _busy || d.lines.isEmpty
-                                  ? null
-                                  : () async {
-                                      if (await _confirm(
-                                              '确认完成',
-                                              '完成后扣减对应批号库存，保留当前运单工作区。',
-                                              '确认完成') &&
-                                          mounted) {
-                                        await _run(() async {
-                                          await OrderCompletionService(
-                                                  widget.database)
-                                              .complete(widget.orderId);
-                                          if (mounted) widget.onFinished(false);
-                                        }, success: '已出库');
-                                      }
-                                    },
-                              icon: const Icon(Icons.task_alt, size: 18),
-                              label: const Text('完成')),
-                        IconButton(
-                            tooltip: '删除订单',
-                            onPressed: _busy
-                                ? null
-                                : () async {
-                                    if (await _confirm(
-                                            '删除订单',
-                                            '确认删除当前运单及其明细？相关出库流水将按原规则撤销。',
-                                            '删除') &&
-                                        mounted) {
-                                      await _run(() async {
-                                        await OrderDao(widget.database)
-                                            .deleteOrder(widget.orderId);
-                                        if (mounted) widget.onFinished(true);
-                                      }, refresh: false);
-                                    }
-                                  },
-                            icon: const Icon(Icons.delete_outline, size: 18)),
-                        IconButton(
-                            tooltip: '刷新当前运单',
-                            onPressed: _busy ? null : _reload,
-                            icon: const Icon(Icons.refresh, size: 18)),
-                      ]),
-                    ])),
+                child: LayoutBuilder(
+                    builder: (context, bounds) => Row(
+                            key: const ValueKey('desktop-order-header-inline'),
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              Expanded(
+                                  child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                    Text(o.merchantName,
+                                        key: const ValueKey(
+                                            'desktop-merchant-title'),
+                                        style: const TextStyle(
+                                            fontSize: 28,
+                                            fontWeight: FontWeight.w700),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis),
+                                    const SizedBox(height: 4),
+                                    Wrap(
+                                        spacing: 12,
+                                        runSpacing: 4,
+                                        crossAxisAlignment:
+                                            WrapCrossAlignment.center,
+                                        children: [
+                                          Text(o.waybillNo,
+                                              key: const ValueKey(
+                                                  'desktop-order-waybill'),
+                                              style: const TextStyle(
+                                                  fontSize: 20,
+                                                  fontWeight: FontWeight.w700,
+                                                  fontFamily: 'Consolas')),
+                                          Text(_date(o.orderDate),
+                                              style: Theme.of(context)
+                                                  .textTheme
+                                                  .bodySmall),
+                                          DesktopStatusBadge(status: o.status)
+                                        ])
+                                  ])),
+                              const SizedBox(width: 12),
+                              ConstrainedBox(
+                                  constraints:
+                                      const BoxConstraints(maxWidth: 220),
+                                  child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        _headerEditButton(bounds.maxWidth),
+                                        IconButton(
+                                            tooltip: '删除订单',
+                                            onPressed: _busy
+                                                ? null
+                                                : () async {
+                                                    if (await _confirm(
+                                                            '删除订单',
+                                                            '确认删除当前运单及其明细？相关出库流水将按原规则撤销。',
+                                                            '删除') &&
+                                                        mounted) {
+                                                      await _run(() async {
+                                                        await OrderDao(
+                                                                widget.database)
+                                                            .deleteOrder(
+                                                                widget.orderId);
+                                                        if (mounted) {
+                                                          widget
+                                                              .onFinished(true);
+                                                        }
+                                                      }, refresh: false);
+                                                    }
+                                                  },
+                                            icon: const Icon(
+                                                Icons.delete_outline,
+                                                size: 18)),
+                                        IconButton(
+                                            tooltip: '刷新当前运单',
+                                            onPressed: _busy ? null : _reload,
+                                            icon: const Icon(Icons.refresh,
+                                                size: 18)),
+                                      ]))
+                            ]))),
           const Divider(height: 1),
           if (o.remark?.trim().isNotEmpty == true ||
               o.scannerGun?.trim().isNotEmpty == true)
@@ -377,10 +390,20 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
                   padding: EdgeInsets.all(dense ? 4 : 12),
                   color: colors.surfaceContainerLow,
                   child: Row(children: [
-                    const Expanded(child: Text('商品件数合计')),
+                    const Expanded(child: Text('合计')),
                     Text(
                         '${d.lines.fold<int>(0, (n, l) => n + l.item.boxes * l.item.piecesPerBox)} 件',
-                        style: const TextStyle(fontWeight: FontWeight.w600))
+                        key: const ValueKey('desktop-order-total-pieces'),
+                        style: TextStyle(
+                            fontSize: 16, color: colors.onSurfaceVariant)),
+                    const SizedBox(width: 24),
+                    Text(
+                        '${d.lines.fold<int>(0, (n, l) => n + l.item.boxes)} 箱',
+                        key: const ValueKey('desktop-order-total-boxes'),
+                        style: TextStyle(
+                            fontSize: 26,
+                            fontWeight: FontWeight.w800,
+                            color: colors.primary))
                   ]))),
         ]));
   }
@@ -426,6 +449,23 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
                           },
                     icon: const Icon(Icons.checklist, size: 18),
                     label: const Text('确认拣货'))),
+          if (!tight && status != OrderStatus.done)
+            OutlinedButton.icon(
+                onPressed: _busy || d.lines.isEmpty
+                    ? null
+                    : () async {
+                        if (await _confirm(
+                                '确认完成', '完成后扣减对应批号库存，保留当前运单工作区。', '确认完成') &&
+                            mounted) {
+                          await _run(() async {
+                            await OrderCompletionService(widget.database)
+                                .complete(widget.orderId);
+                            if (mounted) widget.onFinished(false);
+                          }, success: '已出库');
+                        }
+                      },
+                icon: const Icon(Icons.task_alt, size: 18),
+                label: const Text('完成')),
           if (!tight && status == OrderStatus.done)
             TextButton.icon(
                 key: const ValueKey('desktop-revert-outbound'),

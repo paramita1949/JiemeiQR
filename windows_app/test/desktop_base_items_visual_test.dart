@@ -1,3 +1,4 @@
+import 'desktop_navigation_helper.dart';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -111,6 +112,7 @@ void main() {
     await capture('base-workspace');
     await t.tap(find.text('关联运单'));
     await t.pumpAndSettle();
+    await navigateDesktop(t, 'orders');
     await t.tap(find.byTooltip('编辑商品数量'));
     await t.pumpAndSettle();
     await capture('item-workspace');

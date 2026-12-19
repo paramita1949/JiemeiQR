@@ -90,12 +90,12 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "com.jiemei" "\0"
-            VALUE "FileDescription", "洁美仓储工作台" "\0"
+            VALUE "FileDescription", "洁美管家" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "jiemei_windows" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 com.jiemei. All rights reserved." "\0"
-            VALUE "OriginalFilename", "jiemei_windows.exe" "\0"
-            VALUE "ProductName", "洁美" "\0"
+            VALUE "OriginalFilename", "洁美管家.exe" "\0"
+            VALUE "ProductName", "洁美管家" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

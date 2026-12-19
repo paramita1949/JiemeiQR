@@ -149,8 +149,8 @@ void main() {
           .byKey(const ValueKey('desktop-workspace-c'))
           .evaluate()
           .isNotEmpty;
-      final advancedHidden = find.text('加急').evaluate().isEmpty &&
-          find.text('已拣商品').evaluate().isEmpty;
+      final advancedHidden = find.text('加急').evaluate().isNotEmpty &&
+          find.text('含已拣商品').evaluate().isNotEmpty;
       final heading = find.byKey(const ValueKey('desktop-order-heading'));
       final alignedHeader = heading.evaluate().isNotEmpty &&
           (t.getTopLeft(heading).dx -
@@ -169,22 +169,15 @@ void main() {
       await t.pump(const Duration(milliseconds: 300));
       await t.pumpAndSettle();
       expect(find.byKey(ValueKey('desktop-order-$order')), findsOneWidget);
-      final filter = find.byKey(const ValueKey('desktop-order-more-filters'));
-      if (filter.evaluate().isNotEmpty) {
-        await t.tap(filter);
-        await t.pumpAndSettle();
-        expect(find.text('加急'), findsOneWidget);
-        await t.tap(find.widgetWithText(FilterChip, '加急'));
-        await t.pumpAndSettle();
-        expect(c.active.task.urgentOnly, true);
-        expect(find.byKey(ValueKey('desktop-order-$order')), findsNothing);
-        await t.tap(find.widgetWithText(FilterChip, '加急'));
-        await t.pumpAndSettle();
-        expect(c.active.task.urgentOnly, false);
-        await t.tap(filter);
-        await t.pumpAndSettle();
-        expect(find.text('加急'), findsNothing);
-      }
+      expect(find.byKey(const ValueKey('desktop-order-view-tabs')),
+          findsOneWidget);
+      await t.tap(find.widgetWithText(FilterChip, '加急'));
+      await t.pumpAndSettle();
+      expect(c.active.task.urgentOnly, true);
+      expect(find.byKey(ValueKey('desktop-order-$order')), findsNothing);
+      await t.tap(find.widgetWithText(FilterChip, '加急'));
+      await t.pumpAndSettle();
+      expect(c.active.task.urgentOnly, false);
       if (width == 1440) {
         await prefs.setAppearance(choice: DesktopThemeChoice.dark);
         await t.pumpAndSettle();

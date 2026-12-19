@@ -1,10 +1,15 @@
+import 'desktop_right_transition.dart';
+import 'desktop_order_components.dart';
+import 'desktop_source_orders.dart';
+import 'package:qrscan_windows/data/daos/order_dao.dart';
+import 'desktop_picking_summary.dart';
+import 'desktop_select.dart';
 import 'desktop_status_badge.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:qrscan_windows/data/app_database.dart';
-import 'package:qrscan_windows/data/daos/order_dao.dart';
 import 'desktop_canvas.dart';
 import 'desktop_order_detail.dart';
 import 'desktop_data.dart';
@@ -49,10 +54,46 @@ class DesktopDashboard extends StatefulWidget {
 
 class _DesktopDashboardState extends State<DesktopDashboard> {
   late Future<DesktopOverview> _overview;
+  StreamSubscription<Object?>? _changes;
+  int _liveRevision = 0;
+  late DateTimeRange? _overviewRange;
+  DateTimeRange? get _range => _overviewRange;
+  void _reloadOverview() {
+    _overview = DesktopData(widget.database).overview(range: _range);
+    _liveRevision++;
+  }
+
+  void _watchOverview() {
+    _changes?.cancel();
+    _changes = widget.database
+        .customSelect('SELECT COUNT(*) AS n FROM orders', readsFrom: {
+          widget.database.orders,
+          widget.database.orderItems,
+          widget.database.stockMovements,
+          widget.database.batches,
+          widget.database.products
+        })
+        .watch()
+        .listen((_) {
+          if (mounted) setState(_reloadOverview);
+        });
+  }
+
+  @override
+  void dispose() {
+    _changes?.cancel();
+    super.dispose();
+  }
+
   @override
   void initState() {
     super.initState();
-    _overview = DesktopData(widget.database).overview();
+    final day = desktopDay(DateTime.now());
+    _overviewRange = widget.taskContext?.dateRange ??
+        DateTimeRange(
+            start: DateTime(day.year, day.month, day.day - 6), end: day);
+    _reloadOverview();
+    _watchOverview();
   }
 
   @override
@@ -60,20 +101,55 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.database != widget.database ||
         oldWidget.refreshToken != widget.refreshToken) {
-      _overview = DesktopData(widget.database).overview();
+      _reloadOverview();
+      if (oldWidget.database != widget.database) _watchOverview();
     }
   }
 
   @override
-  Widget build(BuildContext context) => DesktopCanvas(
-      workspace: widget.workspace,
-      componentBuilder: (config) {
-        if (['order-workbench', 'order-trend', 'month-total', 'flow-trend']
-            .contains(config.type)) {
-          return _body(config);
-        }
-        return SingleChildScrollView(child: _body(config));
-      });
+  Widget build(BuildContext context) =>
+      Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+            child: Wrap(
+                key: const ValueKey('desktop-overview-dates'),
+                spacing: 24,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  DesktopDateControl(
+                      allowAll: false,
+                      value: _range,
+                      label: '统计日期',
+                      onChanged: (r) => setState(() {
+                            _overviewRange = r;
+                            widget.taskContext?.dateRange = r;
+                            _reloadOverview();
+                          })),
+                  TextButton.icon(
+                      onPressed: widget.onNewOrder,
+                      icon: const Icon(Icons.add),
+                      label: const Text('新增订单')),
+                  IconButton(
+                      tooltip: '刷新概览',
+                      onPressed: () => setState(_reloadOverview),
+                      icon: const Icon(Icons.refresh))
+                ])),
+        Expanded(
+            child: DesktopCanvas(
+                workspace: widget.workspace,
+                componentBuilder: (config) {
+                  if ([
+                    'order-workbench',
+                    'order-trend',
+                    'month-total',
+                    'flow-trend'
+                  ].contains(config.type)) {
+                    return _body(config);
+                  }
+                  return SingleChildScrollView(child: _body(config));
+                }))
+      ]);
 
   void _open(String module, String source) {
     widget.workspace.selectedComponentId = source;
@@ -97,11 +173,13 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
               return Padding(
                   padding: const EdgeInsets.all(16),
                   child: Wrap(spacing: 24, runSpacing: 16, children: [
-                    _metric('实物库存（件）', data.inventoryPieces),
-                    _metric('冻结库存（箱）', data.frozenBoxes),
+                    _metric('实时库存 · 件', data.inventoryPieces),
+                    _metric('区间库存变化 · 件', data.inventoryChange),
                     if (config.type == 'summary') ...[
-                      _metric('今日订单', data.todayOrders),
-                      _metric('未完成订单', data.unfinishedOrders)
+                      _metric('新增订单', data.periodOrders),
+                      _metric('待拣货', data.pendingOrders),
+                      _metric('已拣待出库', data.pickedOrders),
+                      _metric('已出库', data.doneOrders)
                     ],
                     TextButton(
                         onPressed: () => _open('inventory', config.id),
@@ -111,7 +189,7 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
       case 'order-workbench':
         return _CanvasOrderPreview(
             database: widget.database,
-            range: widget.taskContext?.dateRange,
+            range: _range,
             onOpenOrder: (id) {
               widget.taskContext?.linkedOrderId = id;
               widget.taskContext?.selectedOrderId = id;
@@ -138,26 +216,34 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
       case 'order-status':
       case 'stock-ranking':
         return DesktopOperationalComponent(
-            key: ValueKey('${config.id}-${widget.refreshToken}'),
+            key: ValueKey(
+                '${config.id}-${widget.refreshToken}-$_liveRevision-$_range'),
             database: widget.database,
             type: config.type,
             onOpenOrders: () => _open('orders', config.id),
             onOpenInventory: () => _open('inventory', config.id));
       case 'time-tools':
         return DesktopDateControl(
+            allowAll: false,
             compact: widget.workspace.geometry(config).height < 540,
-            value: widget.taskContext?.dateRange,
-            label: '订单日期',
-            onChanged: (range) =>
-                setState(() => widget.taskContext?.dateRange = range));
+            value: _range,
+            label: '统计日期',
+            onChanged: (range) => setState(() {
+                  _overviewRange = range;
+                  widget.taskContext?.dateRange = range;
+                  _reloadOverview();
+                }));
       case 'date-range':
         return DesktopDatePanel(
           compact: widget.workspace.geometry(config).height < 540,
-          value: widget.taskContext?.dateRange,
+          allowAll: false,
+          value: _range,
           title: '日期范围',
           onApply: (range) {
             setState(() {
               widget.taskContext?.dateRange = range;
+              _overviewRange = range;
+              _reloadOverview();
             });
           },
         );
@@ -165,9 +251,11 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
       case 'month-total':
       case 'flow-trend':
         return _DesktopChart(
-            key: ValueKey('${config.id}-${widget.refreshToken}'),
+            key: ValueKey(
+                '${config.id}-${widget.refreshToken}-$_liveRevision-$_range'),
             database: widget.database,
-            config: config);
+            config: config,
+            range: _range);
       default:
         final module = desktopComponentModules[config.type];
         if (module != null) {
@@ -199,11 +287,13 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
   }
 
   Widget _metric(String label, int value) => SizedBox(
-      width: 180,
+      width: 140,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(label),
         const SizedBox(height: 8),
-        Text('$value', style: Theme.of(context).textTheme.headlineMedium)
+        Text('$value',
+            key: ValueKey('desktop-overview-value-$label'),
+            style: Theme.of(context).textTheme.headlineMedium)
       ]));
 }
 
@@ -239,8 +329,19 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
   int? _selected;
   int _offset = 0, _generation = 0, _detailRevision = 0;
   bool _loading = true, _failed = false;
-  String _view = 'orders';
-  bool _showFilters = false;
+  String _view = 'unpicked-view';
+  final _listScroll = ScrollController();
+  StreamSubscription<List<DesktopPickingRow>>? _unpickedSubscription,
+      _pickedSubscription;
+  List<DesktopPickingRow> _unpickedRows = [], _pickedRows = [];
+  bool _unpickedLoading = true,
+      _pickedLoading = true,
+      _summaryFailed = false,
+      _externalSelection = false;
+  int _summaryGeneration = 0;
+  Set<String> _summaryMerchants = {};
+  List<String> _merchantOptions = [];
+
   DesktopOrderSort _sort = DesktopOrderSort.unfinishedNewest;
   DesktopOrderRule _rule = DesktopOrderRule.all;
   bool _createdDate = true,
@@ -253,10 +354,11 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
     super.initState();
     final task = widget.taskContext;
     _contextGeneration = task?.databaseGeneration ?? 0;
-    _view = task?.orderView ?? 'orders';
+    _view = task?.orderView ?? 'unpicked-view';
+    if (_view == 'restock') _view = 'unpicked-view';
     _sort = DesktopOrderSort.values[task?.orderSort ?? 0];
     _rule = DesktopOrderRule.values[task?.orderRule ?? 0];
-    _createdDate = task?.orderCreatedDate ?? true;
+    _createdDate = task?.orderCreatedDate ?? false;
     _range = task?.linkedBatchId != null ? null : task?.dateRange;
     _urgentOnly = task?.urgentOnly ?? false;
     _exceptionOnly = task?.exceptionOnly ?? false;
@@ -267,6 +369,12 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
         : OrderStatus.values[task!.orderStatus!];
     _offset = task?.orderOffset ?? 0;
     _selected = widget.initialSelectedOrderId ?? task?.selectedOrderId;
+    if (_view == 'orders' && _selected == null && task?.linkedOrderId == null) {
+      _view = 'unpicked-view';
+    }
+    if (widget.initialSelectedOrderId != null || task?.linkedOrderId != null) {
+      _view = 'orders';
+    }
     _watch();
   }
 
@@ -287,6 +395,10 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
     _generation++;
     _debounce?.cancel();
     _subscription?.cancel();
+    _unpickedSubscription?.cancel();
+    _pickedSubscription?.cancel();
+    _summaryGeneration++;
+    _listScroll.dispose();
     _search.dispose();
     super.dispose();
   }
@@ -312,6 +424,7 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
 
   void _watch() {
     _rememberContext();
+    _watchSummaries();
     final generation = ++_generation;
     _subscription?.cancel();
     _loading = true;
@@ -335,7 +448,12 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
       setState(() {
         _rows = rows;
         _loading = false;
-        if (!rows.any((row) => row.id == _selected)) {
+        if (!_externalSelection &&
+            _selected != null &&
+            !rows.any((row) => row.id == _selected)) {
+          _selected = rows.firstOrNull?.id;
+        }
+        if (_selected == null && _view == 'orders') {
           _selected = rows.firstOrNull?.id;
         }
         _rememberContext();
@@ -377,95 +495,60 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
             Padding(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
                 child: _queryStrip(viewport.maxWidth)),
-            if (_showFilters)
-              Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-                  child: Wrap(
-                      spacing: 12,
-                      runSpacing: 8,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        for (final entry in [
-                          ('加急', _urgentOnly),
-                          ('异常', _exceptionOnly),
-                          ('含已拣商品', _pickedOnly)
-                        ])
-                          FilterChip(
-                              label: Text(entry.$1),
-                              selected: entry.$2,
-                              onSelected: (v) => setState(() {
-                                    if (entry.$1 == '加急') {
-                                      _urgentOnly = v;
-                                    } else if (entry.$1 == '异常') {
-                                      _exceptionOnly = v;
-                                    } else {
-                                      _pickedOnly = v;
-                                    }
-                                    _offset = 0;
-                                    _watch();
-                                  })),
-                        SizedBox(
-                            width: 180,
-                            child: DropdownButtonFormField<DesktopOrderRule>(
-                                initialValue: _rule,
-                                decoration:
-                                    const InputDecoration(labelText: '商品条件'),
-                                items: [
-                                  for (final v in DesktopOrderRule.values)
-                                    DropdownMenuItem(
-                                        value: v, child: Text(v.label))
-                                ],
-                                onChanged: (v) => setState(() {
-                                      _rule = v!;
-                                      _offset = 0;
-                                      _watch();
-                                    }))),
-                        SizedBox(
-                            width: 160,
-                            child: DropdownButtonFormField<bool>(
-                                initialValue: _createdDate,
-                                decoration:
-                                    const InputDecoration(labelText: '查询日期'),
-                                items: const [
-                                  DropdownMenuItem(
-                                      value: true, child: Text('创建日期')),
-                                  DropdownMenuItem(
-                                      value: false, child: Text('运单日期'))
-                                ],
-                                onChanged: (v) => setState(() {
-                                      _createdDate = v!;
-                                      _offset = 0;
-                                      _watch();
-                                    }))),
-                        DesktopDateControl(
-                            value: _range,
-                            label: _createdDate ? '创建日期' : '运单日期',
-                            onChanged: (r) => setState(() {
-                                  _range = r;
+            Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                child: Wrap(
+                    spacing: 12,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      for (final entry in [
+                        ('加急', _urgentOnly),
+                        ('异常', _exceptionOnly),
+                        ('含已拣商品', _pickedOnly)
+                      ])
+                        FilterChip(
+                            label: Text(entry.$1),
+                            selected: entry.$2,
+                            onSelected: (v) => setState(() {
+                                  if (entry.$1 == '加急') {
+                                    _urgentOnly = v;
+                                  } else if (entry.$1 == '异常') {
+                                    _exceptionOnly = v;
+                                  } else {
+                                    _pickedOnly = v;
+                                  }
                                   _offset = 0;
                                   _watch();
                                 })),
-                      ])),
-            if (_activeFilterCount > 0)
-              Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-                  child: Row(children: [
-                    Expanded(
-                        child: Text(_filterSummary,
-                            style: Theme.of(context).textTheme.bodySmall)),
-                    TextButton(
-                        onPressed: () => setState(() {
-                              _status = null;
-                              _range = null;
-                              _rule = DesktopOrderRule.all;
-                              _urgentOnly =
-                                  _exceptionOnly = _pickedOnly = false;
-                              _search.clear();
-                              _offset = 0;
-                              _watch();
-                            }),
-                        child: const Text('清空筛选'))
-                  ])),
+                      SizedBox(
+                          width: 160,
+                          child: DesktopSelect<DesktopOrderRule>(
+                              value: _rule,
+                              label: '商品条件',
+                              options: {
+                                for (final r in DesktopOrderRule.values)
+                                  r: r.label
+                              },
+                              onChanged: (r) => setState(() {
+                                    _rule = r;
+                                    _offset = 0;
+                                    _watch();
+                                  }))),
+                      DesktopDateControl(
+                          createdDate: _createdDate,
+                          onDateBasisChanged: (v) => _createdDate = v,
+                          value: _range,
+                          label: _createdDate ? '创建日期' : '运单日期',
+                          onChanged: (r) => setState(() {
+                                _range = r;
+                                _offset = 0;
+                                _watch();
+                              })),
+                      if (_activeFilterCount > 0)
+                        TextButton(
+                            onPressed: _clearQuery, child: const Text('清空筛选')),
+                    ])),
             Expanded(
                 child: Padding(
                     padding: const EdgeInsets.fromLTRB(20, 0, 20, 0),
@@ -543,19 +626,6 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
                       _offset = 0;
                       _watch();
                     })),
-            PopupMenuButton<String>(
-                tooltip: '商品汇总',
-                initialValue: _view,
-                onSelected: (v) => setState(() {
-                      _view = v;
-                      _rememberContext();
-                    }),
-                itemBuilder: (_) => const [
-                      PopupMenuItem(value: 'orders', child: Text('运单列表')),
-                      PopupMenuItem(value: 'restock', child: Text('待补货汇总')),
-                      PopupMenuItem(value: 'picked-view', child: Text('已拣汇总'))
-                    ],
-                icon: const Icon(Icons.view_list_outlined, size: 20)),
             if (widget.taskContext?.linkedOrderId != null ||
                 widget.taskContext?.linkedBatchId != null)
               InputChip(
@@ -570,14 +640,6 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
                         _offset = 0;
                         _watch();
                       })),
-            OutlinedButton.icon(
-                key: const ValueKey('desktop-order-more-filters'),
-                onPressed: () => setState(() => _showFilters = !_showFilters),
-                icon: Icon(_showFilters ? Icons.expand_less : Icons.tune,
-                    size: 18),
-                label: Text(_activeFilterCount == 0
-                    ? '筛选'
-                    : '筛选 ($_activeFilterCount)')),
           ]));
 
   Widget _workArea() {
@@ -596,37 +658,18 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
                         fontSize: 15, fontWeight: FontWeight.w600)),
                 const SizedBox(width: 8),
                 Expanded(
-                    child: PopupMenuButton<DesktopOrderSort>(
+                    child: DesktopSelect<DesktopOrderSort>(
                         key: const ValueKey('desktop-list-sort'),
-                        tooltip: '订单排序',
-                        initialValue: _sort,
-                        onSelected: (s) => setState(() {
-                              _sort = s;
+                        value: _sort,
+                        label: '订单排序',
+                        options: {
+                          for (final v in DesktopOrderSort.values) v: v.label
+                        },
+                        onChanged: (v) => setState(() {
+                              _sort = v;
                               _offset = 0;
                               _watch();
-                            }),
-                        itemBuilder: (_) => [
-                              for (final s in DesktopOrderSort.values)
-                                CheckedPopupMenuItem(
-                                    value: s,
-                                    checked: s == _sort,
-                                    child: Text(s.label))
-                            ],
-                        child: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 10),
-                            child: Row(
-                                mainAxisAlignment: MainAxisAlignment.end,
-                                children: [
-                                  const Icon(Icons.sort, size: 18),
-                                  const SizedBox(width: 6),
-                                  Flexible(
-                                      child: Text(_sort.label,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style:
-                                              const TextStyle(fontSize: 14))),
-                                  const Icon(Icons.expand_more, size: 18)
-                                ]))))
+                            })))
               ])),
           const Divider(height: 1),
           Expanded(
@@ -639,29 +682,90 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
                           : _list()),
         ]));
     final selected = _selected;
-    final detail = _view != 'orders'
-        ? _aggregates()
-        : selected == null
-            ? const Center(child: Text('请选择订单，或调整查询条件'))
-            : DesktopOrderDetail(
-                key: ValueKey('native-detail-$_selected-$_detailRevision'),
-                database: widget.database,
-                onOpenBatch: widget.onOpenBatch,
-                task: widget.taskContext,
-                orderId: selected,
-                onFinished: (deleted) => _onOrderFinished(selected, deleted));
+    final detail = selected == null
+        ? const Center(child: Text('选择左侧订单查看详情'))
+        : DesktopOrderDetail(
+            key: ValueKey('native-detail-$_selected-$_detailRevision'),
+            database: widget.database,
+            onOpenBatch: widget.onOpenBatch,
+            task: widget.taskContext,
+            orderId: selected,
+            onFinished: (deleted) => _onOrderFinished(selected, deleted));
+    final right = Material(
+        key: const ValueKey('desktop-right-workspace'),
+        color: colors.surface,
+        borderRadius: BorderRadius.circular(10),
+        clipBehavior: Clip.antiAlias,
+        child:
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: DesktopOrderViewTabs(
+                  key: const ValueKey('desktop-order-view-tabs'),
+                  value: _view,
+                  unpickedBoxes:
+                      _unpickedRows.fold<int>(0, (n, r) => n + r.boxes),
+                  pickedBoxes: _pickedRows.fold<int>(0, (n, r) => n + r.boxes),
+                  hasOrder: selected != null,
+                  onChanged: (v) => setState(() {
+                        _view = v;
+                        _rememberContext();
+                      }))),
+          const Divider(height: 1),
+          Expanded(
+              child: DesktopRightTransition(
+                  mode: _view,
+                  child: IndexedStack(
+                      index: _view == 'unpicked-view'
+                          ? 0
+                          : _view == 'picked-view'
+                              ? 1
+                              : 2,
+                      children: [
+                        DesktopPickingSummary(
+                            key: const ValueKey('right-unpicked'),
+                            picked: false,
+                            rows: _unpickedRows,
+                            loading: _unpickedLoading,
+                            failed: _summaryFailed,
+                            merchantOptions: _merchantOptions,
+                            selectedMerchants: _summaryMerchants,
+                            onMerchantsChanged: (v) => setState(() {
+                                  _summaryMerchants = v;
+                                  _watchSummaries();
+                                }),
+                            onOpenOrders: _openSummaryOrders),
+                        DesktopPickingSummary(
+                            key: const ValueKey('right-picked'),
+                            picked: true,
+                            rows: _pickedRows,
+                            loading: _pickedLoading,
+                            failed: _summaryFailed,
+                            onOpenOrders: _openSummaryOrders),
+                        detail
+                      ])))
+        ]));
     return LayoutBuilder(builder: (context, c) {
-      if (c.maxWidth < 820) {
+      final content = Align(
+          alignment: Alignment.topLeft,
+          child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1120),
+              child: SizedBox(
+                  key: const ValueKey('desktop-right-content'),
+                  width: double.infinity,
+                  height: double.infinity,
+                  child: right)));
+      if (c.maxWidth < 580) {
         return Column(children: [
-          SizedBox(height: c.maxHeight < 500 ? 150 : 230, child: list),
+          SizedBox(height: 150, child: list),
           const SizedBox(height: 12),
-          Expanded(child: detail)
+          Expanded(child: content)
         ]);
       }
       return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         SizedBox(width: c.maxWidth >= 1250 ? 328 : 300, child: list),
         const SizedBox(width: 16),
-        Expanded(child: detail)
+        Expanded(child: content)
       ]);
     });
   }
@@ -673,58 +777,103 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
       (_exceptionOnly ? 1 : 0) +
       (_pickedOnly ? 1 : 0) +
       (_rule == DesktopOrderRule.all ? 0 : 1);
-  String get _filterSummary => [
-        if (_status != null) desktopOrderStatus(_status!),
-        if (_range != null)
-          (_createdDate ? '创建日期 ' : '运单日期 ') + desktopRangeText(_range),
-        if (_urgentOnly) '加急',
-        if (_exceptionOnly) '异常',
-        if (_pickedOnly) '含已拣商品',
-        if (_rule != DesktopOrderRule.all) _rule.label
-      ].join(' · ');
-
-  Widget _aggregates() => FutureBuilder<List<OrderRestockAggregate>>(
-      future: OrderDao(widget.database).orderRestockAggregates(
-          status: _status,
-          dateRange: widget.taskContext?.dateRange,
-          urgentOnly: _urgentOnly,
-          pickedOnly: _view == 'picked-view',
-          unfinishedOnly: true),
-      builder: (context, s) {
-        if (s.hasError) return _error('汇总读取失败，请重试');
-        if (!s.hasData) return const Center(child: CircularProgressIndicator());
-        final rows = s.data!
-            .where((r) => [
-                  r.productCode,
-                  r.actualBatch,
-                  r.dateBatch,
-                  r.location ?? ''
-                ].join(' ').contains(_search.text.trim()))
-            .toList();
-        return Card(
-            margin: const EdgeInsets.all(12),
-            child: Column(children: [
-              Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Text(_view == 'picked-view' ? '已拣未完成商品' : '待补货商品')),
-              const Divider(height: 1),
-              Expanded(
-                  child: ListView.builder(
-                      itemCount: rows.length,
-                      itemBuilder: (context, i) {
-                        final r = rows[i];
-                        return ListTile(
-                            title: Text(
-                                '${r.productCode} · ${r.actualBatch} / ${r.dateBatch}'),
-                            subtitle: Text(
-                                '库位 ${r.location ?? '未填写'} · 需求 ${r.totalBoxes} 箱 · 实物 ${r.actualInventoryBoxes} 箱 · 预留后可用 ${r.availableAfterReserveBoxes} 箱'),
-                            trailing: const Icon(Icons.arrow_forward),
-                            onTap: widget.onOpenBatch == null
-                                ? null
-                                : () => widget.onOpenBatch!(r.batchId));
-                      })),
-            ]));
+  void _clearQuery() => setState(() {
+        _status = null;
+        _range = null;
+        _rule = DesktopOrderRule.all;
+        _urgentOnly = _exceptionOnly = _pickedOnly = false;
+        _search.clear();
+        _offset = 0;
+        _watch();
       });
+
+  void _watchSummaries() {
+    final generation = ++_summaryGeneration;
+    _unpickedSubscription?.cancel();
+    _pickedSubscription?.cancel();
+    _unpickedLoading = _pickedLoading = true;
+    _summaryFailed = false;
+    Stream<List<DesktopPickingRow>> query(bool picked) =>
+        DesktopData(widget.database).watchPickingSummary(
+            picked: picked,
+            search: _search.text,
+            rule: _rule,
+            status: _status,
+            range: _range,
+            urgentOnly: _urgentOnly,
+            exceptionOnly: _exceptionOnly,
+            pickedOnly: _pickedOnly,
+            batchId: widget.taskContext?.linkedBatchId,
+            orderId: widget.taskContext?.linkedOrderId,
+            unfinishedOnly:
+                picked && _range == null && _status != OrderStatus.done,
+            merchantNames: picked ? const [] : _summaryMerchants.toList());
+    void failed(Object e) {
+      if (mounted && generation == _summaryGeneration) {
+        setState(() {
+          _summaryFailed = true;
+          _unpickedLoading = _pickedLoading = false;
+        });
+      }
+    }
+
+    _unpickedSubscription = query(false).listen((rows) {
+      if (!mounted || generation != _summaryGeneration) return;
+      setState(() {
+        _unpickedRows = rows;
+        _unpickedLoading = false;
+        final options = rows.expand((r) => r.merchantNames).toSet();
+        if (_summaryMerchants.isNotEmpty) options.addAll(_merchantOptions);
+        _merchantOptions = options.toList()..sort();
+      });
+    }, onError: failed);
+    _pickedSubscription = query(true).listen((rows) {
+      if (mounted && generation == _summaryGeneration) {
+        setState(() {
+          _pickedRows = rows;
+          _pickedLoading = false;
+        });
+      }
+    }, onError: failed);
+  }
+
+  Future<void> _openSummaryOrders(DesktopPickingRow row) async {
+    final picked = _view == 'picked-view';
+    final future = OrderDao(widget.database)
+        .orderRestockWaybillLines(
+            productCode: row.productCode,
+            actualBatch: row.actualBatch,
+            dateBatch: row.dateBatch,
+            status: picked ? _status : (_status ?? OrderStatus.pending),
+            dateRange: _range,
+            unfinishedOnly:
+                picked && _range == null && _status != OrderStatus.done,
+            urgentOnly: _urgentOnly,
+            pickedOnly: picked,
+            merchantNames: picked ? const [] : _summaryMerchants.toList())
+        .then((lines) =>
+            lines.where((l) => row.orderIds.contains(l.orderId)).toList());
+    final id = await showDialog<int>(
+        context: context,
+        builder: (context) => DesktopSourceOrdersDialog(
+            row: row,
+            future: future,
+            onOpenBatch: widget.onOpenBatch == null
+                ? null
+                : () {
+                    Navigator.pop(context);
+                    widget.onOpenBatch!(row.batchId);
+                  }));
+    if (id != null && mounted) {
+      setState(() {
+        _view = 'orders';
+        _selected = id;
+        _externalSelection = true;
+        _detailRevision++;
+        _rememberContext();
+      });
+    }
+  }
 
   void _onOrderFinished(int orderId, bool deleted) {
     // A watched deletion may already have selected the next row. Do not
@@ -734,6 +883,7 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
     }
     setState(() {
       if (deleted) {
+        _externalSelection = false;
         _selected = _rows.where((row) => row.id != orderId).firstOrNull?.id;
       }
       _detailRevision++;
@@ -741,6 +891,8 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
   }
 
   Widget _list() => ListView.builder(
+      key: const ValueKey('desktop-order-list'),
+      controller: _listScroll,
       padding: const EdgeInsets.all(8),
       itemCount: _rows.length,
       itemBuilder: (context, i) {
@@ -762,6 +914,8 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
                     key: ValueKey('desktop-order-${row.id}'),
                     onTap: () => setState(() {
                           _selected = row.id;
+                          _externalSelection = false;
+                          _view = 'orders';
                           _rememberContext();
                         }),
                     child: Padding(
@@ -812,9 +966,10 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
 
 class _DesktopChart extends StatefulWidget {
   const _DesktopChart(
-      {super.key, required this.database, required this.config});
+      {super.key, required this.database, required this.config, this.range});
   final AppDatabase database;
   final DesktopWidgetConfig config;
+  final DateTimeRange? range;
   @override
   State<_DesktopChart> createState() => _DesktopChartState();
 }
@@ -839,8 +994,11 @@ class _DesktopChartState extends State<_DesktopChart> {
     }
   }
 
-  void _load() => _future = DesktopData(widget.database)
-      .chart(monthly: _monthly, count: _monthly ? 6 : 7);
+  void _load() => _future = DesktopData(widget.database).chart(
+      monthly: _monthly,
+      count: _monthly ? 6 : 7,
+      range: widget.range,
+      createdDate: !_flow);
   @override
   Widget build(BuildContext context) => FutureBuilder<List<DesktopChartPoint>>(
       future: _future,
@@ -863,8 +1021,12 @@ class _DesktopChartState extends State<_DesktopChart> {
                             _flow
                                 ? '入库 / 出库（箱）'
                                 : _monthly
-                                    ? '最近 6 个月 · 订单量'
-                                    : '最近 7 天 · 订单量',
+                                    ? (widget.range == null
+                                        ? '最近 6 个月 · 订单量'
+                                        : '${desktopRangeText(widget.range)} · 订单量')
+                                    : (widget.range == null
+                                        ? '最近 7 天 · 订单量'
+                                        : '${desktopRangeText(widget.range)} · 订单量'),
                             style: Theme.of(context).textTheme.bodySmall)),
                     IconButton(
                         tooltip: '统计明细',
@@ -999,8 +1161,8 @@ class _CanvasOrderPreviewState extends State<_CanvasOrderPreview> {
   @override
   void initState() {
     super.initState();
-    _stream =
-        DesktopData(widget.database).watchOrders(limit: 6, range: widget.range);
+    _stream = DesktopData(widget.database)
+        .watchOrders(limit: 6, range: widget.range, createdDate: true);
   }
 
   @override
@@ -1008,7 +1170,7 @@ class _CanvasOrderPreviewState extends State<_CanvasOrderPreview> {
     super.didUpdateWidget(old);
     if (old.database != widget.database || old.range != widget.range) {
       _stream = DesktopData(widget.database)
-          .watchOrders(limit: 6, range: widget.range);
+          .watchOrders(limit: 6, range: widget.range, createdDate: true);
     }
   }
 

@@ -53,7 +53,7 @@ class DesktopShell extends StatefulWidget {
 }
 
 const _modules = <String, (String, IconData)>{
-  'home': ('控制台', Icons.dashboard_customize_outlined),
+  'home': ('概览', Icons.dashboard_customize_outlined),
   'orders': ('订单信息', Icons.receipt_long_outlined),
   'order-list': ('订单信息', Icons.list_alt_outlined),
   'inventory': ('库存', Icons.inventory_2_outlined),
@@ -198,7 +198,7 @@ class _DesktopShellState extends State<DesktopShell> {
                                     label: Text(
                                         _workspaces!.active.task.returnModule ==
                                                 null
-                                            ? '返回控制台'
+                                            ? '返回概览'
                                             : '返回来源'))),
                           Expanded(
                               child: _importing && _module != 'transfer'
@@ -245,7 +245,7 @@ class _DesktopShellState extends State<DesktopShell> {
                                 size: 22, color: colors.primary),
                             if (wide) ...[
                               const SizedBox(width: 10),
-                              const Text('洁美',
+                              const Text('洁美管家',
                                   style: TextStyle(
                                       fontSize: 20,
                                       fontWeight: FontWeight.w600))

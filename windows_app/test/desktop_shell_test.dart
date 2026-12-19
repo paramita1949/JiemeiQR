@@ -176,6 +176,7 @@ void main() {
             .widget<DesktopOrderDetail>(find.byType(DesktopOrderDetail))
             .orderId,
         first);
+    await tester.ensureVisible(find.byTooltip('删除订单'));
     await tester.tap(find.byTooltip('删除订单'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, '删除'));

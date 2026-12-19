@@ -1,3 +1,4 @@
+import 'desktop_navigation_helper.dart';
 import 'package:drift/drift.dart' hide Column;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -214,7 +215,7 @@ void main() {
       'order add item searchable no dialog failed input then saves reserve only',
       (t) async {
     await start(t);
-    await t.tap(find.byKey(const ValueKey('desktop-nav-orders')));
+    await navigateDesktop(t, 'orders');
     await t.pumpAndSettle();
     await t.tap(find.text('新增产品'));
     await t.pumpAndSettle();
@@ -244,7 +245,7 @@ void main() {
       'order item draft survives switch and cancel without adding records',
       (t) async {
     await start(t);
-    await t.tap(find.byKey(const ValueKey('desktop-nav-orders')));
+    await navigateDesktop(t, 'orders');
     await t.pumpAndSettle();
     await t.tap(find.text('新增产品'));
     await t.pumpAndSettle();
@@ -281,7 +282,7 @@ void main() {
         boxesPerBoard: 40,
         piecesPerBox: 12));
     await start(t);
-    await t.tap(find.byKey(const ValueKey('desktop-nav-orders')));
+    await navigateDesktop(t, 'orders');
     await t.pumpAndSettle();
     await t.tap(find.byTooltip('编辑商品数量'));
     await t.pumpAndSettle();

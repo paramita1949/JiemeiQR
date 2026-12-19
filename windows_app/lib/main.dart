@@ -59,7 +59,7 @@ class _QrScanAppState extends State<QrScanApp> {
 
   Widget _buildApp(DesktopPreferences? preferences) {
     return MaterialApp(
-      title: '洁美',
+      title: '洁美管家',
       debugShowCheckedModeBanner: false,
       theme: preferences?.theme ?? AppTheme.light(),
       darkTheme: preferences?.darkTheme,

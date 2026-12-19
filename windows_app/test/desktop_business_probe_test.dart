@@ -27,7 +27,7 @@ void main() {
             is IconButton;
     await t.tap(find.byKey(const ValueKey('desktop-nav-orders')));
     await t.pumpAndSettle();
-    await t.tap(find.byKey(const ValueKey('desktop-order-more-filters')));
+    expect(find.text('加急'),findsOneWidget);
     await t.pumpAndSettle();
     final dates = find.byType(DesktopDatePanel).evaluate().isNotEmpty;
     await t.tap(find.byKey(const ValueKey('desktop-nav-calendar')));

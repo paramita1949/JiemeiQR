@@ -31,13 +31,19 @@ class DesktopDatePanel extends StatefulWidget {
       this.onCancel,
       this.title = '日期范围',
       this.compact = false,
-      this.allowAll = true});
+      this.allowAll = true,
+      this.showInputs = true,
+      this.createdDate,
+      this.onDateBasisChanged});
   final DateTimeRange? value;
   final ValueChanged<DateTimeRange?> onApply;
   final VoidCallback? onCancel;
   final String title;
   final bool allowAll;
   final bool compact;
+  final bool showInputs;
+  final bool? createdDate;
+  final ValueChanged<bool>? onDateBasisChanged;
   @override
   State<DesktopDatePanel> createState() => _DesktopDatePanelState();
 }
@@ -111,41 +117,113 @@ class _DesktopDatePanelState extends State<DesktopDatePanel> {
     widget.onApply(DateTimeRange(start: start, end: end));
   }
 
-  Widget _compact(BuildContext context) => Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(widget.title, style: Theme.of(context).textTheme.bodySmall),
-            const SizedBox(height: 8),
-            Row(children: [
-              Expanded(
-                  child: TextField(
-                      key: const ValueKey('desktop-date-start'),
-                      controller: _start,
-                      decoration: const InputDecoration(
-                          labelText: '开始日期', hintText: 'YYYY-MM-DD'),
-                      onSubmitted: (_) => _apply())),
-              const SizedBox(width: 8),
-              Expanded(
-                  child: TextField(
-                      key: const ValueKey('desktop-date-end'),
-                      controller: _end,
-                      decoration: const InputDecoration(
-                          labelText: '结束日期', hintText: 'YYYY-MM-DD'),
-                      onSubmitted: (_) => _apply())),
-              IconButton(
-                  key: const ValueKey('desktop-date-apply'),
-                  tooltip: '应用日期',
-                  onPressed: _apply,
-                  icon: const Icon(Icons.check, size: 20)),
-            ]),
-            if (_error != null)
-              Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Text(_error!,
-                      style: TextStyle(
-                          color: Theme.of(context).colorScheme.error))),
-          ]);
+  Future<void> _calendar() async {
+    var basis = widget.createdDate ?? true;
+    var all = false;
+    final range = await showDateRangePicker(
+        context: context,
+        initialDateRange: _draft,
+        firstDate: DateTime(1900),
+        lastDate: DateTime(2200, 12, 31),
+        helpText: widget.title,
+        saveText: '应用',
+        cancelText: '取消',
+        builder: (context, child) => Center(
+            child: ConstrainedBox(
+                constraints:
+                    const BoxConstraints(maxWidth: 640, maxHeight: 680),
+                child: Material(
+                    borderRadius: BorderRadius.circular(16),
+                    clipBehavior: Clip.antiAlias,
+                    child: StatefulBuilder(
+                        builder: (context, update) => Column(children: [
+                              Padding(
+                                  padding:
+                                      const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                                  child: Wrap(
+                                      spacing: 8,
+                                      runSpacing: 8,
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
+                                      children: [
+                                        if (widget.createdDate != null)
+                                          SegmentedButton<bool>(
+                                              showSelectedIcon: false,
+                                              segments: const [
+                                                ButtonSegment(
+                                                    value: true,
+                                                    label: Text('创建日期')),
+                                                ButtonSegment(
+                                                    value: false,
+                                                    label: Text('运单日期'))
+                                              ],
+                                              selected: {basis},
+                                              onSelectionChanged: (v) => update(
+                                                  () => basis = v.first)),
+                                        for (final name in [
+                                          '今天',
+                                          '昨日',
+                                          '近7天',
+                                          '本月',
+                                          if (widget.allowAll) '全部'
+                                        ])
+                                          TextButton(
+                                              key: ValueKey(
+                                                  'desktop-date-preset-$name'),
+                                              onPressed: () {
+                                                _quick(name);
+                                                all = name == '全部';
+                                                Navigator.pop(context, _draft);
+                                              },
+                                              child: Text(name))
+                                      ])),
+                              Expanded(child: child!)
+                            ]))))));
+    if (mounted && (range != null || all)) {
+      setState(() => _set(range));
+      widget.onDateBasisChanged?.call(basis);
+      widget.onApply(range);
+    }
+  }
+
+  String get _shortRange {
+    final r = widget.value;
+    if (r == null) return '${widget.title} · 全部';
+    String short(DateTime d) =>
+        r.start.year == r.end.year ? '${d.month}/${d.day}' : desktopDate(d);
+    final day = desktopDay(DateTime.now());
+    var preset = '';
+    if (r.start == day && r.end == day) preset = '今天 · ';
+    if (r.start == DateTime(day.year, day.month, day.day - 6) && r.end == day) {
+      preset = '近7天 · ';
+    }
+    if (r.start == DateTime(day.year, day.month) && r.end == day) {
+      preset = '本月 · ';
+    }
+    final prefix = widget.createdDate == null
+        ? ''
+        : widget.createdDate!
+            ? '创建 · '
+            : '运单 · ';
+    return '$prefix$preset${short(r.start)}${r.start == r.end ? '' : ' — ${short(r.end)}'}';
+  }
+
+  Widget _compact(BuildContext context) => Tooltip(
+      message: '${widget.title}：${desktopRangeText(widget.value)}',
+      child: OutlinedButton.icon(
+          key: const ValueKey('desktop-date-calendar'),
+          onPressed: _calendar,
+          style: OutlinedButton.styleFrom(
+              minimumSize: const Size(0, 40),
+              alignment: Alignment.centerLeft,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8))),
+          icon: const Icon(Icons.calendar_month_outlined, size: 20),
+          label: Text(_shortRange,
+              key: const ValueKey('desktop-date-range-label'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis)));
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -181,25 +259,27 @@ class _DesktopDatePanelState extends State<DesktopDatePanel> {
                                     child: Text(name))
                             ]),
                             const SizedBox(height: 12),
-                            Row(children: [
-                              Expanded(
-                                  child: TextField(
-                                      key: const ValueKey('desktop-date-start'),
-                                      controller: _start,
-                                      decoration: const InputDecoration(
-                                          labelText: '开始日期',
-                                          hintText: 'YYYY-MM-DD'),
-                                      onSubmitted: (_) => _apply())),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                  child: TextField(
-                                      key: const ValueKey('desktop-date-end'),
-                                      controller: _end,
-                                      decoration: const InputDecoration(
-                                          labelText: '结束日期',
-                                          hintText: 'YYYY-MM-DD'),
-                                      onSubmitted: (_) => _apply()))
-                            ]),
+                            if (widget.showInputs)
+                              Row(children: [
+                                Expanded(
+                                    child: TextField(
+                                        key: const ValueKey(
+                                            'desktop-date-start'),
+                                        controller: _start,
+                                        decoration: const InputDecoration(
+                                            labelText: '开始日期',
+                                            hintText: 'YYYY-MM-DD'),
+                                        onSubmitted: (_) => _apply())),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                    child: TextField(
+                                        key: const ValueKey('desktop-date-end'),
+                                        controller: _end,
+                                        decoration: const InputDecoration(
+                                            labelText: '结束日期',
+                                            hintText: 'YYYY-MM-DD'),
+                                        onSubmitted: (_) => _apply()))
+                              ]),
                             if (_error != null)
                               Padding(
                                   padding: const EdgeInsets.only(top: 8),
@@ -275,16 +355,29 @@ class DesktopDateControl extends StatelessWidget {
       {super.key,
       required this.value,
       required this.onChanged,
+      this.allowAll = true,
       this.compact = true,
-      this.label = '日期范围'});
+      this.label = '日期范围',
+      this.createdDate,
+      this.onDateBasisChanged});
   final DateTimeRange? value;
   final ValueChanged<DateTimeRange?> onChanged;
   final String label;
   final bool compact;
+  final bool? createdDate;
+  final ValueChanged<bool>? onDateBasisChanged;
+  final bool allowAll;
   @override
   Widget build(BuildContext context) => SizedBox(
       key: const ValueKey('desktop-date-control'),
-      width: 320,
+      width: compact ? 260 : 360,
       child: DesktopDatePanel(
-          value: value, title: label, compact: compact, onApply: onChanged));
+          value: value,
+          title: label,
+          compact: compact,
+          allowAll: allowAll,
+          showInputs: false,
+          createdDate: createdDate,
+          onDateBasisChanged: onDateBasisChanged,
+          onApply: onChanged));
 }

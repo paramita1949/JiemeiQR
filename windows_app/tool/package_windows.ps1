@@ -12,14 +12,14 @@ if (-not $NoBuild) {
     try { & $flutter build windows --release; if ($LASTEXITCODE -ne 0) { throw 'Windows release build failed' } } finally { Pop-Location }
 }
 $release = Join-Path $app 'build/windows/x64/runner/Release'
-if (-not (Test-Path -LiteralPath (Join-Path $release 'jiemei_windows.exe'))) { throw 'Missing release EXE' }
+if (-not (Test-Path -LiteralPath (Join-Path $release '洁美管家.exe'))) { throw 'Missing release EXE' }
 if (-not (Test-Path -LiteralPath (Join-Path $release 'data/app.so'))) { throw 'Missing AOT data/app.so' }
 if (-not (Test-Path -LiteralPath (Join-Path $release 'flutter_windows.dll'))) { throw 'Missing Flutter runtime' }
 New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
-$name = "jiemei-windows-v$version-x64"
+$name = "洁美管家-Windows-v$version-x64"
 $stage = Join-Path $OutputDirectory ($name + '-' + [Guid]::NewGuid().ToString('N').Substring(0,8))
 New-Item -ItemType Directory -Path $stage | Out-Null
-Get-ChildItem -LiteralPath $release -Force | Copy-Item -Destination $stage -Recurse
+Get-ChildItem -LiteralPath $release -Force | Where-Object { $_.Name -ne 'jiemei_windows.exe' } | Copy-Item -Destination $stage -Recurse
 # Use Microsoft's redistributable CRT, never developer debug DLLs.
 $vswhere = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Microsoft Visual Studio/Installer/vswhere.exe'
 $crt = $null
@@ -40,9 +40,9 @@ if ($crt) {
     }
 }
 $notes = @"
-洁美 Windows 电脑版 $version (x64)
+洁美管家 Windows 电脑版 $version (x64)
 
-解压整个压缩包，双击 jiemei_windows.exe。不要只复制 EXE；data 和全部 DLL 必须放在同一目录。
+解压整个压缩包，双击 洁美管家.exe。不要只复制 EXE；data 和全部 DLL 必须放在同一目录。
 系统：Windows 10/11 x64。若提示缺少 VC++ DLL，请安装微软官方 Visual C++ 2015-2022 x64 Redistributable。
 数据：系统 Documents 下 JiemeiQR 子目录，不在程序安装目录；不要覆盖或删除用户数据。
 默认 C 组件模板（标签名可自定义），主题及组件设置与业务快照分开。扫码枪按键盘输入、回车确认；Windows 图片由本地文件选择。
@@ -54,7 +54,7 @@ Windows 不执行 Android APK 安装或 Android 定位/围栏/下班通知；已
 程序未经代码签名，可能有 SmartScreen 提示；不要关闭系统安全软件。
 "@
 Set-Content -LiteralPath (Join-Path $stage '使用说明.txt') -Value $notes -Encoding utf8
-[IO.File]::WriteAllText((Join-Path $stage '启动洁美.cmd'),([string]::Join([Environment]::NewLine,@('@echo off','start "" "%~dp0jiemei_windows.exe"'))),[Text.Encoding]::ASCII)
+[IO.File]::WriteAllText((Join-Path $stage '启动洁美.cmd'),([string]::Join([Environment]::NewLine,@('@echo off','start "" "%~dp0洁美管家.exe"'))),[Text.Encoding]::ASCII)
 Copy-Item -LiteralPath (Join-Path $app 'tool/WINDOWS_GUIDE.md') -Destination (Join-Path $stage '电脑版使用指南.md')
 $manifest = Get-ChildItem -LiteralPath $stage -File -Recurse | Sort-Object FullName | ForEach-Object {
     [PSCustomObject]@{path=[IO.Path]::GetRelativePath($stage,$_.FullName).Replace('\','/');bytes=$_.Length;sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()}

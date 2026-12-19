@@ -1,3 +1,4 @@
+import 'desktop_navigation_helper.dart';
 import 'package:drift/drift.dart' hide Column;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -240,7 +241,7 @@ void main() {
     final titleY =
         t.getTopLeft(find.byKey(const ValueKey('desktop-workspace-c'))).dy;
     expect((t.getTopLeft(edit).dy - titleY).abs(), lessThan(12));
-    await t.tap(find.byKey(const ValueKey('desktop-nav-orders')));
+    await navigateDesktop(t, 'orders');
     await t.pumpAndSettle();
     expect(
         find.byWidgetPredicate(
@@ -250,11 +251,12 @@ void main() {
     await t.enterText(find.byType(TextField).first, '北区');
     await t.pumpAndSettle();
     expect(find.byKey(ValueKey('desktop-order-$order')), findsOneWidget);
-    await t.tap(find.byTooltip('商品汇总'));
+    expect(
+        find.byKey(const ValueKey('desktop-order-view-tabs')), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('desktop-right-tab-unpicked-view')));
     await t.pumpAndSettle();
-    await t.tap(find.text('待补货汇总'));
-    await t.pumpAndSettle();
-    expect(find.text('待补货商品'), findsOneWidget);
+    expect(
+        find.byKey(const ValueKey('desktop-unpicked-board')), findsOneWidget);
     expect(t.takeException(), null);
     await t.pumpWidget(const SizedBox.shrink());
     await t.pumpAndSettle();
@@ -278,9 +280,9 @@ void main() {
             onPrepareImport: () async {},
             onImportCompleted: ({bool seedIfEmpty = false}) async {})));
     await t.pumpAndSettle();
-    await t.tap(find.byKey(const ValueKey('desktop-nav-orders')));
+    await navigateDesktop(t, 'orders');
     await t.pumpAndSettle();
-    await t.tap(find.widgetWithText(FilledButton, '编辑订单'));
+    await t.tap(find.byTooltip('编辑订单'));
     await t.pumpAndSettle();
     await t.enterText(
         find.byKey(const ValueKey('desktop-header-merchant')), '未提交草稿');

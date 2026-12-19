@@ -1,3 +1,4 @@
+import 'package:qrscan_windows/data/daos/order_dao.dart';
 import 'package:drift/drift.dart';
 import 'package:flutter/material.dart' show DateTimeRange;
 import 'desktop_dates.dart';
@@ -38,7 +39,17 @@ class DesktopOverview {
       {required this.inventoryPieces,
       required this.frozenBoxes,
       required this.todayOrders,
-      required this.unfinishedOrders});
+      required this.unfinishedOrders,
+      this.periodOrders = 0,
+      this.pendingOrders = 0,
+      this.pickedOrders = 0,
+      this.doneOrders = 0,
+      this.inventoryChange = 0});
+  final int periodOrders,
+      pendingOrders,
+      pickedOrders,
+      doneOrders,
+      inventoryChange;
   final int inventoryPieces;
   final int frozenBoxes;
   final int todayOrders;
@@ -59,6 +70,35 @@ class DesktopChartPoint {
   final int orders;
   final int inbound;
   final int outbound;
+}
+
+class DesktopPickingRow {
+  const DesktopPickingRow(
+      {required this.productCode,
+      required this.productName,
+      required this.batchId,
+      required this.actualBatch,
+      required this.dateBatch,
+      required this.boxes,
+      required this.pieces,
+      required this.orderIds,
+      this.location,
+      this.boxesPerBoard = 1,
+      this.batchCodeVariants = const [],
+      this.availableAfterReserveBoxes = 0,
+      this.actualInventoryBoxes = 0,
+      this.merchantNames = const []});
+  final String productCode, productName, actualBatch, dateBatch;
+  final int batchId,
+      boxes,
+      pieces,
+      boxesPerBoard,
+      availableAfterReserveBoxes,
+      actualInventoryBoxes;
+  final String? location;
+  final List<int> orderIds;
+  final List<String> batchCodeVariants, merchantNames;
+  String get key => '$productCode|$actualBatch|$dateBatch';
 }
 
 class DesktopOrderRow {
@@ -88,7 +128,8 @@ class DesktopData {
   DesktopData(this.database);
   final AppDatabase database;
 
-  Future<DesktopOverview> overview({DateTime? now}) async {
+  Future<DesktopOverview> overview(
+      {DateTime? now, DateTimeRange? range}) async {
     final today = now ?? DateTime.now();
     final start = DateTime(today.year, today.month, today.day);
     final row = await database.customSelect('''
@@ -103,36 +144,79 @@ class DesktopData {
     ], readsFrom: {
       database.orders
     }).getSingle();
+    final periodStart = range == null
+        ? DateTime(today.year, today.month, today.day - 6)
+        : desktopDay(range.start);
+    final periodEnd = range == null
+        ? DateTime(today.year, today.month, today.day + 1)
+        : DateTime(range.end.year, range.end.month, range.end.day + 1);
+    final period = await database.customSelect('''SELECT COUNT(*) AS total,
+      COALESCE(SUM(CASE WHEN status=0 THEN 1 ELSE 0 END),0) AS pending,
+      COALESCE(SUM(CASE WHEN status=1 THEN 1 ELSE 0 END),0) AS picked,
+      COALESCE(SUM(CASE WHEN status=2 THEN 1 ELSE 0 END),0) AS done
+      FROM orders WHERE created_at >= ? AND created_at < ?''', variables: [
+      Variable.withDateTime(periodStart),
+      Variable.withDateTime(periodEnd)
+    ], readsFrom: {
+      database.orders
+    }).getSingle();
     final stock = StockDao(database);
+    final atEnd = periodEnd.subtract(const Duration(seconds: 1));
+    final atStart = periodStart.subtract(const Duration(seconds: 1));
     return DesktopOverview(
       inventoryPieces: await stock.totalInventoryPiecesAt(today),
       frozenBoxes: await stock.totalFrozenBoxes(),
       todayOrders: row.read<int>('today'),
       unfinishedOrders: row.read<int>('unfinished'),
+      periodOrders: period.read<int>('total'),
+      pendingOrders: period.read<int>('pending'),
+      pickedOrders: period.read<int>('picked'),
+      doneOrders: period.read<int>('done'),
+      inventoryChange: await stock.totalInventoryPiecesAt(atEnd) -
+          await stock.totalInventoryPiecesAt(atStart),
     );
   }
 
   /// Explicit local calendar boundaries passed through Drift's DateTime
   /// variables avoid SQLite UTC strftime changing a local day/month.
   Future<List<DesktopChartPoint>> chart(
-      {DateTime? now, bool monthly = false, int count = 7}) async {
+      {DateTime? now,
+      bool monthly = false,
+      int count = 7,
+      DateTimeRange? range,
+      bool createdDate = false}) async {
     if (count < 1 || count > 36) throw RangeError.range(count, 1, 36);
     final date = now ?? DateTime.now();
-    final periods = List.generate(count, (index) {
-      final offset = index - count + 1;
-      final start = monthly
-          ? DateTime(date.year, date.month + offset)
-          : DateTime(date.year, date.month, date.day + offset);
-      final end = monthly
-          ? DateTime(start.year, start.month + 1)
-          : DateTime(start.year, start.month, start.day + 1);
-      return DesktopChartPoint(
-          start: start,
-          end: end,
-          label: monthly
-              ? '${start.year}-${start.month.toString().padLeft(2, '0')}'
-              : '${start.month}/${start.day}');
-    });
+    final List<DesktopChartPoint> periods;
+    if (range != null) {
+      final start = desktopDay(range.start),
+          end = DateTime(range.end.year, range.end.month, range.end.day + 1);
+      final days = end.difference(start).inDays;
+      if (days < 1) throw ArgumentError('Invalid date range');
+      count = days.clamp(1, 36);
+      periods = List.generate(count, (i) {
+        final a = start.add(Duration(days: (i * days / count).floor()));
+        final b = start.add(Duration(days: ((i + 1) * days / count).floor()));
+        return DesktopChartPoint(
+            start: a, end: b, label: '${a.month}/${a.day}');
+      });
+    } else {
+      periods = List.generate(count, (index) {
+        final offset = index - count + 1;
+        final start = monthly
+            ? DateTime(date.year, date.month + offset)
+            : DateTime(date.year, date.month, date.day + offset);
+        final end = monthly
+            ? DateTime(start.year, start.month + 1)
+            : DateTime(start.year, start.month, start.day + 1);
+        return DesktopChartPoint(
+            start: start,
+            end: end,
+            label: monthly
+                ? '${start.year}-${start.month.toString().padLeft(2, '0')}'
+                : '${start.month}/${start.day}');
+      });
+    }
     final placeholders = List.filled(count, '(?, ?, ?)').join(', ');
     final variables = <Variable>[];
     for (var index = 0; index < periods.length; index++) {
@@ -150,7 +234,7 @@ class DesktopData {
       order_counts AS (
         SELECT p.position, COUNT(o.id) AS orders
         FROM periods p LEFT JOIN orders o
-          ON o.order_date >= p.starts AND o.order_date < p.ends
+          ON o.${createdDate ? 'created_at' : 'order_date'} >= p.starts AND o.${createdDate ? 'created_at' : 'order_date'} < p.ends
         GROUP BY p.position
       ), flows AS (
         SELECT p.position,
@@ -185,14 +269,11 @@ class DesktopData {
     }));
   }
 
-  Stream<List<DesktopOrderRow>> watchOrders(
+  (List<String>, List<Variable>) _scope(
       {String search = '',
-      DesktopOrderSort sort = DesktopOrderSort.unfinishedNewest,
       DesktopOrderRule rule = DesktopOrderRule.all,
       bool createdDate = false,
       OrderStatus? status,
-      int offset = 0,
-      int limit = 50,
       DateTimeRange? range,
       bool urgentOnly = false,
       bool exceptionOnly = false,
@@ -251,6 +332,132 @@ class DesktopData {
         variables.add(Variable.withInt(batchId));
       }
     }
+    return (conditions, variables);
+  }
+
+  /// Mobile aggregation identity and stock calculations, adapted to a watched desktop query.
+  /// Date filtering intentionally uses the waybill date, not creation-time sorting.
+  Stream<List<DesktopPickingRow>> watchPickingSummary(
+      {required bool picked,
+      String search = '',
+      DesktopOrderRule rule = DesktopOrderRule.all,
+      bool createdDate = false,
+      OrderStatus? status,
+      DateTimeRange? range,
+      bool urgentOnly = false,
+      bool exceptionOnly = false,
+      bool pickedOnly = false,
+      int? batchId,
+      int? orderId,
+      bool unfinishedOnly = true,
+      List<String> merchantNames = const []}) {
+    final effectiveStatus = picked
+        ? (unfinishedOnly ? null : status)
+        : (status ?? OrderStatus.pending);
+    final (conditions, variables) = _scope(
+        search: search,
+        rule: rule,
+        createdDate: false,
+        status: effectiveStatus,
+        range: range,
+        urgentOnly: urgentOnly,
+        exceptionOnly: exceptionOnly,
+        pickedOnly: pickedOnly,
+        batchId: batchId,
+        orderId: orderId);
+    conditions.add('i.is_picked = ?');
+    variables.add(Variable.withBool(picked));
+    if (picked && unfinishedOnly) conditions.add('o.status != 2');
+    if (!picked && (status == OrderStatus.picked || status == OrderStatus.done)) {
+      conditions.add('0=1');
+    }
+    if (batchId != null) {
+      conditions.add('i.batch_id = ?');
+      variables.add(Variable.withInt(batchId));
+    }
+    if (merchantNames.isNotEmpty) {
+      conditions.add(
+          'o.merchant_name IN (${List.filled(merchantNames.length, '?').join(',')})');
+      variables.addAll(merchantNames.map(Variable.withString));
+    }
+    return database
+        .customSelect(
+            '''SELECT p.code,MAX(p.name) AS name,MIN(b.id) AS batch_id,b.actual_batch,b.date_batch,
+      SUM(i.boxes) AS boxes,SUM(i.boxes*i.pieces_per_box) AS pieces,GROUP_CONCAT(DISTINCT o.id) AS order_ids,
+      GROUP_CONCAT(DISTINCT o.merchant_name) AS merchants
+      FROM orders o JOIN order_items i ON i.order_id=o.id JOIN products p ON p.id=i.product_id JOIN batches b ON b.id=i.batch_id
+      WHERE ${conditions.join(' AND ')} GROUP BY p.code,b.actual_batch,b.date_batch ORDER BY p.code,b.date_batch,b.actual_batch''',
+            variables: variables,
+            readsFrom: {
+              database.orders,
+              database.orderItems,
+              database.products,
+              database.batches,
+              database.stockMovements
+            })
+        .watch()
+        .asyncMap((rows) async {
+      final mobile = await OrderDao(database).orderRestockAggregates(
+          status: picked ? status : (status ?? OrderStatus.pending),
+          dateRange: range,
+          unfinishedOnly: picked && unfinishedOnly,
+          urgentOnly: urgentOnly,
+          pickedOnly: picked,
+          merchantNames: merchantNames);
+      final byKey = {
+        for (final r in mobile) (r.productCode, r.actualBatch, r.dateBatch): r
+      };
+      return rows.where((r) => r.read<String>('code').isNotEmpty).map((r) {
+        final m = byKey[(
+          r.read<String>('code'),
+          r.read<String>('actual_batch'),
+          r.read<String>('date_batch')
+        )];
+        return DesktopPickingRow(
+            productCode: r.read<String>('code'),
+            productName: r.read<String>('name'),
+            batchId: m?.batchId ?? r.read<int>('batch_id'),
+            actualBatch: r.read<String>('actual_batch'),
+            dateBatch: r.read<String>('date_batch'),
+            boxes: r.read<int>('boxes'),
+            pieces: r.read<int>('pieces'),
+            orderIds:
+                r.read<String>('order_ids').split(',').map(int.parse).toList(),
+            location: m?.location,
+            boxesPerBoard: m?.boxesPerBoard ?? 1,
+            batchCodeVariants: m?.batchCodeVariants ?? const [],
+            availableAfterReserveBoxes: m?.availableAfterReserveBoxes ?? 0,
+            actualInventoryBoxes: m?.actualInventoryBoxes ?? 0,
+            merchantNames: r.read<String>('merchants').split(','));
+      }).toList();
+    });
+  }
+
+  Stream<List<DesktopOrderRow>> watchOrders(
+      {String search = '',
+      DesktopOrderSort sort = DesktopOrderSort.unfinishedNewest,
+      DesktopOrderRule rule = DesktopOrderRule.all,
+      bool createdDate = false,
+      OrderStatus? status,
+      int offset = 0,
+      int limit = 50,
+      DateTimeRange? range,
+      bool urgentOnly = false,
+      bool exceptionOnly = false,
+      bool pickedOnly = false,
+      int? batchId,
+      int? orderId}) {
+    final (conditions, variables) = _scope(
+        search: search,
+        rule: rule,
+        createdDate: createdDate,
+        status: status,
+        range: range,
+        urgentOnly: urgentOnly,
+        exceptionOnly: exceptionOnly,
+        pickedOnly: pickedOnly,
+        batchId: batchId,
+        orderId: orderId);
     variables.addAll([Variable.withInt(limit), Variable.withInt(offset)]);
     return database
         .customSelect(

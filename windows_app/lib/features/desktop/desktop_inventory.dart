@@ -216,50 +216,88 @@ class _DesktopInventoryState extends State<DesktopInventory> {
                       Card(
                           margin: EdgeInsets.zero,
                           child: Padding(
-                              padding: const EdgeInsets.all(12),
-                              child: Wrap(
-                                  spacing: 12,
-                                  runSpacing: 8,
-                                  crossAxisAlignment: WrapCrossAlignment.center,
-                                  children: [
-                                    Text('库存台账',
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .titleLarge),
-                                    SizedBox(
-                                        width: 280,
-                                        child: TextField(
-                                            controller: _search,
-                                            onChanged: (v) => setState(() {
-                                                  _query = v.trim();
-                                                  widget.task?.inventoryQuery =
-                                                      _query;
-                                                }),
-                                            decoration: const InputDecoration(
-                                                labelText: '产品、批号、库位、备注',
-                                                prefixIcon:
-                                                    Icon(Icons.search)))),
-                                    DesktopDateControl(
-                                        value: _range,
-                                        label: '流水 / 实物快照',
-                                        onChanged: (r) => setState(() {
-                                              _range = r;
-                                              widget.task?.inventoryRange = r;
-                                            })),
-                                    for (final f in ['全部', '有库存', '无可用', '冻结'])
-                                      ChoiceChip(
-                                          label: Text(f),
-                                          selected: _filter == f,
-                                          onSelected: (_) => setState(() {
-                                                _filter = f;
-                                                widget.task
-                                                    ?.inventoryStockFilter = f;
-                                              })),
-                                    IconButton(
-                                        tooltip: '刷新库存',
-                                        onPressed: () => setState(_load),
-                                        icon: const Icon(Icons.refresh)),
-                                  ]))),
+                              padding: const EdgeInsets.all(8),
+                              child: LayoutBuilder(builder: (context, bounds) {
+                                const title = Text('库存台账',
+                                    style: TextStyle(
+                                        fontSize: 24,
+                                        fontWeight: FontWeight.w700));
+                                final search = TextField(
+                                    controller: _search,
+                                    onChanged: (v) => setState(() {
+                                          _query = v.trim();
+                                          widget.task?.inventoryQuery = _query;
+                                        }),
+                                    decoration: const InputDecoration(
+                                        hintText: '产品号、批号、库位、备注',
+                                        prefixIcon: Icon(Icons.search),
+                                        isDense: true));
+                                final states = SegmentedButton<String>(
+                                    key: const ValueKey(
+                                        'desktop-inventory-stock-filter'),
+                                    showSelectedIcon: false,
+                                    style: const ButtonStyle(
+                                        visualDensity: VisualDensity.compact),
+                                    segments: [
+                                      for (final f in [
+                                        '全部',
+                                        '有库存',
+                                        '无可用',
+                                        '冻结'
+                                      ])
+                                        ButtonSegment(value: f, label: Text(f))
+                                    ],
+                                    selected: {_filter},
+                                    onSelectionChanged: (v) => setState(() {
+                                          _filter = v.first;
+                                          widget.task?.inventoryStockFilter =
+                                              _filter;
+                                        }));
+                                final refresh = IconButton(
+                                    tooltip: '刷新库存',
+                                    onPressed: () => setState(_load),
+                                    icon: const Icon(Icons.refresh));
+                                final dates = DesktopDateControl(
+                                    key: const ValueKey(
+                                        'desktop-inventory-dates'),
+                                    value: _range,
+                                    label: '库存变化日期',
+                                    onChanged: (r) => setState(() {
+                                          _range = r;
+                                          widget.task?.inventoryRange = r;
+                                        }));
+                                if (bounds.maxWidth >= 1040) {
+                                  return Row(children: [
+                                    title,
+                                    const SizedBox(width: 16),
+                                    Expanded(child: search),
+                                    const SizedBox(width: 16),
+                                    states,
+                                    const SizedBox(width: 16),
+                                    dates,
+                                    const SizedBox(width: 8),
+                                    refresh
+                                  ]);
+                                }
+                                return Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      Row(children: [
+                                        title,
+                                        const SizedBox(width: 16),
+                                        Expanded(child: search),
+                                        refresh
+                                      ]),
+                                      const SizedBox(height: 8),
+                                      Wrap(
+                                          spacing: 16,
+                                          runSpacing: 8,
+                                          crossAxisAlignment:
+                                              WrapCrossAlignment.center,
+                                          children: [states, dates])
+                                    ]);
+                              }))),
                       const SizedBox(height: 12),
                       Card(
                           margin: EdgeInsets.zero,
@@ -365,8 +403,8 @@ class _DesktopInventoryState extends State<DesktopInventory> {
                                                                           Tooltip(
                                                                               message: '${r.product.name} / ${r.batch.actualBatch}',
                                                                               child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                                                                                Text(r.product.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-                                                                                Text('${r.batch.actualBatch} / ${r.batch.dateBatch}', maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall)
+                                                                                Text('${r.product.code} · ${r.batch.actualBatch}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600, fontFamily: 'Consolas')),
+                                                                                Text('${r.product.name} · ${r.batch.dateBatch}', maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall)
                                                                               ])),
                                                                           5),
                                                                       cell(

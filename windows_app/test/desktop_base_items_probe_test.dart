@@ -1,3 +1,4 @@
+import 'desktop_navigation_helper.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:drift/native.dart';
@@ -42,7 +43,7 @@ void main() {
         .byKey(const ValueKey('desktop-base-workspace'))
         .evaluate()
         .isNotEmpty;
-    await t.tap(find.byKey(const ValueKey('desktop-nav-orders')));
+    await navigateDesktop(t, 'orders');
     await t.pumpAndSettle();
     await t.tap(find.text('新增产品'));
     await t.pumpAndSettle();
