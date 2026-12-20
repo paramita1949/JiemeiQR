@@ -263,26 +263,6 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
                                     fontWeight: FontWeight.w700,
                                     color:
                                         Theme.of(context).colorScheme.primary)),
-                            const SizedBox(height: 4),
-                            Text(
-                                allDates
-                                    ? '不限日期'
-                                    : stock
-                                        ? '截至 ${desktopDate(_range!.end)}'
-                                        : desktopRangeText(_range),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: 13)),
-                            if (!stock && type != 'inventory-change')
-                              Text(
-                                  type == 'picked-orders'
-                                      ? '已拣待出库'
-                                      : allDates
-                                          ? '全部待拣货订单'
-                                          : '按录入日期',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: Theme.of(context).textTheme.bodySmall),
                           ])));
             });
       case 'order-workbench':

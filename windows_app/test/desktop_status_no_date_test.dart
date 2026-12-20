@@ -69,8 +69,6 @@ void main() {
       print('ALL_DATE_CARD=$type;VALUE=${t.widget<Text>(metric).data}');
       expect(t.widget<Text>(metric).data, '2 单');
       final card = find.byKey(ValueKey('canvas-card-$type'));
-      expect(find.descendant(of: card, matching: find.text('不限日期')),
-          findsOneWidget);
       expect(find.descendant(of: card, matching: find.text('2026-07-03')),
           findsNothing);
       task.dateRange =
