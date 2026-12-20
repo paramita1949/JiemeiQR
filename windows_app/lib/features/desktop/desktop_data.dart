@@ -43,11 +43,15 @@ class DesktopOverview {
       this.periodOrders = 0,
       this.pendingOrders = 0,
       this.pickedOrders = 0,
+      this.allPendingOrders = 0,
+      this.allPickedOrders = 0,
       this.doneOrders = 0,
       this.inventoryChange = 0});
   final int periodOrders,
       pendingOrders,
       pickedOrders,
+      allPendingOrders,
+      allPickedOrders,
       doneOrders,
       inventoryChange;
   final int inventoryPieces;
@@ -135,7 +139,9 @@ class DesktopData {
     final row = await database.customSelect('''
       SELECT COALESCE(SUM(CASE WHEN order_date >= ? AND order_date < ?
         THEN 1 ELSE 0 END), 0) AS today,
-        COALESCE(SUM(CASE WHEN status != ? THEN 1 ELSE 0 END), 0) AS unfinished
+        COALESCE(SUM(CASE WHEN status != ? THEN 1 ELSE 0 END), 0) AS unfinished,
+        COALESCE(SUM(CASE WHEN status = ${OrderStatus.pending.index} THEN 1 ELSE 0 END), 0) AS all_pending,
+        COALESCE(SUM(CASE WHEN status = ${OrderStatus.picked.index} THEN 1 ELSE 0 END), 0) AS all_picked
       FROM orders
     ''', variables: [
       Variable.withDateTime(start),
@@ -171,6 +177,8 @@ class DesktopData {
       periodOrders: period.read<int>('total'),
       pendingOrders: period.read<int>('pending'),
       pickedOrders: period.read<int>('picked'),
+      allPendingOrders: row.read<int>('all_pending'),
+      allPickedOrders: row.read<int>('all_picked'),
       doneOrders: period.read<int>('done'),
       inventoryChange: await stock.totalInventoryPiecesAt(atEnd) -
           await stock.totalInventoryPiecesAt(atStart),

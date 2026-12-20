@@ -61,6 +61,7 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
   late DateTimeRange? _overviewRange;
   DateTimeRange? get _range => _overviewRange;
   void _reloadOverview() {
+    widget.taskContext?.overviewDateRange = _range;
     _overview = DesktopData(widget.database).overview(range: _range);
     _liveRevision++;
   }
@@ -91,7 +92,8 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
   void initState() {
     super.initState();
     final day = desktopDay(DateTime.now());
-    _overviewRange = widget.taskContext?.dateRange ??
+    _overviewRange = widget.taskContext?.overviewDateRange ??
+        widget.taskContext?.dateRange ??
         DateTimeRange(
             start: DateTime(day.year, day.month, day.day - 6), end: day);
     _reloadOverview();
@@ -199,10 +201,12 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
               }
               final data = snapshot.data!, type = config.type;
               final stock = type == 'inventory' || type == 'summary';
+              final allDates =
+                  type == 'pending-orders' || type == 'picked-orders';
               final value = switch (type) {
                 'inventory-change' => data.inventoryChange,
-                'pending-orders' => data.pendingOrders,
-                'picked-orders' => data.pickedOrders,
+                'pending-orders' => data.allPendingOrders,
+                'picked-orders' => data.allPickedOrders,
                 'new-orders' => data.periodOrders,
                 'done-orders' => data.doneOrders,
                 _ => data.inventoryPieces,
@@ -213,7 +217,8 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
                       onTap: () {
                         final task = widget.taskContext;
                         if (task != null) {
-                          task.dateRange = _range;
+                          task.overviewDateRange = _range;
+                          task.dateRange = allDates ? null : _range;
                           if (stock || type == 'inventory-change') {
                             task.inventoryRange = _range;
                           } else {
@@ -230,6 +235,13 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
                             task.linkedBatchId = null;
                             task.selectedOrderId = null;
                             task.orderView = 'orders';
+                            if (allDates) {
+                              task.urgentOnly = false;
+                              task.exceptionOnly = false;
+                              task.pickedOnly = false;
+                              task.orderRule = 0;
+                              task.orderSort = 0;
+                            }
                           }
                         }
                         _open(
@@ -253,17 +265,21 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
                                         Theme.of(context).colorScheme.primary)),
                             const SizedBox(height: 4),
                             Text(
-                                stock
-                                    ? '截至 ${desktopDate(_range!.end)}'
-                                    : desktopRangeText(_range),
+                                allDates
+                                    ? '不限日期'
+                                    : stock
+                                        ? '截至 ${desktopDate(_range!.end)}'
+                                        : desktopRangeText(_range),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(fontSize: 13)),
                             if (!stock && type != 'inventory-change')
                               Text(
                                   type == 'picked-orders'
-                                      ? '按录入日期 · 已拣待出库'
-                                      : '按录入日期',
+                                      ? '已拣待出库'
+                                      : allDates
+                                          ? '全部待拣货订单'
+                                          : '按录入日期',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: Theme.of(context).textTheme.bodySmall),

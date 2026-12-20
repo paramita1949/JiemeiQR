@@ -15,6 +15,8 @@ class DesktopTaskContext {
   int orderOffset = 0, orderSort = 0, orderRule = 0;
   bool orderCreatedDate = false;
   DateTimeRange? dateRange;
+  // Overview time survives an all-date task opened from its status cards.
+  DateTimeRange? overviewDateRange;
   bool urgentOnly = false, exceptionOnly = false, pickedOnly = false;
   int? linkedOrderId,
       linkedBatchId,
