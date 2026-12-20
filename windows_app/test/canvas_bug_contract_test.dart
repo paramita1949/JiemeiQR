@@ -40,15 +40,20 @@ void main() {
       (t) async {
     final w = await mount(t);
     final c = w.widgets.firstWhere((c) => c.type == 'order-workbench');
+    final r = w.geometry(c);
+    expect(w.place(c.id, Rect.fromLTWH(r.left, r.top, 344, 272)), true);
+    await t.pumpAndSettle();
     final handle = find.byKey(ValueKey('canvas-handle-${c.id}'));
     final gesture = await t.startGesture(t.getCenter(handle));
-    await gesture.moveBy(const Offset(1250, 400));
+    await gesture.moveBy(const Offset(1250, 620));
     await t.pump();
     await gesture.up();
     await t.pumpAndSettle();
     final x = w.geometry(w.widgets.firstWhere((x) => x.id == c.id)).left;
     print('CANVAS_RIGHT left=$x');
-    expect(x, greaterThan(1120));
+    final displayed = t.getRect(find.byKey(ValueKey('canvas-card-${c.id}')));
+    expect(displayed.left, greaterThan(1120));
+    expect(displayed.right, lessThanOrEqualTo(1904));
     expect(t.takeException(), isNull);
     await unmount(t, w);
   });

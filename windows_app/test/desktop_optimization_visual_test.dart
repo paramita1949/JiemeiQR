@@ -37,6 +37,10 @@ void main() {
     addTearDown(t.view.resetDevicePixelRatio);
     final db = AppDatabase.forTesting(NativeDatabase.memory());
     final store = MemoryDesktopStore();
+    final layoutFixture = Platform.environment['QRSCAN_LAYOUT_FIXTURE'];
+    if (layoutFixture != null) {
+      store.documents['workspaces'] = File(layoutFixture).readAsStringSync();
+    }
     final prefs = await DesktopPreferences.load(store: store);
     final collection = await DesktopWorkspaceCollection.load(store: store);
     final range =
@@ -117,8 +121,8 @@ void main() {
             key.currentContext!.findRenderObject() as RenderRepaintBoundary;
         final image = await boundary.toImage(pixelRatio: 1);
         final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-        final dir =
-            Directory('D:/img/QRSCAN-archive/desktop-ui-20261219/screenshots');
+        final dir = Directory(Platform.environment['QRSCAN_CAPTURE_DIR'] ??
+            'D:/img/QRSCAN-archive/desktop-ui-20261219/screenshots');
         await dir.create(recursive: true);
         await File('${dir.path}/$name.png')
             .writeAsBytes(bytes!.buffer.asUint8List());

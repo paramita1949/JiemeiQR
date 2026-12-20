@@ -379,6 +379,9 @@ class DesktopWorkspace extends ChangeNotifier {
   Map<String, dynamic> get savedDocument => {
         ..._extraDocument,
         'schemaVersion': 2,
+        'canvasWidths': {
+          for (final e in _designWidths.entries) e.key.name: e.value
+        },
         'preset': _preset.name,
         'layouts': {
           for (final p in DesktopPreset.values)
@@ -397,6 +400,11 @@ class DesktopWorkspace extends ChangeNotifier {
   Offset canvasScrollOffset = Offset.zero;
   DesktopPreset _preset = DesktopPreset.c;
   final Map<DesktopPreset, List<DesktopWidgetConfig>> _layouts = {};
+  // Factory layouts are design-space layouts, not fixed-width screen content.
+  // Persist the basis so opening/editing/saving use the same transform.
+  final Map<DesktopPreset, double> _designWidths = {
+    for (final p in DesktopPreset.values) p: DesktopGeometry.width,
+  };
   List<DesktopWidgetConfig>? _draft;
   bool _saving = false;
   bool _locked = false;
@@ -410,7 +418,8 @@ class DesktopWorkspace extends ChangeNotifier {
   void fitViewport(double width) => _viewportWidth = width
       .clamp(DesktopGeometry.width, DesktopGeometry.maximumWidth)
       .toDouble();
-  double get canvasWidth => widgets.fold<double>(_viewportWidth, (value, c) {
+  double get canvasWidth => widgets
+          .fold<double>(_designWidths[_preset] ?? _viewportWidth, (value, c) {
         final right = (c.rect ?? DesktopGeometry.initial(c.type, 0)).right;
         return right > value ? right : value;
       });
@@ -445,6 +454,7 @@ class DesktopWorkspace extends ChangeNotifier {
         const DesktopWidgetConfig(
             id: 'order-workbench',
             type: 'order-workbench',
+            span: 8,
             extra: {
               'rect': {'x': 24, 'y': 208, 'w': 520, 'h': 304}
             }),
@@ -490,11 +500,33 @@ class DesktopWorkspace extends ChangeNotifier {
       for (final preset in DesktopPreset.values) {
         final source = (data['layouts'] as Map)[preset.name];
         if (source != null) {
+          final upgraded = _upgradeCompactCore(source, preset);
+          if (upgraded != null) {
+            result._layouts[preset] = List.unmodifiable(upgraded);
+            result._designWidths[preset] = upgraded.fold<double>(
+                DesktopGeometry.width,
+                (width, c) =>
+                    (c.rect?.right ?? 0) > width ? c.rect!.right : width);
+            continue;
+          }
           // Only the exact former factory layout is upgraded. User positions,
           // titles, locks and additional settings must never be reset.
           if (_isPreviousDefault(source, preset)) {
             result._layouts[preset] = List.unmodifiable(defaults(preset));
             continue;
+          }
+          final widths = data['canvasWidths'];
+          final savedWidth = widths is Map ? widths[preset.name] : null;
+          if (savedWidth is num &&
+              savedWidth.isFinite &&
+              savedWidth >= DesktopGeometry.width &&
+              savedWidth <= DesktopGeometry.maximumWidth) {
+            result._designWidths[preset] = savedWidth.toDouble();
+          } else if (_isCurrentFactory(source, preset)) {
+            result._designWidths[preset] = DesktopGeometry.width;
+          } else {
+            // Existing customized layouts remain at their saved coordinates.
+            result._designWidths.remove(preset);
           }
           final parsed = DesktopWidgetConfig.parse(source),
               placed = <DesktopWidgetConfig>[];
@@ -569,6 +601,79 @@ class DesktopWorkspace extends ChangeNotifier {
         (preset == DesktopPreset.a
             ? seen.contains('shortcuts')
             : !seen.contains('shortcuts'));
+  }
+
+  static bool _isCurrentFactory(Object? source, DesktopPreset preset) {
+    if (source is! List || source.length != defaults(preset).length) {
+      return false;
+    }
+    final expected = {for (final c in defaults(preset)) c.id: c};
+    final seen = <String>{};
+    for (final item in source) {
+      if (item is! Map ||
+          item['id'] != item['type'] ||
+          item['period'] != 'week' ||
+          item.keys.any(
+              (k) => !['id', 'type', 'span', 'period', 'rect'].contains(k))) {
+        return false;
+      }
+      final c = expected[item['id']], r = item['rect'];
+      if (c == null || r is! Map || r.length != 4 || !seen.add(c.id)) {
+        return false;
+      }
+      final rect = c.rect!;
+      if (r['x'] != rect.left ||
+          r['y'] != rect.top ||
+          r['w'] != rect.width ||
+          r['h'] != rect.height) {
+        return false;
+      }
+    }
+    return seen.length == expected.length;
+  }
+
+  /// A user-added component must not prevent upgrading untouched factory tiles.
+  /// Only the exact old core is replaced; extra IDs/settings/rectangles survive.
+  static List<DesktopWidgetConfig>? _upgradeCompactCore(
+      Object? source, DesktopPreset preset) {
+    if (source is! List) return null;
+    final coreIds = <String>{
+      'summary',
+      'order-workbench',
+      'daily-report',
+      'order-trend',
+      'month-total',
+      'flow-trend',
+      if (preset == DesktopPreset.a) 'shortcuts'
+    };
+    final core =
+        source.where((e) => e is Map && coreIds.contains(e['id'])).toList();
+    if (!_isCompactFactory(core, preset)) return null;
+    final extras =
+        source.where((e) => e is! Map || !coreIds.contains(e['id'])).toList();
+    final parsed = DesktopWidgetConfig.parse(extras);
+    if (parsed.length != extras.length ||
+        parsed.any((e) =>
+            coreIds.contains(e.type) ||
+            defaults(preset).any((c) => c.type == e.type))) {
+      return null;
+    }
+    final placed = [...defaults(preset)];
+    for (final extra in parsed) {
+      var rect =
+          extra.rect ?? DesktopGeometry.initial(extra.type, placed.length);
+      if (placed.any((c) => DesktopGeometry.overlaps(c.rect!, rect))) {
+        // Never move a locked custom widget as an incidental migration.
+        if (extra.positionLocked) return null;
+        rect = DesktopGeometry.vacant(
+            rect, extra.type, placed.map((c) => c.rect!),
+            canvasWidth: rect.right > DesktopGeometry.width
+                ? rect.right
+                : DesktopGeometry.width);
+      }
+      placed.add(extra.rect == rect ? extra : extra.withSettings(rect: rect));
+    }
+    return placed.length <= 24 ? placed : null;
   }
 
   static bool _isPreviousDefault(Object? source, DesktopPreset preset) {
@@ -807,6 +912,9 @@ class DesktopWorkspace extends ChangeNotifier {
       final document = {
         ..._extraDocument,
         'schemaVersion': 2,
+        'canvasWidths': {
+          for (final e in _designWidths.entries) e.key.name: e.value
+        },
         'preset': preset.name,
         'layouts': {
           for (final entry in layouts.entries)

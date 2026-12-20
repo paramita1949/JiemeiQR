@@ -72,7 +72,7 @@ void main() {
       final order = await db.into(db.orders).insert(OrdersCompanion.insert(
           waybillNo: 'JM-20261219-001',
           merchantName: '华东日化门店',
-          orderDate: DateTime(2026, 12, 19)));
+          orderDate: DateTime.now()));
       for (var i = 0; i < 3; i++) {
         final product = await db.into(db.products).insert(
             ProductsCompanion.insert(

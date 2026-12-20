@@ -228,7 +228,7 @@ void main() {
         final tile = t
             .getSize(find.byKey(const ValueKey('canvas-card-order-workbench')));
         expect(tile.height, 304);
-        expect(tile.width, lessThanOrEqualTo(540));
+        expect(tile.width, closeTo((width - 32) * 520 / 1120, .1));
         final copied = <String>[];
         t.binding.defaultBinaryMessenger
             .setMockMethodCallHandler(SystemChannels.platform, (call) async {
