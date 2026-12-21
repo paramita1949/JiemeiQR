@@ -88,6 +88,13 @@ WindowsRelease? selectWindowsRelease(List<dynamic> releases) {
   return latest;
 }
 
+class WindowsUpdateLine {
+  const WindowsUpdateLine(
+      {required this.id, required this.name, required this.prefix});
+  final String id, name, prefix;
+  Map<String, String> toJson() => {'id': id, 'name': name, 'prefix': prefix};
+}
+
 class WindowsUpdateService {
   WindowsUpdateService(
       {this.currentVersion = windowsVersion,
@@ -107,26 +114,97 @@ class WindowsUpdateService {
   final DesktopPreferenceStore? lineStore;
   final Duration downloadTimeout;
   static const acceleratorPrefixes = [
+    'https://githubproxy.cc/',
+    'https://githubcdn.com/',
+    'https://cdn.akaere.online/',
+    'https://v4.gh-proxy.org/',
+    'https://ghproxy.net/',
+    // Retain existing routes and saved selections as secondary fallbacks.
     'https://gh-proxy.com/',
     'https://github.akams.cn/',
-    'https://ghproxy.net/'
   ];
-  String selectedPrefix = acceleratorPrefixes.first;
+  static List<WindowsUpdateLine> defaultLines() => [
+        for (var i = 0; i < acceleratorPrefixes.length; i++)
+          WindowsUpdateLine(
+              id: 'builtin-$i',
+              name: Uri.parse(acceleratorPrefixes[i]).host,
+              prefix: acceleratorPrefixes[i]),
+        const WindowsUpdateLine(id: 'official', name: 'GitHub直连', prefix: ''),
+      ];
+  List<WindowsUpdateLine> _lines = defaultLines();
+  List<WindowsUpdateLine> get lines => List.unmodifiable(_lines);
+  String get selectedPrefix => _lines.first.prefix;
   String? lastRoute;
   bool _linesLoaded = false;
   Future<void> loadLines() async {
     if (_linesLoaded) return;
-    String? raw;
     try {
-      raw = await (lineStore ?? FileDesktopPreferenceStore())
+      final raw = await (lineStore ?? FileDesktopPreferenceStore())
           .read('update-lines');
-    } catch (_) {}
-    try {
       if (raw != null) {
-        final p = jsonDecode(raw)['prefix'];
-        if (p is String && (p.isEmpty || validPrefix(p))) selectedPrefix = p;
+        final data = jsonDecode(raw);
+        if (data is Map && data['lines'] is List) {
+          _lines = _validateLines([
+            for (final row in data['lines'])
+              WindowsUpdateLine(
+                  id: row['id'] as String,
+                  name: row['name'] as String,
+                  prefix: row['prefix'] as String),
+          ]);
+        } else if (data is Map && data['prefix'] is String) {
+          final prefix = _normalizePrefix(data['prefix']);
+          final existing = _lines.where((x) => x.prefix == prefix).firstOrNull;
+          _lines = [
+            existing ??
+                WindowsUpdateLine(
+                    id: 'legacy',
+                    name: prefix.isEmpty ? 'GitHub直连' : Uri.parse(prefix).host,
+                    prefix: prefix),
+            ..._lines.where((x) => x.prefix != prefix)
+          ];
+        }
       }
     } catch (_) {}
+    _linesLoaded = true;
+  }
+
+  static String _normalizePrefix(String raw) {
+    final prefix = raw.trim();
+    if (prefix.isNotEmpty && !validPrefix(prefix)) {
+      throw const FormatException('加速地址须为HTTPS且不含账号或查询参数');
+    }
+    return prefix.isEmpty || prefix.endsWith('/') ? prefix : '$prefix/';
+  }
+
+  static List<WindowsUpdateLine> _validateLines(
+      List<WindowsUpdateLine> values) {
+    if (values.isEmpty || values.length > 32) {
+      throw const FormatException('至少保留一条线路，最多32条');
+    }
+    final ids = <String>{}, prefixes = <String>{};
+    return [for (final x in values) _validatedLine(x, ids, prefixes)];
+  }
+
+  static WindowsUpdateLine _validatedLine(
+      WindowsUpdateLine x, Set<String> ids, Set<String> prefixes) {
+    final prefix = _normalizePrefix(x.prefix), name = x.name.trim();
+    if (x.id.isEmpty ||
+        name.isEmpty ||
+        name.length > 80 ||
+        !ids.add(x.id) ||
+        !prefixes.add(prefix)) {
+      throw const FormatException('线路名称不能为空，地址不能重复');
+    }
+    return WindowsUpdateLine(id: x.id, name: name, prefix: prefix);
+  }
+
+  Future<void> setLines(List<WindowsUpdateLine> values) async {
+    final next = _validateLines(values);
+    await (lineStore ?? FileDesktopPreferenceStore()).write(
+        'update-lines',
+        jsonEncode(
+            {'version': 2, 'lines': next.map((x) => x.toJson()).toList()}));
+    _lines = next;
     _linesLoaded = true;
   }
 
@@ -140,27 +218,27 @@ class WindowsUpdateService {
         uri.fragment.isEmpty;
   }
 
-  Future<void> setLine(String prefix) async {
-    if (prefix.isNotEmpty && !validPrefix(prefix)) {
-      throw const FormatException('加速地址须为HTTPS且不含账号或查询参数');
-    }
-    selectedPrefix = prefix.isEmpty
-        ? ''
-        : prefix.endsWith('/')
-            ? prefix
-            : '$prefix/';
-    await (lineStore ?? FileDesktopPreferenceStore())
-        .write('update-lines', jsonEncode({'prefix': selectedPrefix}));
-    _linesLoaded = true;
+  Future<void> setLine(String raw) async {
+    await loadLines();
+    final prefix = _normalizePrefix(raw);
+    final existing = _lines.where((x) => x.prefix == prefix).firstOrNull;
+    await setLines([
+      existing ??
+          WindowsUpdateLine(
+              id: 'custom-${DateTime.now().microsecondsSinceEpoch}',
+              name: prefix.isEmpty ? 'GitHub直连' : Uri.parse(prefix).host,
+              prefix: prefix),
+      ..._lines.where((x) => x.prefix != prefix)
+    ]);
   }
 
   List<Uri> routes(Uri official) {
     if (!['api.github.com', 'github.com'].contains(official.host)) {
       return [official];
     }
-    final prefixes = <String>{selectedPrefix, '', ...acceleratorPrefixes};
     return [
-      for (final p in prefixes) p.isEmpty ? official : Uri.parse('$p$official')
+      for (final x in _lines)
+        x.prefix.isEmpty ? official : Uri.parse('${x.prefix}$official')
     ];
   }
 
@@ -363,6 +441,7 @@ class WindowsUpdateDialog extends StatefulWidget {
 }
 
 class _WindowsUpdateDialogState extends State<WindowsUpdateDialog> {
+  bool changingLine = false;
   bool downloading = false;
   double progress = 0;
   String? error;
@@ -382,6 +461,60 @@ class _WindowsUpdateDialogState extends State<WindowsUpdateDialog> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                       Text('当前版本 ${c.service.currentVersion}'),
+                      const SizedBox(height: 12),
+                      DropdownButtonFormField<String>(
+                          key: const ValueKey('windows-update-line'),
+                          initialValue: c.service.selectedPrefix,
+                          isExpanded: true,
+                          decoration: const InputDecoration(labelText: '更新线路'),
+                          items: [
+                            for (final line in c.service.lines)
+                              DropdownMenuItem(
+                                  value: line.prefix,
+                                  child: Text(line.name,
+                                      overflow: TextOverflow.ellipsis)),
+                          ],
+                          onChanged: downloading || changingLine || c.checking
+                              ? null
+                              : (value) async {
+                                  if (value == null) return;
+                                  setState(() {
+                                    changingLine = true;
+                                    error = null;
+                                  });
+                                  try {
+                                    await c.service.setLine(value);
+                                    await c.check();
+                                  } catch (_) {
+                                    if (mounted) {
+                                      setState(() => error = '线路保存失败，请重试');
+                                    }
+                                  } finally {
+                                    if (mounted) {
+                                      setState(() => changingLine = false);
+                                    }
+                                  }
+                                }),
+                      Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton.icon(
+                              key: const ValueKey('windows-manage-lines'),
+                              onPressed:
+                                  downloading || changingLine || c.checking
+                                      ? null
+                                      : () async {
+                                          final saved = await showDialog<bool>(
+                                              context: context,
+                                              builder: (_) =>
+                                                  WindowsUpdateLinesDialog(
+                                                      service: c.service));
+                                          if (mounted && saved == true) {
+                                            setState(() {});
+                                            await c.check();
+                                          }
+                                        },
+                              icon: const Icon(Icons.tune, size: 18),
+                              label: const Text('管理线路'))),
                       if (c.service.lastRoute != null)
                         Text('线路 ${c.service.lastRoute}'),
                       const SizedBox(height: 12),
@@ -458,4 +591,259 @@ class _WindowsUpdateDialogState extends State<WindowsUpdateDialog> {
                     child: const Text('下载更新包'))
             ]);
       });
+}
+
+class WindowsUpdateLinesDialog extends StatefulWidget {
+  const WindowsUpdateLinesDialog({super.key, required this.service});
+  final WindowsUpdateService service;
+  @override
+  State<WindowsUpdateLinesDialog> createState() =>
+      _WindowsUpdateLinesDialogState();
+}
+
+class _WindowsUpdateLinesDialogState extends State<WindowsUpdateLinesDialog> {
+  late final List<WindowsUpdateLine> draft = widget.service.lines.toList();
+  bool saving = false;
+  String? error;
+  void reorder(int from, int to) => setState(() {
+        if (to > from) to--;
+        draft.insert(to, draft.removeAt(from));
+      });
+  Future<void> edit(WindowsUpdateLine? line) async {
+    final name = TextEditingController(text: line?.name ?? ''),
+        prefix = TextEditingController(text: line?.prefix ?? '');
+    String? message;
+    final result = await showDialog<WindowsUpdateLine>(
+        context: context,
+        builder: (c) => StatefulBuilder(
+            builder: (c, update) => AlertDialog(
+                    title: Text(line == null ? '添加线路' : '编辑线路'),
+                    content: SizedBox(
+                        width: 420,
+                        child:
+                            Column(mainAxisSize: MainAxisSize.min, children: [
+                          TextField(
+                              key: const ValueKey('line-name'),
+                              controller: name,
+                              decoration:
+                                  const InputDecoration(labelText: '名称')),
+                          const SizedBox(height: 12),
+                          TextField(
+                              key: const ValueKey('line-prefix'),
+                              controller: prefix,
+                              decoration: InputDecoration(
+                                  labelText: 'HTTPS加速前缀（留空为直连）',
+                                  errorText: message)),
+                        ])),
+                    actions: [
+                      TextButton(
+                          onPressed: () => Navigator.pop(c),
+                          child: const Text('取消')),
+                      FilledButton(
+                          key: const ValueKey('line-editor-save'),
+                          onPressed: () {
+                            try {
+                              final value = WindowsUpdateLine(
+                                  id: line?.id ??
+                                      'line-${DateTime.now().microsecondsSinceEpoch}',
+                                  name: name.text,
+                                  prefix: prefix.text);
+                              final normalized =
+                                  WindowsUpdateService._validateLines([
+                                for (final x in draft)
+                                  if (x.id != line?.id) x,
+                                value
+                              ]);
+                              Navigator.pop(c, normalized.last);
+                            } on FormatException catch (e) {
+                              update(() => message = e.message);
+                            }
+                          },
+                          child: const Text('确定'))
+                    ])));
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+    name.dispose();
+    prefix.dispose();
+    if (result != null && mounted) {
+      setState(() {
+        final i = draft.indexWhere((x) => x.id == result.id);
+        if (i < 0) {
+          draft.add(result);
+        } else {
+          draft[i] = result;
+        }
+      });
+    }
+  }
+
+  Future<void> remove(WindowsUpdateLine line) async {
+    if (draft.length == 1) {
+      setState(() => error = '至少保留一条线路');
+      return;
+    }
+    final yes = await showDialog<bool>(
+        context: context,
+        builder: (c) =>
+            AlertDialog(title: Text('删除线路“${line.name}”？'), actions: [
+              TextButton(
+                  onPressed: () => Navigator.pop(c, false),
+                  child: const Text('取消')),
+              FilledButton(
+                  onPressed: () => Navigator.pop(c, true),
+                  child: const Text('删除'))
+            ]));
+    if (mounted && yes == true) {
+      setState(() => draft.removeWhere((x) => x.id == line.id));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+      canPop: !saving,
+      child: AlertDialog(
+          title: const Text('更新线路'),
+          content: SizedBox(
+              width: 540,
+              height: (MediaQuery.sizeOf(context).height - 220).clamp(160, 420),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(children: [
+                      const Expanded(child: Text('从上到下依次尝试')),
+                      IconButton(
+                          key: const ValueKey('line-add'),
+                          tooltip: '添加线路',
+                          onPressed: saving ? null : () => edit(null),
+                          icon: const Icon(Icons.add))
+                    ]),
+                    if (error != null)
+                      Text(error!,
+                          style: TextStyle(
+                              color: Theme.of(context).colorScheme.error)),
+                    Expanded(
+                        child: ReorderableListView.builder(
+                            buildDefaultDragHandles: false,
+                            itemCount: draft.length,
+                            onReorder: saving ? (_, __) {} : reorder,
+                            itemBuilder: (c, i) {
+                              final line = draft[i];
+                              return Material(
+                                  key: ValueKey('line-row-${line.id}'),
+                                  color: Colors.transparent,
+                                  child: ListTile(
+                                      contentPadding: EdgeInsets.zero,
+                                      leading: ReorderableDragStartListener(
+                                          index: i,
+                                          enabled: !saving,
+                                          child: Tooltip(
+                                              message: '拖动调整优先级',
+                                              child: Padding(
+                                                  padding:
+                                                      const EdgeInsets.all(8),
+                                                  child: Icon(Icons.drag_handle,
+                                                      key: ValueKey(
+                                                          'line-drag-${line.id}'))))),
+                                      title: Text('${i + 1}. ${line.name}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis),
+                                      subtitle: Text(
+                                          line.prefix.isEmpty
+                                              ? 'GitHub直连'
+                                              : line.prefix,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis),
+                                      trailing: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            IconButton(
+                                                tooltip: '上移线路',
+                                                onPressed: saving || i == 0
+                                                    ? null
+                                                    : () => reorder(i, i - 1),
+                                                icon: const Icon(
+                                                    Icons.arrow_upward,
+                                                    size: 16)),
+                                            IconButton(
+                                                tooltip: '下移线路',
+                                                onPressed: saving ||
+                                                        i == draft.length - 1
+                                                    ? null
+                                                    : () => reorder(i, i + 2),
+                                                icon: const Icon(
+                                                    Icons.arrow_downward,
+                                                    size: 16)),
+                                            IconButton(
+                                                key: ValueKey(
+                                                    'line-edit-${line.id}'),
+                                                tooltip: '编辑线路',
+                                                onPressed: saving
+                                                    ? null
+                                                    : () => edit(line),
+                                                icon: const Icon(
+                                                    Icons.edit_outlined,
+                                                    size: 18)),
+                                            IconButton(
+                                                key: ValueKey(
+                                                    'line-delete-${line.id}'),
+                                                tooltip: '删除线路',
+                                                onPressed: saving
+                                                    ? null
+                                                    : () => remove(line),
+                                                icon: const Icon(
+                                                    Icons.delete_outline,
+                                                    size: 18)),
+                                          ])));
+                            }))
+                  ])),
+          actions: [
+            TextButton(
+                onPressed: saving ? null : () => Navigator.pop(context),
+                child: const Text('取消')),
+            TextButton(
+                onPressed: saving
+                    ? null
+                    : () async {
+                        final yes = await showDialog<bool>(
+                            context: context,
+                            builder: (c) => AlertDialog(
+                                    title: const Text('恢复默认线路？'),
+                                    actions: [
+                                      TextButton(
+                                          onPressed: () =>
+                                              Navigator.pop(c, false),
+                                          child: const Text('取消')),
+                                      FilledButton(
+                                          onPressed: () =>
+                                              Navigator.pop(c, true),
+                                          child: const Text('恢复'))
+                                    ]));
+                        if (mounted && yes == true) {
+                          setState(() {
+                            draft
+                              ..clear()
+                              ..addAll(WindowsUpdateService.defaultLines());
+                          });
+                        }
+                      },
+                child: const Text('恢复默认')),
+            FilledButton(
+                key: const ValueKey('line-manager-save'),
+                onPressed: saving
+                    ? null
+                    : () async {
+                        setState(() {
+                          saving = true;
+                          error = null;
+                        });
+                        try {
+                          await widget.service.setLines(draft);
+                          if (context.mounted) Navigator.pop(context, true);
+                        } catch (_) {
+                          if (mounted) setState(() => error = '线路保存失败，请重试');
+                        } finally {
+                          if (mounted) setState(() => saving = false);
+                        }
+                      },
+                child: Text(saving ? '保存中…' : '保存'))
+          ]));
 }

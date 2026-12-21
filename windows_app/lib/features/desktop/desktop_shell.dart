@@ -123,66 +123,10 @@ class _DesktopShellState extends State<DesktopShell> {
     if (service == null) return;
     await service.loadLines();
     if (!mounted) return;
-    var selected = service.selectedPrefix;
-    final custom = TextEditingController(
-        text:
-            [...WindowsUpdateService.acceleratorPrefixes, ''].contains(selected)
-                ? ''
-                : selected);
-    String? error;
-    await showDialog<void>(
+    final saved = await showDialog<bool>(
         context: context,
-        builder: (ctx) => StatefulBuilder(
-            builder: (ctx, update) => AlertDialog(
-                    title: const Text('更新线路'),
-                    content: SizedBox(
-                        width: 360,
-                        child:
-                            Column(mainAxisSize: MainAxisSize.min, children: [
-                          DropdownButtonFormField<String>(
-                              initialValue: [
-                                ...WindowsUpdateService.acceleratorPrefixes,
-                                ''
-                              ].contains(selected)
-                                  ? selected
-                                  : WindowsUpdateService
-                                      .acceleratorPrefixes.first,
-                              decoration:
-                                  const InputDecoration(labelText: '默认线路'),
-                              items: [
-                                for (final p
-                                    in WindowsUpdateService.acceleratorPrefixes)
-                                  DropdownMenuItem(
-                                      value: p, child: Text(Uri.parse(p).host)),
-                                const DropdownMenuItem(
-                                    value: '', child: Text('GitHub直连'))
-                              ],
-                              onChanged: (v) => selected = v!),
-                          const SizedBox(height: 12),
-                          TextField(
-                              controller: custom,
-                              decoration: InputDecoration(
-                                  labelText: '自定义HTTPS加速前缀', errorText: error))
-                        ])),
-                    actions: [
-                      TextButton(
-                          onPressed: () => Navigator.pop(ctx),
-                          child: const Text('取消')),
-                      FilledButton(
-                          onPressed: () async {
-                            try {
-                              await service.setLine(custom.text.trim().isEmpty
-                                  ? selected
-                                  : custom.text.trim());
-                              if (ctx.mounted) Navigator.pop(ctx);
-                              if (mounted) _snack('更新线路已保存');
-                            } catch (_) {
-                              update(() => error = '地址格式不正确');
-                            }
-                          },
-                          child: const Text('保存'))
-                    ])));
-    custom.dispose();
+        builder: (_) => WindowsUpdateLinesDialog(service: service));
+    if (mounted && saved == true) _snack('更新线路已保存');
   }
 
   Future<String> _resolvePath() => _databasePath ??= widget.databasePath != null

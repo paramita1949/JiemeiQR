@@ -13,15 +13,15 @@ void main() {
         lineStore: store,
         jsonLoader: (uri) async {
           calls.add(uri);
-          if (uri.host == 'gh-proxy.com') {
+          if (uri.host == 'githubproxy.cc') {
             throw const SocketException('unavailable');
           }
           return [release('4.7.41')];
         });
     final result = await service.check();
     expect(result!.version, '4.7.41');
-    expect(calls.first.host, 'gh-proxy.com');
-    expect(calls.last.host, 'api.github.com');
+    expect(calls.first.host, 'githubproxy.cc');
+    expect(calls.last.host, 'githubcdn.com');
     await service.setLine('https://my-proxy.example/');
     final next = WindowsUpdateService(lineStore: store);
     await next.loadLines();
