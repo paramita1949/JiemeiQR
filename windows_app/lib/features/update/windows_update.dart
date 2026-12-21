@@ -45,7 +45,14 @@ WindowsRelease? selectWindowsRelease(List<dynamic> releases) {
       final name = asset['name']?.toString() ?? '';
       final url = Uri.tryParse(asset['browser_download_url']?.toString() ?? '');
       final size = asset['size'];
-      if (name != '洁美管家-Windows-v$version-x64.zip' ||
+      // GitHub sanitizes non-ASCII asset filenames on upload. Accept the
+      // canonical ASCII name and both historical Chinese/sanitized names.
+      final expectedNames = {
+        'Jiemei-Windows-v$version-x64.zip',
+        '洁美管家-Windows-v$version-x64.zip',
+        '-Windows-v$version-x64.zip'
+      };
+      if (!expectedNames.contains(name) ||
           url == null ||
           url.scheme != 'https' ||
           url.host != 'github.com' ||

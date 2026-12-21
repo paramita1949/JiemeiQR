@@ -35,6 +35,36 @@ List<int> zip({String? bad}) {
 class NativeHttpOverrides extends HttpOverrides {}
 
 void main() {
+  test(
+      'actual GitHub sanitized assets and canonical ASCII assets are recognized',
+      () {
+    for (final name in [
+      '-Windows-v4.7.39-x64.zip',
+      'Jiemei-Windows-v4.7.39-x64.zip'
+    ]) {
+      final liveShape = {
+        'tag_name': 'windows-v4.7.39',
+        'draft': false,
+        'prerelease': false,
+        'body': 'Windows更新',
+        'assets': [
+          {
+            'name': name,
+            'size': 19818878,
+            'digest':
+                'sha256:d24ed86f9568c4d8a22dd2aae8406ddc79bdfa496029bba750074c4c4e368f03',
+            'browser_download_url':
+                'https://github.com/paramita1949/JiemeiQR/releases/download/windows-v4.7.39/$name'
+          }
+        ]
+      };
+      final parsed = selectWindowsRelease([liveShape]);
+      expect(parsed, isNotNull);
+      expect(parsed!.name, name);
+      expect(parsed.version, '4.7.39');
+    }
+    print('GITHUB_ACTUAL_ASSET sanitized=true canonicalAscii=true');
+  });
   test('only stable independent Windows packages compare numerically', () {
     final latest = selectWindowsRelease([
       {'tag_name': 'auto-v99.0.0-r999', 'assets': []},

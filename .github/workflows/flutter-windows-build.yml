@@ -54,6 +54,9 @@ jobs:
           $version = ((Get-Content pubspec.yaml | Where-Object { $_.StartsWith('version:') }).Split(':',2)[1]).Trim().Split('+')[0]
           $tag = 'windows-v' + $version
           $zip = Get-ChildItem ../windows-output -Filter '*.zip' | Select-Object -First 1
+          # Use an ASCII filename: GitHub strips Chinese prefixes on upload.
+          $releaseZip = Join-Path $zip.DirectoryName ("Jiemei-Windows-v$version-x64.zip")
+          Copy-Item -LiteralPath $zip.FullName -Destination $releaseZip
           $notes = [System.Collections.Generic.List[string]]::new()
           $collect = $false
           foreach ($line in Get-Content -LiteralPath ../CHANGELOG.md -Encoding utf8) {
@@ -65,5 +68,5 @@ jobs:
           gh release view $tag *> $null
           if ($LASTEXITCODE -ne 0) { gh release create $tag --title "洁美 Windows $version" --notes ($notes -join [Environment]::NewLine) --target $env:GITHUB_SHA }
           if ($LASTEXITCODE -ne 0) { throw 'Windows release creation failed' }
-          gh release upload $tag $zip.FullName --clobber
+          gh release upload $tag $releaseZip --clobber
           if ($LASTEXITCODE -ne 0) { throw 'Windows release asset upload failed' }
