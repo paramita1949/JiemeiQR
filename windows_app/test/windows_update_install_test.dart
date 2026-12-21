@@ -56,6 +56,12 @@ class Fixture { static void Main() {
       final job = await WindowsUpdateInstaller().prepare(
           package, '4.7.43', 'sha256:${sha256.convert(bytes)}',
           executable: executable.path, parentPid: old.pid);
+      // Windows accepts this spelling of the same file. CI TEMP also uses
+      // an 8.3 name (RUNNER~1), which PowerShell expands before comparison.
+      final manifest = jsonDecode(await job.manifest.readAsString()) as Map;
+      manifest['executable'] =
+          (manifest['executable'] as String).replaceAll('\\', '/');
+      await job.manifest.writeAsString(jsonEncode(manifest));
       await job.start(timeout: const Duration(seconds: 20));
       expect(await File('${program.path}/data/app.so').readAsString(), 'OLD');
       old.kill();
@@ -74,8 +80,16 @@ class Fixture { static void Main() {
           'NATIVE_JOB hiddenHandshake=true oldUntouchedUntilExit=true restart=NEW');
       await Future<void>.delayed(const Duration(seconds: 4));
     } finally {
-      old?.kill();
-      await dir.delete(recursive: true);
+      if (old != null) {
+        old.kill();
+        await old.exitCode;
+      }
+      try {
+        await dir.delete(recursive: true);
+      } on FileSystemException catch (error) {
+        // Keep the original assertion/installer failure visible on CI.
+        print('NATIVE_FIXTURE_CLEANUP=$error');
+      }
     }
   }, skip: !Platform.isWindows, timeout: const Timeout(Duration(seconds: 60)));
   test('archive excludes databases, ambiguous paths and duplicate destinations',

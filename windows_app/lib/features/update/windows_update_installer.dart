@@ -191,11 +191,12 @@ try {
     $m = Get-Content -LiteralPath $Manifest -Raw -Encoding UTF8 | ConvertFrom-Json
     $target = [IO.Path]::GetFullPath($m.target).TrimEnd('\')
     $exe = SafePath $target '洁美管家.exe'
-    if ($exe -ne $m.executable -or -not (Test-Path -LiteralPath $exe -PathType Leaf)) {
-        throw ('Invalid program target: computed=' + $exe + '; expected=' + $m.executable + '; target=' + $target + '; exists=' + (Test-Path -LiteralPath $exe -PathType Leaf))
+    $expectedExe = [IO.Path]::GetFullPath([string]$m.executable)
+    if ($exe -ne $expectedExe -or -not (Test-Path -LiteralPath $exe -PathType Leaf)) {
+        throw ('Invalid program target: computed=' + $exe + '; expected=' + $expectedExe + '; manifest=' + $m.executable + '; target=' + $target + '; exists=' + (Test-Path -LiteralPath $exe -PathType Leaf))
     }
     $parent = [Diagnostics.Process]::GetProcessById([int]$m.parentPid)
-    if ($parent.MainModule.FileName -ne $exe) { throw 'Parent process does not match target' }
+    if ([IO.Path]::GetFullPath($parent.MainModule.FileName) -ne $exe) { throw 'Parent process does not match target' }
     try {
         $probe = Join-Path $target ('.jiemei-write-' + [Guid]::NewGuid().ToString('N'))
         [IO.File]::WriteAllText($probe, '')
