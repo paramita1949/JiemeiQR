@@ -1,3 +1,5 @@
+import 'package:qrscan_windows/data/location_photos.dart';
+import 'package:qrscan_windows/shared/widgets/location_photos.dart';
 import 'package:drift/drift.dart' hide Column;
 import 'package:flutter/material.dart';
 import 'package:qrscan_windows/data/app_database.dart';
@@ -114,6 +116,8 @@ class _DesktopInventoryState extends State<DesktopInventory> {
                       color: Theme.of(context).colorScheme.primary)),
             const SizedBox(height: 16),
             Text('库位：${r.batch.location ?? '未填写'}'),
+            LocationPhotos(
+                images: decodeLocationPhotos(r.batch.locationImages)),
             const SizedBox(height: 8),
             Text('成品备注：${r.batch.remark ?? '无'}'),
             const SizedBox(height: 16),

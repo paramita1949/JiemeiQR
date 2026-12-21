@@ -1,3 +1,5 @@
+import 'package:qrscan_flutter/data/location_photos.dart';
+import 'package:qrscan_flutter/shared/widgets/location_photos.dart';
 import 'package:flutter/material.dart';
 import 'package:qrscan_flutter/data/app_database.dart';
 import 'package:qrscan_flutter/data/daos/order_dao.dart';
@@ -1132,6 +1134,8 @@ class _LineCard extends StatelessWidget {
                     : const Color(0xFFDCFCE7),
               ),
               _MetricChip(text: '库位 ${line.batch.location ?? '--'}'),
+              LocationPhotos(
+                  images: decodeLocationPhotos(line.batch.locationImages)),
               if (line.item.isException)
                 const _MetricChip(
                   text: '异常',

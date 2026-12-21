@@ -1,3 +1,5 @@
+import 'package:qrscan_windows/data/location_photos.dart';
+import 'package:qrscan_windows/shared/widgets/location_photos.dart';
 import 'package:flutter/material.dart';
 import 'package:qrscan_windows/data/app_database.dart';
 import 'package:qrscan_windows/data/daos/product_dao.dart';
@@ -28,7 +30,8 @@ class DesktopBaseEditor extends StatefulWidget {
 
 class _DesktopBaseEditorState extends State<DesktopBaseEditor> {
   final _fields = <String, TextEditingController>{};
-  bool _ts = false, _saving = false;
+  bool _ts = false, _saving = false, _photoBusy = false;
+  List<String> _locationImages = [];
   String? _error;
   String get _draftKey => 'base-editor-${widget.entry?.batch.id ?? 'new'}';
   int get _generation => widget.task.databaseGeneration;
@@ -54,6 +57,10 @@ class _DesktopBaseEditorState extends State<DesktopBaseEditor> {
       'frozen': (e?.batch.frozenBoxes ?? 0).toString(),
       'remark': e?.batch.remark ?? ''
     };
+    final images = draft['locationImages'];
+    _locationImages = images is List
+        ? images.cast<String>().toList()
+        : decodeLocationPhotos(e?.batch.locationImages);
     _ts = draft['ts'] as bool? ?? e?.batch.tsRequired ?? widget.productTs;
     for (final field in initial.entries) {
       final c = TextEditingController(
@@ -67,6 +74,7 @@ class _DesktopBaseEditorState extends State<DesktopBaseEditor> {
     if (_generation != _startedGeneration) return;
     widget.task.drafts[_draftKey] = {
       for (final e in _fields.entries) e.key: e.value.text,
+      'locationImages': List<String>.of(_locationImages),
       'ts': _ts
     };
   }
@@ -96,6 +104,7 @@ class _DesktopBaseEditorState extends State<DesktopBaseEditor> {
                   ])) ??
       false;
   Future<void> _save(bool same) async {
+    if (_photoBusy) return;
     final pieces = int.tryParse(_text('pieces')),
         unit = int.tryParse(_text('piecesPerBox')),
         board = int.tryParse(_text('boxesPerBoard')),
@@ -143,6 +152,7 @@ class _DesktopBaseEditorState extends State<DesktopBaseEditor> {
               piecesPerBox: unit,
               tsRequired: _ts,
               location: _text('location').isEmpty ? null : _text('location'),
+              locationImages: _locationImages,
               remark: _text('remark').isEmpty ? null : _text('remark'));
           return widget.entry!.batch.id;
         }
@@ -160,6 +170,7 @@ class _DesktopBaseEditorState extends State<DesktopBaseEditor> {
             boxesPerBoard: board,
             tsRequired: _ts,
             location: _text('location').isEmpty ? null : _text('location'),
+            locationImages: _locationImages,
             remark: _text('remark').isEmpty ? null : _text('remark'));
       });
       widget.task.drafts.remove(_draftKey);
@@ -217,7 +228,7 @@ class _DesktopBaseEditorState extends State<DesktopBaseEditor> {
                   child: Text(widget.entry == null ? '新增成品资料' : '编辑批号资料',
                       style: Theme.of(context).textTheme.titleMedium)),
               TextButton(
-                  onPressed: _saving
+                  onPressed: _saving || _photoBusy
                       ? null
                       : () {
                           widget.task.drafts.remove(_draftKey);
@@ -243,6 +254,15 @@ class _DesktopBaseEditorState extends State<DesktopBaseEditor> {
                       _summary(),
                       const SizedBox(height: 12),
                       _input('location', '库位'),
+                      LocationPhotos(
+                          images: _locationImages,
+                          enabled: !_saving,
+                          onBusyChanged: (busy) =>
+                              setState(() => _photoBusy = busy),
+                          onChanged: (images) {
+                            setState(() => _locationImages = images);
+                            _remember();
+                          }),
                       const SizedBox(height: 12),
                       _input('remark', '成品备注'),
                       CheckboxListTile(
@@ -293,11 +313,13 @@ class _DesktopBaseEditorState extends State<DesktopBaseEditor> {
                 children: [
                   if (widget.entry == null)
                     OutlinedButton(
-                        onPressed: _saving ? null : () => _save(false),
+                        onPressed:
+                            _saving || _photoBusy ? null : () => _save(false),
                         child: const Text('保存并新增产品')),
                   FilledButton(
                       key: const ValueKey('base-save'),
-                      onPressed: _saving ? null : () => _save(true),
+                      onPressed:
+                          _saving || _photoBusy ? null : () => _save(true),
                       child: Text(_saving
                           ? '保存中…'
                           : widget.entry == null

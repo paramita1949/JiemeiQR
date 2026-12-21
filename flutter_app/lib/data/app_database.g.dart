@@ -451,6 +451,14 @@ class $BatchesTable extends Batches with TableInfo<$BatchesTable, BatchRecord> {
   late final GeneratedColumn<String> location = GeneratedColumn<String>(
       'location', aliasedName, true,
       type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _locationImagesMeta =
+      const VerificationMeta('locationImages');
+  @override
+  late final GeneratedColumn<String> locationImages = GeneratedColumn<String>(
+      'location_images', aliasedName, false,
+      type: DriftSqlType.string,
+      requiredDuringInsert: false,
+      defaultValue: const Constant('[]'));
   static const VerificationMeta _hasShippedMeta =
       const VerificationMeta('hasShipped');
   @override
@@ -501,6 +509,7 @@ class $BatchesTable extends Batches with TableInfo<$BatchesTable, BatchRecord> {
         boxesPerBoard,
         stackingPattern,
         location,
+        locationImages,
         hasShipped,
         tsRequired,
         remark,
@@ -572,6 +581,12 @@ class $BatchesTable extends Batches with TableInfo<$BatchesTable, BatchRecord> {
       context.handle(_locationMeta,
           location.isAcceptableOrUnknown(data['location']!, _locationMeta));
     }
+    if (data.containsKey('location_images')) {
+      context.handle(
+          _locationImagesMeta,
+          locationImages.isAcceptableOrUnknown(
+              data['location_images']!, _locationImagesMeta));
+    }
     if (data.containsKey('has_shipped')) {
       context.handle(
           _hasShippedMeta,
@@ -623,6 +638,8 @@ class $BatchesTable extends Batches with TableInfo<$BatchesTable, BatchRecord> {
           DriftSqlType.string, data['${effectivePrefix}stacking_pattern']),
       location: attachedDatabase.typeMapping
           .read(DriftSqlType.string, data['${effectivePrefix}location']),
+      locationImages: attachedDatabase.typeMapping.read(
+          DriftSqlType.string, data['${effectivePrefix}location_images'])!,
       hasShipped: attachedDatabase.typeMapping
           .read(DriftSqlType.bool, data['${effectivePrefix}has_shipped'])!,
       tsRequired: attachedDatabase.typeMapping
@@ -652,6 +669,9 @@ class BatchRecord extends DataClass implements Insertable<BatchRecord> {
   final int boxesPerBoard;
   final String? stackingPattern;
   final String? location;
+
+  /// 有序的库位图片内容，随批号备份。
+  final String locationImages;
   final bool hasShipped;
   final bool tsRequired;
   final String? remark;
@@ -667,6 +687,7 @@ class BatchRecord extends DataClass implements Insertable<BatchRecord> {
       required this.boxesPerBoard,
       this.stackingPattern,
       this.location,
+      required this.locationImages,
       required this.hasShipped,
       required this.tsRequired,
       this.remark,
@@ -688,6 +709,7 @@ class BatchRecord extends DataClass implements Insertable<BatchRecord> {
     if (!nullToAbsent || location != null) {
       map['location'] = Variable<String>(location);
     }
+    map['location_images'] = Variable<String>(locationImages);
     map['has_shipped'] = Variable<bool>(hasShipped);
     map['ts_required'] = Variable<bool>(tsRequired);
     if (!nullToAbsent || remark != null) {
@@ -715,6 +737,7 @@ class BatchRecord extends DataClass implements Insertable<BatchRecord> {
       location: location == null && nullToAbsent
           ? const Value.absent()
           : Value(location),
+      locationImages: Value(locationImages),
       hasShipped: Value(hasShipped),
       tsRequired: Value(tsRequired),
       remark:
@@ -739,6 +762,7 @@ class BatchRecord extends DataClass implements Insertable<BatchRecord> {
       boxesPerBoard: serializer.fromJson<int>(json['boxesPerBoard']),
       stackingPattern: serializer.fromJson<String?>(json['stackingPattern']),
       location: serializer.fromJson<String?>(json['location']),
+      locationImages: serializer.fromJson<String>(json['locationImages']),
       hasShipped: serializer.fromJson<bool>(json['hasShipped']),
       tsRequired: serializer.fromJson<bool>(json['tsRequired']),
       remark: serializer.fromJson<String?>(json['remark']),
@@ -759,6 +783,7 @@ class BatchRecord extends DataClass implements Insertable<BatchRecord> {
       'boxesPerBoard': serializer.toJson<int>(boxesPerBoard),
       'stackingPattern': serializer.toJson<String?>(stackingPattern),
       'location': serializer.toJson<String?>(location),
+      'locationImages': serializer.toJson<String>(locationImages),
       'hasShipped': serializer.toJson<bool>(hasShipped),
       'tsRequired': serializer.toJson<bool>(tsRequired),
       'remark': serializer.toJson<String?>(remark),
@@ -777,6 +802,7 @@ class BatchRecord extends DataClass implements Insertable<BatchRecord> {
           int? boxesPerBoard,
           Value<String?> stackingPattern = const Value.absent(),
           Value<String?> location = const Value.absent(),
+          String? locationImages,
           bool? hasShipped,
           bool? tsRequired,
           Value<String?> remark = const Value.absent(),
@@ -794,6 +820,7 @@ class BatchRecord extends DataClass implements Insertable<BatchRecord> {
             ? stackingPattern.value
             : this.stackingPattern,
         location: location.present ? location.value : this.location,
+        locationImages: locationImages ?? this.locationImages,
         hasShipped: hasShipped ?? this.hasShipped,
         tsRequired: tsRequired ?? this.tsRequired,
         remark: remark.present ? remark.value : this.remark,
@@ -819,6 +846,9 @@ class BatchRecord extends DataClass implements Insertable<BatchRecord> {
           ? data.stackingPattern.value
           : this.stackingPattern,
       location: data.location.present ? data.location.value : this.location,
+      locationImages: data.locationImages.present
+          ? data.locationImages.value
+          : this.locationImages,
       hasShipped:
           data.hasShipped.present ? data.hasShipped.value : this.hasShipped,
       tsRequired:
@@ -841,6 +871,7 @@ class BatchRecord extends DataClass implements Insertable<BatchRecord> {
           ..write('boxesPerBoard: $boxesPerBoard, ')
           ..write('stackingPattern: $stackingPattern, ')
           ..write('location: $location, ')
+          ..write('locationImages: $locationImages, ')
           ..write('hasShipped: $hasShipped, ')
           ..write('tsRequired: $tsRequired, ')
           ..write('remark: $remark, ')
@@ -861,6 +892,7 @@ class BatchRecord extends DataClass implements Insertable<BatchRecord> {
       boxesPerBoard,
       stackingPattern,
       location,
+      locationImages,
       hasShipped,
       tsRequired,
       remark,
@@ -879,6 +911,7 @@ class BatchRecord extends DataClass implements Insertable<BatchRecord> {
           other.boxesPerBoard == this.boxesPerBoard &&
           other.stackingPattern == this.stackingPattern &&
           other.location == this.location &&
+          other.locationImages == this.locationImages &&
           other.hasShipped == this.hasShipped &&
           other.tsRequired == this.tsRequired &&
           other.remark == this.remark &&
@@ -896,6 +929,7 @@ class BatchesCompanion extends UpdateCompanion<BatchRecord> {
   final Value<int> boxesPerBoard;
   final Value<String?> stackingPattern;
   final Value<String?> location;
+  final Value<String> locationImages;
   final Value<bool> hasShipped;
   final Value<bool> tsRequired;
   final Value<String?> remark;
@@ -911,6 +945,7 @@ class BatchesCompanion extends UpdateCompanion<BatchRecord> {
     this.boxesPerBoard = const Value.absent(),
     this.stackingPattern = const Value.absent(),
     this.location = const Value.absent(),
+    this.locationImages = const Value.absent(),
     this.hasShipped = const Value.absent(),
     this.tsRequired = const Value.absent(),
     this.remark = const Value.absent(),
@@ -927,6 +962,7 @@ class BatchesCompanion extends UpdateCompanion<BatchRecord> {
     required int boxesPerBoard,
     this.stackingPattern = const Value.absent(),
     this.location = const Value.absent(),
+    this.locationImages = const Value.absent(),
     this.hasShipped = const Value.absent(),
     this.tsRequired = const Value.absent(),
     this.remark = const Value.absent(),
@@ -947,6 +983,7 @@ class BatchesCompanion extends UpdateCompanion<BatchRecord> {
     Expression<int>? boxesPerBoard,
     Expression<String>? stackingPattern,
     Expression<String>? location,
+    Expression<String>? locationImages,
     Expression<bool>? hasShipped,
     Expression<bool>? tsRequired,
     Expression<String>? remark,
@@ -963,6 +1000,7 @@ class BatchesCompanion extends UpdateCompanion<BatchRecord> {
       if (boxesPerBoard != null) 'boxes_per_board': boxesPerBoard,
       if (stackingPattern != null) 'stacking_pattern': stackingPattern,
       if (location != null) 'location': location,
+      if (locationImages != null) 'location_images': locationImages,
       if (hasShipped != null) 'has_shipped': hasShipped,
       if (tsRequired != null) 'ts_required': tsRequired,
       if (remark != null) 'remark': remark,
@@ -981,6 +1019,7 @@ class BatchesCompanion extends UpdateCompanion<BatchRecord> {
       Value<int>? boxesPerBoard,
       Value<String?>? stackingPattern,
       Value<String?>? location,
+      Value<String>? locationImages,
       Value<bool>? hasShipped,
       Value<bool>? tsRequired,
       Value<String?>? remark,
@@ -996,6 +1035,7 @@ class BatchesCompanion extends UpdateCompanion<BatchRecord> {
       boxesPerBoard: boxesPerBoard ?? this.boxesPerBoard,
       stackingPattern: stackingPattern ?? this.stackingPattern,
       location: location ?? this.location,
+      locationImages: locationImages ?? this.locationImages,
       hasShipped: hasShipped ?? this.hasShipped,
       tsRequired: tsRequired ?? this.tsRequired,
       remark: remark ?? this.remark,
@@ -1034,6 +1074,9 @@ class BatchesCompanion extends UpdateCompanion<BatchRecord> {
     if (location.present) {
       map['location'] = Variable<String>(location.value);
     }
+    if (locationImages.present) {
+      map['location_images'] = Variable<String>(locationImages.value);
+    }
     if (hasShipped.present) {
       map['has_shipped'] = Variable<bool>(hasShipped.value);
     }
@@ -1064,6 +1107,7 @@ class BatchesCompanion extends UpdateCompanion<BatchRecord> {
           ..write('boxesPerBoard: $boxesPerBoard, ')
           ..write('stackingPattern: $stackingPattern, ')
           ..write('location: $location, ')
+          ..write('locationImages: $locationImages, ')
           ..write('hasShipped: $hasShipped, ')
           ..write('tsRequired: $tsRequired, ')
           ..write('remark: $remark, ')
@@ -8149,6 +8193,7 @@ typedef $$BatchesTableCreateCompanionBuilder = BatchesCompanion Function({
   required int boxesPerBoard,
   Value<String?> stackingPattern,
   Value<String?> location,
+  Value<String> locationImages,
   Value<bool> hasShipped,
   Value<bool> tsRequired,
   Value<String?> remark,
@@ -8165,6 +8210,7 @@ typedef $$BatchesTableUpdateCompanionBuilder = BatchesCompanion Function({
   Value<int> boxesPerBoard,
   Value<String?> stackingPattern,
   Value<String?> location,
+  Value<String> locationImages,
   Value<bool> hasShipped,
   Value<bool> tsRequired,
   Value<String?> remark,
@@ -8269,6 +8315,10 @@ class $$BatchesTableFilterComposer
 
   ColumnFilters<String> get location => $composableBuilder(
       column: $table.location, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get locationImages => $composableBuilder(
+      column: $table.locationImages,
+      builder: (column) => ColumnFilters(column));
 
   ColumnFilters<bool> get hasShipped => $composableBuilder(
       column: $table.hasShipped, builder: (column) => ColumnFilters(column));
@@ -8405,6 +8455,10 @@ class $$BatchesTableOrderingComposer
   ColumnOrderings<String> get location => $composableBuilder(
       column: $table.location, builder: (column) => ColumnOrderings(column));
 
+  ColumnOrderings<String> get locationImages => $composableBuilder(
+      column: $table.locationImages,
+      builder: (column) => ColumnOrderings(column));
+
   ColumnOrderings<bool> get hasShipped => $composableBuilder(
       column: $table.hasShipped, builder: (column) => ColumnOrderings(column));
 
@@ -8473,6 +8527,9 @@ class $$BatchesTableAnnotationComposer
 
   GeneratedColumn<String> get location =>
       $composableBuilder(column: $table.location, builder: (column) => column);
+
+  GeneratedColumn<String> get locationImages => $composableBuilder(
+      column: $table.locationImages, builder: (column) => column);
 
   GeneratedColumn<bool> get hasShipped => $composableBuilder(
       column: $table.hasShipped, builder: (column) => column);
@@ -8609,6 +8666,7 @@ class $$BatchesTableTableManager extends RootTableManager<
             Value<int> boxesPerBoard = const Value.absent(),
             Value<String?> stackingPattern = const Value.absent(),
             Value<String?> location = const Value.absent(),
+            Value<String> locationImages = const Value.absent(),
             Value<bool> hasShipped = const Value.absent(),
             Value<bool> tsRequired = const Value.absent(),
             Value<String?> remark = const Value.absent(),
@@ -8625,6 +8683,7 @@ class $$BatchesTableTableManager extends RootTableManager<
             boxesPerBoard: boxesPerBoard,
             stackingPattern: stackingPattern,
             location: location,
+            locationImages: locationImages,
             hasShipped: hasShipped,
             tsRequired: tsRequired,
             remark: remark,
@@ -8641,6 +8700,7 @@ class $$BatchesTableTableManager extends RootTableManager<
             required int boxesPerBoard,
             Value<String?> stackingPattern = const Value.absent(),
             Value<String?> location = const Value.absent(),
+            Value<String> locationImages = const Value.absent(),
             Value<bool> hasShipped = const Value.absent(),
             Value<bool> tsRequired = const Value.absent(),
             Value<String?> remark = const Value.absent(),
@@ -8657,6 +8717,7 @@ class $$BatchesTableTableManager extends RootTableManager<
             boxesPerBoard: boxesPerBoard,
             stackingPattern: stackingPattern,
             location: location,
+            locationImages: locationImages,
             hasShipped: hasShipped,
             tsRequired: tsRequired,
             remark: remark,

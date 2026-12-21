@@ -13,6 +13,9 @@ class Batches extends Table {
   IntColumn get boxesPerBoard => integer()();
   TextColumn get stackingPattern => text().nullable()();
   TextColumn get location => text().nullable()();
+
+  /// 有序的库位图片内容，随批号备份。
+  TextColumn get locationImages => text().withDefault(const Constant('[]'))();
   BoolColumn get hasShipped => boolean().withDefault(const Constant(false))();
   BoolColumn get tsRequired => boolean().withDefault(const Constant(false))();
   TextColumn get remark => text().nullable()();

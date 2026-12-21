@@ -1,3 +1,5 @@
+import 'package:qrscan_windows/data/location_photos.dart';
+import 'package:qrscan_windows/shared/widgets/location_photos.dart';
 import 'package:flutter/material.dart';
 import 'package:qrscan_windows/data/app_database.dart';
 import 'package:qrscan_windows/data/daos/product_dao.dart';
@@ -40,6 +42,8 @@ class _BaseInfoEditScreenState extends State<BaseInfoEditScreen> {
   int? _savedProductId;
   int? _savedBatchId;
   bool _saving = false;
+  bool _photoBusy = false;
+  List<String> _locationImages = [];
   bool _loadingEditData = false;
   bool _tsRequired = false;
   int _productLookupVersion = 0;
@@ -219,6 +223,14 @@ class _BaseInfoEditScreenState extends State<BaseInfoEditScreen> {
                         prefixIcon: Icons.location_on_outlined,
                       ),
                       const SizedBox(height: 10),
+                      LocationPhotos(
+                          images: _locationImages,
+                          enabled: !_saving,
+                          onBusyChanged: (busy) =>
+                              setState(() => _photoBusy = busy),
+                          onChanged: (images) =>
+                              setState(() => _locationImages = images)),
+                      const SizedBox(height: 10),
                       _TextField(
                         key: const Key('frozenBoxesField'),
                         controller: _frozenBoxesController,
@@ -248,7 +260,7 @@ class _BaseInfoEditScreenState extends State<BaseInfoEditScreen> {
                   if (_isEditing)
                     FilledButton(
                       key: const Key('saveBaseInfoButton'),
-                      onPressed: _saving
+                      onPressed: _saving || _photoBusy
                           ? null
                           : () => _save(continueSameProduct: false),
                       child: Text(_saving ? '保存中' : '保存修改'),
@@ -259,7 +271,7 @@ class _BaseInfoEditScreenState extends State<BaseInfoEditScreen> {
                         Expanded(
                           child: OutlinedButton(
                             key: const Key('saveSameProductButton'),
-                            onPressed: _saving
+                            onPressed: _saving || _photoBusy
                                 ? null
                                 : () => _save(continueSameProduct: true),
                             style: OutlinedButton.styleFrom(
@@ -275,7 +287,7 @@ class _BaseInfoEditScreenState extends State<BaseInfoEditScreen> {
                         Expanded(
                           child: FilledButton(
                             key: const Key('saveBaseInfoButton'),
-                            onPressed: _saving
+                            onPressed: _saving || _photoBusy
                                 ? null
                                 : () => _save(continueSameProduct: false),
                             style: FilledButton.styleFrom(
@@ -389,6 +401,7 @@ class _BaseInfoEditScreenState extends State<BaseInfoEditScreen> {
   }
 
   Future<void> _save({required bool continueSameProduct}) async {
+    if (_photoBusy) return;
     if (!_formKey.currentState!.validate()) {
       return;
     }
@@ -431,6 +444,7 @@ class _BaseInfoEditScreenState extends State<BaseInfoEditScreen> {
           piecesPerBox: piecesPerBox,
           tsRequired: _tsRequired,
           location: _emptyAsNull(_locationController.text),
+          locationImages: _locationImages,
           remark: _emptyAsNull(_remarkController.text),
         );
       } else {
@@ -449,6 +463,7 @@ class _BaseInfoEditScreenState extends State<BaseInfoEditScreen> {
           boxesPerBoard: int.parse(_boxesPerBoardController.text),
           tsRequired: _tsRequired,
           location: _emptyAsNull(_locationController.text),
+          locationImages: _locationImages,
           remark: _emptyAsNull(_remarkController.text),
         );
       }
@@ -602,6 +617,7 @@ class _BaseInfoEditScreenState extends State<BaseInfoEditScreen> {
     _boxesPerBoardController.text = entry.batch.boxesPerBoard.toString();
     _piecesPerBoxController.text = entry.product.piecesPerBox.toString();
     _locationController.text = entry.batch.location ?? '';
+    _locationImages = decodeLocationPhotos(entry.batch.locationImages);
     _frozenBoxesController.text =
         entry.batch.frozenBoxes == 0 ? '' : entry.batch.frozenBoxes.toString();
     _remarkController.text = entry.batch.remark ?? '';
@@ -728,6 +744,7 @@ class _BaseInfoEditScreenState extends State<BaseInfoEditScreen> {
   }
 
   void _clearForNextEntry({required bool continueSameProduct}) {
+    _locationImages = [];
     if (!continueSameProduct) {
       _productCodeController.clear();
       _productNameController.clear();

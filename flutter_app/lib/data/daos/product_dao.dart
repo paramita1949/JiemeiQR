@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 
 import '../app_database.dart';
+import '../location_photos.dart';
 
 class ProductDao {
   ProductDao(this._database);
@@ -51,6 +52,7 @@ class ProductDao {
     int? boxesPerBoard,
     bool tsRequired = false,
     String? location,
+    List<String>? locationImages,
     String? remark,
   }) async {
     _validatePositive(initialBoxes, 'initialBoxes');
@@ -70,6 +72,9 @@ class ProductDao {
             boxesPerBoard: batchBoxesPerBoard,
             tsRequired: Value(tsRequired),
             location: Value.absentIfNull(location),
+            locationImages: locationImages == null
+                ? const Value.absent()
+                : Value(encodeLocationPhotos(locationImages)),
             remark: Value.absentIfNull(remark),
           ),
         );
@@ -498,6 +503,7 @@ class ProductDao {
     required int piecesPerBox,
     required bool tsRequired,
     String? location,
+    List<String>? locationImages,
     String? remark,
   }) async {
     _validatePositive(currentBoxes, 'currentBoxes');
@@ -554,6 +560,9 @@ class ProductDao {
           boxesPerBoard: Value(boxesPerBoard),
           tsRequired: Value(tsRequired),
           location: Value(location),
+          locationImages: locationImages == null
+              ? const Value.absent()
+              : Value(encodeLocationPhotos(locationImages)),
           remark: Value(remark),
           updatedAt: Value(DateTime.now()),
         ),

@@ -49,12 +49,13 @@ class AppDatabase extends _$AppDatabase {
 
   /// Notification actions own a connection: closing their isolate must not
   /// close sqflite's single-instance connection used by the foreground app.
-  AppDatabase.forNotificationAction() : super(_openConnection(singleInstance: false));
+  AppDatabase.forNotificationAction()
+      : super(_openConnection(singleInstance: false));
 
   AppDatabase.forTesting(super.executor);
 
   @override
-  int get schemaVersion => 26;
+  int get schemaVersion => 27;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -232,6 +233,11 @@ class AppDatabase extends _$AppDatabase {
                 !await _hasColumn('attendance_rules', 'rest_start_time')) {
               await m.addColumn(attendanceRules, attendanceRules.restStartTime);
             }
+          }
+          if (from < 27 &&
+              await _hasTable('batches') &&
+              !await _hasColumn('batches', 'location_images')) {
+            await m.addColumn(batches, batches.locationImages);
           }
         },
         beforeOpen: (details) async {

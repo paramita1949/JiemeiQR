@@ -1,3 +1,5 @@
+import 'package:qrscan_flutter/data/location_photos.dart';
+import 'package:qrscan_flutter/shared/widgets/location_photos.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -1256,6 +1258,8 @@ class _InventoryRowCard extends StatelessWidget {
                     '${row.batch.boxesPerBoard}箱/板 · ${row.product.piecesPerBox}件/箱',
               ),
               _MetricChip(text: '库位 ${row.batch.location ?? '--'}'),
+              LocationPhotos(
+                  images: decodeLocationPhotos(row.batch.locationImages)),
               if (row.batch.tsRequired)
                 const _MetricChip(
                   text: 'TS',

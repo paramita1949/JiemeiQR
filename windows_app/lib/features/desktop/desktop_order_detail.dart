@@ -1,3 +1,5 @@
+import 'package:qrscan_windows/data/location_photos.dart';
+import 'package:qrscan_windows/shared/widgets/location_photos.dart';
 import 'package:drift/drift.dart' hide Column;
 import 'package:flutter/material.dart';
 import 'desktop_line_table.dart';
@@ -571,10 +573,28 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
                 if (r == null)
                   const Text('选择商品明细查看批号上下文')
                 else ...[
-                  Text(r.product.name),
+                  Text(r.product.code,
+                      key: const ValueKey('desktop-stock-product-code'),
+                      style: const TextStyle(
+                          fontSize: 22, fontWeight: FontWeight.w700)),
                   const SizedBox(height: 4),
-                  Text('${r.batch.actualBatch} / ${r.batch.dateBatch}',
-                      style: const TextStyle(fontSize: 12)),
+                  Text(r.product.name,
+                      key: const ValueKey('desktop-stock-product-name'),
+                      style: TextStyle(
+                          fontSize: 12,
+                          color: Theme.of(context).colorScheme.onSurfaceVariant)),
+                  const SizedBox(height: 12),
+                  const Text('批号', style: TextStyle(fontSize: 12)),
+                  Text(r.batch.actualBatch,
+                      key: const ValueKey('desktop-stock-batch'),
+                      style: const TextStyle(
+                          fontSize: 18, fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 8),
+                  const Text('日期', style: TextStyle(fontSize: 12)),
+                  Text(r.batch.dateBatch,
+                      key: const ValueKey('desktop-stock-date'),
+                      style: const TextStyle(
+                          fontSize: 16, fontWeight: FontWeight.w600)),
                   const SizedBox(height: 12),
                   if (widget.onOpenBatch != null)
                     OutlinedButton.icon(
@@ -586,6 +606,8 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
                   _stockRow('占用 / 冻结', '${r.reservedBoxes} / ${r.frozenBoxes}'),
                   _stockRow('可用箱数', r.availableBoxes.toString()),
                   _stockRow('库位', r.batch.location ?? '未填写'),
+                  LocationPhotos(
+                      images: decodeLocationPhotos(r.batch.locationImages)),
                   const SizedBox(height: 12),
                   Text('成品备注：${r.batch.remark ?? '无'}'),
                   const SizedBox(height: 12),

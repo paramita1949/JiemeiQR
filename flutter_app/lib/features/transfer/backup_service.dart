@@ -68,7 +68,7 @@ class BackupService {
   static const int maxSnapshotCount = 90;
   static const String aiConfigFileName = 'ai_ocr_config.json';
   static const String defaultAppVersion = '4.7.26';
-  static const int currentSqliteSchemaVersion = 26;
+  static const int currentSqliteSchemaVersion = 27;
   static const Duration dailyAutoBackupInterval = Duration(hours: 24);
   static const Duration weeklyAutoBackupInterval = Duration(days: 7);
 
@@ -647,6 +647,11 @@ class BackupService {
           db.execute(
               "ALTER TABLE qr_preview_histories ADD COLUMN generated_codes_json TEXT NOT NULL DEFAULT '[]';");
         }
+        if (!_hasSqliteColumn(db,
+            schema: 'main', table: 'batches', column: 'location_images')) {
+          db.execute(
+              "ALTER TABLE batches ADD COLUMN location_images TEXT NOT NULL DEFAULT '[]';");
+        }
         _deleteBusinessRows(db, schema: 'main');
         _copyBusinessRows(db);
         _copyDesktopHistoryRows(db);
@@ -734,6 +739,9 @@ class BackupService {
     if (_hasSqliteColumn(db,
         schema: 'incoming', table: table, column: column)) {
       return column;
+    }
+    if (table == 'batches' && column == 'location_images') {
+      return "'[]' AS location_images";
     }
     if (table == 'batches' && column == 'frozen_boxes') {
       return '0 AS frozen_boxes';
@@ -986,6 +994,7 @@ const _businessTableColumns = <String, List<String>>{
     'boxes_per_board',
     'stacking_pattern',
     'location',
+    'location_images',
     'has_shipped',
     'ts_required',
     'remark',

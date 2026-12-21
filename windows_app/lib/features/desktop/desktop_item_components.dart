@@ -1,3 +1,5 @@
+import 'package:qrscan_windows/data/location_photos.dart';
+import 'package:qrscan_windows/shared/widgets/location_photos.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:qrscan_windows/data/app_database.dart';
@@ -57,6 +59,8 @@ class DesktopItemStockComponent extends StatelessWidget {
                   ],
                   const Divider(),
                   Text('库位：${row.batch.location ?? '未填写'}'),
+                  LocationPhotos(
+                      images: decodeLocationPhotos(row.batch.locationImages)),
                   const SizedBox(height: 8),
                   Text('成品备注：${row.batch.remark ?? '无'}',
                       maxLines: 4, overflow: TextOverflow.ellipsis),
