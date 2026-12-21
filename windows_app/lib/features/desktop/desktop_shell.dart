@@ -1,3 +1,4 @@
+import 'package:qrscan_windows/shared/widgets/desktop_notice.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -101,7 +102,7 @@ class _DesktopShellState extends State<DesktopShell> {
       _remindedVersion = c.release!.version;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          DesktopNotice.of(context).showSnackBar(SnackBar(
               content: Text('电脑版有新版本 ${c.release!.version}'),
               action: SnackBarAction(label: '查看更新', onPressed: _updates)));
         }
@@ -115,6 +116,73 @@ class _DesktopShellState extends State<DesktopShell> {
     unawaited(c.check());
     showDialog<void>(
         context: context, builder: (_) => WindowsUpdateDialog(controller: c));
+  }
+
+  Future<void> _updateLines() async {
+    final service = widget.updateController?.service;
+    if (service == null) return;
+    await service.loadLines();
+    if (!mounted) return;
+    var selected = service.selectedPrefix;
+    final custom = TextEditingController(
+        text:
+            [...WindowsUpdateService.acceleratorPrefixes, ''].contains(selected)
+                ? ''
+                : selected);
+    String? error;
+    await showDialog<void>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+            builder: (ctx, update) => AlertDialog(
+                    title: const Text('更新线路'),
+                    content: SizedBox(
+                        width: 360,
+                        child:
+                            Column(mainAxisSize: MainAxisSize.min, children: [
+                          DropdownButtonFormField<String>(
+                              initialValue: [
+                                ...WindowsUpdateService.acceleratorPrefixes,
+                                ''
+                              ].contains(selected)
+                                  ? selected
+                                  : WindowsUpdateService
+                                      .acceleratorPrefixes.first,
+                              decoration:
+                                  const InputDecoration(labelText: '默认线路'),
+                              items: [
+                                for (final p
+                                    in WindowsUpdateService.acceleratorPrefixes)
+                                  DropdownMenuItem(
+                                      value: p, child: Text(Uri.parse(p).host)),
+                                const DropdownMenuItem(
+                                    value: '', child: Text('GitHub直连'))
+                              ],
+                              onChanged: (v) => selected = v!),
+                          const SizedBox(height: 12),
+                          TextField(
+                              controller: custom,
+                              decoration: InputDecoration(
+                                  labelText: '自定义HTTPS加速前缀', errorText: error))
+                        ])),
+                    actions: [
+                      TextButton(
+                          onPressed: () => Navigator.pop(ctx),
+                          child: const Text('取消')),
+                      FilledButton(
+                          onPressed: () async {
+                            try {
+                              await service.setLine(custom.text.trim().isEmpty
+                                  ? selected
+                                  : custom.text.trim());
+                              if (ctx.mounted) Navigator.pop(ctx);
+                              if (mounted) _snack('更新线路已保存');
+                            } catch (_) {
+                              update(() => error = '地址格式不正确');
+                            }
+                          },
+                          child: const Text('保存'))
+                    ])));
+    custom.dispose();
   }
 
   Future<String> _resolvePath() => _databasePath ??= widget.databasePath != null
@@ -330,78 +398,52 @@ class _DesktopShellState extends State<DesktopShell> {
                   key: const ValueKey('desktop-sidebar-tools'),
                   padding:
                       const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-                  child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                  child: Flex(
+                      direction: wide ? Axis.horizontal : Axis.vertical,
+                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                       children: [
-                        TextButton(
+                        IconButton(
                             key: const ValueKey('desktop-global-search'),
-                            style: TextButton.styleFrom(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 12, vertical: 12)),
+                            tooltip: '全局搜索 · Ctrl+K',
                             onPressed: _importing || _workspaces!.saving
                                 ? null
                                 : _search,
-                            child: Tooltip(
-                                message: '全局搜索 · Ctrl+K',
-                                child: wide
-                                    ? const Row(children: [
-                                        Icon(Icons.search, size: 20),
-                                        SizedBox(width: 12),
-                                        Text('全局搜索')
-                                      ])
-                                    : const Icon(Icons.search, size: 20))),
+                            icon: const Icon(Icons.search, size: 20)),
                         PopupMenuButton<String>(
-                            tooltip: '主题与显示',
+                            key: const ValueKey('desktop-settings'),
+                            tooltip: '设置',
+                            icon: Badge(
+                                isLabelVisible:
+                                    widget.updateController?.hasUpdate ?? false,
+                                child: const Icon(Icons.settings_outlined,
+                                    size: 20)),
                             onSelected: (value) {
-                              if (value == 'more') {
+                              if (value == 'update') {
+                                _updates();
+                              } else if (value == 'appearance') {
                                 _appearance();
-                              } else {
-                                _action(() => _preferences!.setAppearance(
-                                    choice: DesktopThemeChoice.values
-                                        .firstWhere((c) => c.name == value)));
+                              } else if (value == 'lines') {
+                                _updateLines();
                               }
                             },
                             itemBuilder: (_) => [
-                                  for (final entry in [
-                                    ('blue', '清朗蓝'),
-                                    ('jade', '青瓷绿'),
-                                    ('dark', '深色'),
-                                    ('system', '跟随系统')
-                                  ])
-                                    CheckedPopupMenuItem(
-                                        value: entry.$1,
-                                        checked: _preferences!.choice.name ==
-                                            entry.$1,
-                                        child: Text(entry.$2)),
                                   const PopupMenuItem(
-                                      value: 'more', child: Text('显示密度与设置')),
-                                ],
-                            child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 12, vertical: 12),
-                                child: wide
-                                    ? Row(children: [
-                                        Icon(Icons.palette_outlined,
-                                            size: 20, color: colors.primary),
-                                        const SizedBox(width: 12),
-                                        const Text('主题与显示')
-                                      ])
-                                    : Icon(Icons.palette_outlined,
-                                        size: 20, color: colors.primary))),
-                        if (widget.updateController != null)
-                          TextButton.icon(
-                              key: const ValueKey('desktop-check-update'),
-                              onPressed: _updates,
-                              icon: Badge(
-                                  isLabelVisible:
-                                      widget.updateController!.hasUpdate,
-                                  child: const Icon(Icons.system_update_alt,
-                                      size: 20)),
-                              label: Text(wide
-                                  ? widget.updateController!.hasUpdate
-                                      ? '发现新版本'
-                                      : '检查更新'
-                                  : '更新')),
+                                      value: 'appearance',
+                                      child: Text('主题与显示')),
+                                  if (widget.updateController != null) ...[
+                                    PopupMenuItem(
+                                        key: const ValueKey(
+                                            'desktop-check-update'),
+                                        value: 'update',
+                                        child: Text(
+                                            widget.updateController!.hasUpdate
+                                                ? '发现新版本'
+                                                : '检查更新')),
+                                    const PopupMenuItem(
+                                        value: 'lines', child: Text('更新线路'))
+                                  ]
+                                ])
                       ])),
             ])));
   }
@@ -863,7 +905,7 @@ class _DesktopShellState extends State<DesktopShell> {
   }
 
   void _snack(String text) =>
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+      DesktopNotice.of(context).showSnackBar(SnackBar(content: Text(text)));
   Future<void> _search() async {
     if (_importing || _workspaces!.saving) return;
     final hit = await showDialog<DesktopSearchHit>(
@@ -930,7 +972,7 @@ class _DesktopShellState extends State<DesktopShell> {
                               mainAxisSize: MainAxisSize.min,
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                            const Text('外观独立保存，不影响卡片布局或业务数据。'),
+                            const SizedBox.shrink(),
                             if (preferences.loadWarning != null)
                               Text(preferences.loadWarning!),
                             Wrap(spacing: 8, children: [

@@ -51,35 +51,57 @@ void main() {
       expect(tag, findsOneWidget);
       await t.tap(tag);
       await t.pumpAndSettle();
-      expect(find.text('20148 · 20148-A'), findsOneWidget);
-      expect(find.text('201480 · 201480-A'), findsNothing);
-      expect(find.text('20380 · 20380-A'), findsNothing);
+      expect(
+          find.descendant(
+              of: find.byKey(const ValueKey('desktop-inventory-rows')),
+              matching: find.text('20148-A')),
+          findsOneWidget);
+      expect(find.text('201480-A'), findsNothing);
+      expect(find.text('20380-A'), findsNothing);
       expect(t.widget<ChoiceChip>(tag).selected, true);
       await captureDesktopUi(t, 'inventory-product-tags-$width');
       final search = find.byKey(const ValueKey('desktop-inventory-search'));
       await t.enterText(search, '20148-B');
       await t.pumpAndSettle();
-      expect(find.text('20148 · 20148-A'), findsNothing);
-      expect(find.text('20148 · 20148-B'), findsOneWidget);
+      expect(
+          find.descendant(
+              of: find.byKey(const ValueKey('desktop-inventory-rows')),
+              matching: find.text('20148-A')),
+          findsNothing);
+      expect(
+          find.descendant(
+              of: find.byKey(const ValueKey('desktop-inventory-rows')),
+              matching: find.text('20148-B')),
+          findsOneWidget);
       await t.enterText(search, '');
       await t.tap(find.text('有库存'));
       await t.pumpAndSettle();
-      expect(find.text('20148 · 20148-A'), findsOneWidget);
-      expect(find.text('20148 · 20148-B'), findsNothing);
+      expect(
+          find.descendant(
+              of: find.byKey(const ValueKey('desktop-inventory-rows')),
+              matching: find.text('20148-A')),
+          findsOneWidget);
+      expect(
+          find.descendant(
+              of: find.byKey(const ValueKey('desktop-inventory-rows')),
+              matching: find.text('20148-B')),
+          findsNothing);
       await t.pumpWidget(const SizedBox.shrink());
       await t.pumpAndSettle();
       await mount();
       expect(t.widget<ChoiceChip>(tag).selected, true);
-      expect(find.text('20380 · 20380-A'), findsNothing);
+      expect(find.text('20380-A'), findsNothing);
       await t.tap(tag);
       await t.pumpAndSettle();
-      expect(find.text('20380 · 20380-A'), findsOneWidget);
+      expect(find.text('20380-A'), findsOneWidget);
       await t.tap(tag);
       await t.pumpAndSettle();
       await t.tap(find.byKey(const ValueKey('inventory-product-tag-all')));
       await t.pumpAndSettle();
       expect(t.widget<ChoiceChip>(tag).selected, false);
       expect(t.takeException(), isNull);
+      await t.pumpWidget(const SizedBox.shrink());
+      await t.pumpAndSettle();
     });
   }
 }

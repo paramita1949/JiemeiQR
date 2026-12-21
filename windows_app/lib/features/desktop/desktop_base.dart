@@ -1,3 +1,4 @@
+import 'package:qrscan_windows/shared/widgets/batch_identity.dart';
 import 'package:flutter/material.dart';
 import 'package:qrscan_windows/data/app_database.dart';
 import 'package:qrscan_windows/data/daos/product_dao.dart';
@@ -369,11 +370,17 @@ class _DesktopBaseWorkspaceState extends State<DesktopBaseWorkspace> {
                                                   child: ListTile(
                                                       key: ValueKey(
                                                           'base-batch-${r.batch.id}'),
-                                                      title: Text(
-                                                          '${r.product.code} · ${r.batch.actualBatch}',
-                                                          maxLines: 1,
-                                                          overflow: TextOverflow
-                                                              .ellipsis),
+                                                      title: BatchCodeText(
+                                                          database:
+                                                              widget.database,
+                                                          productCode:
+                                                              r.product.code,
+                                                          dateBatch:
+                                                              r.batch.dateBatch,
+                                                          batch: r.batch
+                                                              .actualBatch,
+                                                          prefix:
+                                                              '${r.product.code} · '),
                                                       subtitle: Text(
                                                           '${r.batch.dateBatch} · ${r.batch.location ?? '无库位'}'),
                                                       trailing: Text(

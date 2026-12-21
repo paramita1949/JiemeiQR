@@ -1,3 +1,4 @@
+import 'package:qrscan_windows/shared/widgets/batch_identity.dart';
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -522,7 +523,24 @@ class _DesktopDeliveryWorkspaceState extends State<DesktopDeliveryWorkspace> {
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           cell(r == null ? '产品' : '${r.code}\n${r.name}', 3),
-          cell(r == null ? '实批 / 日期批号' : '${r.batch}\n${r.date}', 3),
+          if (r == null)
+            cell('实批 / 日期批号', 3)
+          else
+            Expanded(
+                flex: 3,
+                child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          BatchCodeText(
+                              database: widget.database,
+                              productCode: r.code,
+                              batch: r.batch,
+                              dateBatch: r.date,
+                              style: Theme.of(c).textTheme.bodyMedium),
+                          Text(r.date)
+                        ]))),
           cell(
               r == null
                   ? '库位'

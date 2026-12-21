@@ -32,7 +32,7 @@ void main() {
     await c.check();
     await t.pumpAndSettle();
     expect(find.text('电脑版有新版本 4.7.39'), findsOneWidget);
-    expect(find.byKey(const ValueKey('desktop-check-update')), findsOneWidget);
+    expect(find.byKey(const ValueKey('desktop-settings')), findsOneWidget);
     await t.tap(find.text('查看更新'));
     await t.pumpAndSettle();
     expect(find.text('程序更新'), findsOneWidget);

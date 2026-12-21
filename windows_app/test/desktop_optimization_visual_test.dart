@@ -153,7 +153,7 @@ void main() {
     await settle();
     await t.tap(find.byKey(const ValueKey('desktop-overview-value-inventory')));
     await settle();
-    await t.tap(find.textContaining('1707253 · FG-0703-A').first);
+    await t.tap(find.byKey(const ValueKey('desktop-inventory-1')));
     await settle();
     await shot('finished-inventory-detail');
     expect(collection.active.task.inventoryRange, range);

@@ -1,3 +1,5 @@
+import 'package:qrscan_windows/shared/widgets/batch_identity.dart';
+import 'package:qrscan_windows/shared/widgets/desktop_notice.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import '../../desktop/desktop_dates.dart';
@@ -402,8 +404,20 @@ class _WaybillOcrReviewScreenState extends State<WaybillOcrReviewScreen> {
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
                                       children: [
-                                        Text(
-                                            '${e.selectedBatch?.actualBatch ?? '--'} / ${e.selectedBatch?.dateBatch ?? '--'}'),
+                                        if (e.selectedBatch != null &&
+                                            widget.database != null)
+                                          BatchCodeText(
+                                              database: widget.database!,
+                                              productCode:
+                                                  line.product?.code ?? '',
+                                              batch:
+                                                  e.selectedBatch!.actualBatch,
+                                              dateBatch:
+                                                  e.selectedBatch!.dateBatch,
+                                              suffix:
+                                                  ' / ${e.selectedBatch!.dateBatch}')
+                                        else
+                                          const Text('--'),
                                         if (line.candidateBatches.length > 1)
                                           DropdownButton<int>(
                                               isExpanded: true,
@@ -411,10 +425,23 @@ class _WaybillOcrReviewScreenState extends State<WaybillOcrReviewScreen> {
                                               items: line.candidateBatches
                                                   .map((b) => DropdownMenuItem(
                                                       value: b.id,
-                                                      child: Text(
-                                                          '${b.actualBatch} · ${b.dateBatch}',
-                                                          overflow: TextOverflow
-                                                              .ellipsis)))
+                                                      child: widget.database ==
+                                                              null
+                                                          ? Text(
+                                                              '${b.actualBatch} · ${b.dateBatch}')
+                                                          : BatchCodeText(
+                                                              database: widget
+                                                                  .database!,
+                                                              productCode: line
+                                                                      .product
+                                                                      ?.code ??
+                                                                  '',
+                                                              batch:
+                                                                  b.actualBatch,
+                                                              dateBatch:
+                                                                  b.dateBatch,
+                                                              suffix:
+                                                                  ' · ${b.dateBatch}')))
                                                   .toList(),
                                               onChanged: _saving
                                                   ? null
@@ -699,7 +726,7 @@ class _WaybillOcrReviewScreenState extends State<WaybillOcrReviewScreen> {
       _desktopError = message;
     });
     if (widget.desktop) return;
-    ScaffoldMessenger.of(context).showSnackBar(
+    DesktopNotice.of(context).showSnackBar(
       SnackBar(content: Text(message)),
     );
   }

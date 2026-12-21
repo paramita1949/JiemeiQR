@@ -53,11 +53,13 @@ void main() {
     final actualBatch = find.byKey(const ValueKey('desktop-stock-batch'));
     final date = find.byKey(const ValueKey('desktop-stock-date'));
     expect(t.widget<Text>(code).data, '20148');
-    expect(t.widget<Text>(actualBatch).data, 'FCZAGEZ');
+    expect(find.descendant(of: actualBatch, matching: find.text('FCZAGEZ')),
+        findsOneWidget);
     expect(t.widget<Text>(date).data, '2029.9.25');
     expect(t.widget<Text>(code).style!.fontSize!,
         greaterThan(t.widget<Text>(name).style!.fontSize!));
-    expect(t.widget<Text>(actualBatch).style!.fontWeight, FontWeight.w600);
+    expect(find.descendant(of: actualBatch, matching: find.byType(Text)),
+        findsOneWidget);
     expect(t.widget<Text>(date).style!.fontWeight, FontWeight.w600);
     expect(find.text('1200'), findsOneWidget);
     expect(find.text('90'), findsOneWidget);

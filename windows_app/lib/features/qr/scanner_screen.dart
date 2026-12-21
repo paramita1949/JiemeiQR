@@ -1,3 +1,4 @@
+import 'package:qrscan_windows/shared/widgets/desktop_notice.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -154,7 +155,7 @@ class _ScannerScreenState extends State<_MobileScannerScreen>
     }
 
     if (capture == null || capture.barcodes.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
+      DesktopNotice.of(context).showSnackBar(
         const SnackBar(content: Text('图片中未识别到二维码')),
       );
       return;
@@ -162,7 +163,7 @@ class _ScannerScreenState extends State<_MobileScannerScreen>
 
     final value = capture.barcodes.first.rawValue;
     if (value == null || value.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
+      DesktopNotice.of(context).showSnackBar(
         const SnackBar(content: Text('识别结果为空')),
       );
       return;
@@ -232,7 +233,8 @@ class _ScannerScreenState extends State<_MobileScannerScreen>
             ),
           if (widget.options.showEndScanAction)
             TextButton(
-              onPressed: () => Navigator.of(context).pop(widget.options.endScanResult),
+              onPressed: () =>
+                  Navigator.of(context).pop(widget.options.endScanResult),
               child: const Text('结束扫描'),
             ),
         ],
@@ -245,7 +247,8 @@ class _ScannerScreenState extends State<_MobileScannerScreen>
             onDetect: _onDetect,
           ),
           _buildOverlay(),
-          if (widget.options.allowGalleryImport && widget.options.showBottomGalleryButton)
+          if (widget.options.allowGalleryImport &&
+              widget.options.showBottomGalleryButton)
             Positioned(
               left: 20,
               right: 20,

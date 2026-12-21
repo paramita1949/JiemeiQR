@@ -110,7 +110,7 @@ void main() {
           findsOneWidget);
       expect(find.descendant(of: details, matching: find.text('商家甲')),
           findsOneWidget);
-      expect(find.descendant(of: details, matching: find.text('7')),
+      expect(find.descendant(of: details, matching: find.text('4')),
           findsOneWidget);
       expect(find.descendant(of: details, matching: find.text('3')),
           findsOneWidget);
@@ -121,7 +121,7 @@ void main() {
               .widget<Text>(
                   find.byKey(const ValueKey('desktop-daily-source-total')))
               .data,
-          '10 箱');
+          '7 箱');
       await captureDesktopUi(t, 'daily-drilldown-$custom');
       await t.tap(find.descendant(
           of: find.byKey(const ValueKey('desktop-daily-expanded-report')),
@@ -133,6 +133,18 @@ void main() {
                   find.byKey(const ValueKey('desktop-daily-source-total')))
               .data,
           '7 箱');
+      await t.tap(find.byKey(const ValueKey('desktop-daily-all-batches')));
+      await t.pumpAndSettle();
+      expect(
+          t
+              .widget<Text>(
+                  find.byKey(const ValueKey('desktop-daily-source-total')))
+              .data,
+          '10 箱');
+      await t.tap(find.descendant(
+          of: find.byKey(const ValueKey('desktop-daily-expanded-report')),
+          matching: find.text('BATCH-A')));
+      await t.pumpAndSettle();
       task.dateRange =
           DateTimeRange(start: DateTime(2026, 6, 5), end: DateTime(2026, 6, 5));
       await t.pumpWidget(app());

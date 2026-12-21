@@ -1,3 +1,4 @@
+import 'package:qrscan_windows/shared/widgets/batch_identity.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:qrscan_windows/data/app_database.dart';
@@ -7,12 +8,14 @@ class DesktopLineTable extends StatelessWidget {
   const DesktopLineTable(
       {super.key,
       required this.detail,
+      required this.database,
       required this.selectedBatch,
       required this.busy,
       required this.onSelect,
       required this.onPicked,
       required this.onEdit});
   final OrderDetail detail;
+  final AppDatabase database;
   final int? selectedBatch;
   final bool busy;
   final ValueChanged<int> onSelect;
@@ -106,10 +109,12 @@ class DesktopLineTable extends StatelessWidget {
                                               crossAxisAlignment:
                                                   CrossAxisAlignment.start,
                                               children: [
-                                                Text(l.batch.actualBatch,
-                                                    maxLines: 1,
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
+                                                BatchCodeText(
+                                                    database: database,
+                                                    productCode: l.product.code,
+                                                    dateBatch:
+                                                        l.batch.dateBatch,
+                                                    batch: l.batch.actualBatch,
                                                     style: const TextStyle(
                                                         fontFamily: 'Consolas',
                                                         fontSize: 18,

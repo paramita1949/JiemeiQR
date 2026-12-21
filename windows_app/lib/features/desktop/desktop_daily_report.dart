@@ -1,3 +1,5 @@
+import 'package:qrscan_windows/shared/widgets/batch_identity.dart';
+import 'package:qrscan_windows/shared/widgets/desktop_notice.dart';
 import 'package:drift/drift.dart' hide Column;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -70,19 +72,22 @@ class DesktopDailyReport extends StatefulWidget {
       required this.onDateChanged,
       this.range,
       this.onSelect,
-      this.onExpand});
+      this.onExpand,
+      this.selectedIdentity});
   final AppDatabase database;
   final DateTime date;
   final DateTimeRange? range;
   final ValueChanged<DateTime> onDateChanged;
   final void Function(DesktopDailyReportRow row, bool batchOnly)? onSelect;
   final VoidCallback? onExpand;
+  final String? selectedIdentity;
   @override
   State<DesktopDailyReport> createState() => _DesktopDailyReportState();
 }
 
 class _DesktopDailyReportState extends State<DesktopDailyReport> {
   late Stream<List<DesktopDailyReportRow>> _stream;
+  String? _selectedRow;
   @override
   void initState() {
     super.initState();
@@ -155,7 +160,7 @@ class _DesktopDailyReportState extends State<DesktopDailyReport> {
                                 text: desktopDailyReportText(widget.date, rows,
                                     range: widget.range)));
                             if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
+                              DesktopNotice.of(context).showSnackBar(
                                   const SnackBar(content: Text('日报已复制')));
                             }
                           }
@@ -190,54 +195,75 @@ class _DesktopDailyReportState extends State<DesktopDailyReport> {
                               itemCount: rows.length,
                               itemBuilder: (context, i) {
                                 final r = rows[i];
-                                return Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 12, vertical: 8),
-                                    child: _columns(
-                                        Tooltip(
-                                            message: r.productName,
-                                            child: InkWell(
-                                                onTap: widget.onSelect == null
-                                                    ? null
-                                                    : () => widget.onSelect!(
-                                                        r, false),
-                                                child: Text(r.productCode,
-                                                    style: const TextStyle(
-                                                        fontFamily: 'Consolas',
-                                                        fontSize: 17,
+                                final identity =
+                                    '${r.productCode}|${r.actualBatch}|${r.dateBatch}';
+                                return Material(
+                                    key: ValueKey('daily-row-$identity'),
+                                    color: (widget.selectedIdentity ??
+                                                _selectedRow) ==
+                                            identity
+                                        ? colors.primaryContainer
+                                        : colors.surface,
+                                    child: InkWell(
+                                        onTap: widget.onSelect == null
+                                            ? null
+                                            : () {
+                                                setState(() =>
+                                                    _selectedRow = identity);
+                                                widget.onSelect!(r, true);
+                                              },
+                                        child: Padding(
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 12, vertical: 8),
+                                            child: _columns(
+                                                Tooltip(
+                                                    message: r.productName,
+                                                    child: Text(r.productCode,
+                                                        style: const TextStyle(
+                                                            fontFamily:
+                                                                'Consolas',
+                                                            fontSize: 17,
+                                                            fontWeight:
+                                                                FontWeight
+                                                                    .w700))),
+                                                Column(
+                                                    crossAxisAlignment:
+                                                        CrossAxisAlignment
+                                                            .start,
+                                                    children: [
+                                                      BatchCodeText(
+                                                          database:
+                                                              widget.database,
+                                                          productCode:
+                                                              r.productCode,
+                                                          dateBatch:
+                                                              r.dateBatch,
+                                                          batch: r.actualBatch,
+                                                          style: const TextStyle(
+                                                              fontFamily:
+                                                                  'Consolas',
+                                                              fontWeight:
+                                                                  FontWeight
+                                                                      .w600)),
+                                                      if (r
+                                                          .dateBatch.isNotEmpty)
+                                                        Text(r.dateBatch,
+                                                            style: TextStyle(
+                                                                fontSize: 13,
+                                                                color: colors
+                                                                    .onSurfaceVariant)),
+                                                    ]),
+                                                Text('${r.boxes}',
+                                                    textAlign: TextAlign.right,
+                                                    style: TextStyle(
+                                                        fontSize: 20,
                                                         fontWeight:
-                                                            FontWeight.w700)))),
-                                        InkWell(
-                                            onTap: widget.onSelect == null
-                                                ? null
-                                                : () =>
-                                                    widget.onSelect!(r, true),
-                                            child: Column(
-                                                crossAxisAlignment:
-                                                    CrossAxisAlignment.start,
-                                                children: [
-                                                  Text(r.actualBatch,
-                                                      style: const TextStyle(
-                                                          fontFamily:
-                                                              'Consolas',
-                                                          fontWeight:
-                                                              FontWeight.w600)),
-                                                  if (r.dateBatch.isNotEmpty)
-                                                    Text(r.dateBatch,
-                                                        style: TextStyle(
-                                                            fontSize: 13,
-                                                            color: colors
-                                                                .onSurfaceVariant)),
-                                                ])),
-                                        Text('${r.boxes}',
-                                            textAlign: TextAlign.right,
-                                            style: TextStyle(
-                                                fontSize: 20,
-                                                fontWeight: FontWeight.w700,
-                                                color: colors.primary,
-                                                fontFeatures: const [
-                                                  FontFeature.tabularFigures()
-                                                ]))));
+                                                            FontWeight.w700,
+                                                        color: colors.primary,
+                                                        fontFeatures: const [
+                                                          FontFeature
+                                                              .tabularFigures()
+                                                        ]))))));
                               })),
           const Divider(height: 1),
           Padding(

@@ -1,3 +1,4 @@
+import 'package:qrscan_windows/shared/widgets/desktop_notice.dart';
 import 'dart:async';
 import 'dart:io';
 import '../desktop/desktop_feedback.dart';
@@ -1599,7 +1600,7 @@ class _LanTransferScreenState extends State<LanTransferScreen> {
     if (!mounted) {
       return;
     }
-    final messenger = ScaffoldMessenger.of(context)..clearSnackBars();
+    final messenger = DesktopNotice.of(context)..clearSnackBars();
     messenger.showSnackBar(SnackBar(content: Text(text)));
   }
 }

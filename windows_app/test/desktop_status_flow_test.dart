@@ -47,7 +47,7 @@ void main() {
   testWidgets('pending picked done and undo reflect original stock transaction',
       (t) async {
     await mount(t);
-    expect(find.text('拣货 1 / 1 项 · 核对后确认拣货'), findsOneWidget);
+    expect(find.text('拣货 1 / 1 项'), findsOneWidget);
     await t.tap(find.byKey(const ValueKey('desktop-confirm-picked')));
     await t.pumpAndSettle();
     await t.tap(find.widgetWithText(FilledButton, '确认拣货'));
@@ -100,7 +100,7 @@ void main() {
     final button = t.widget<TextButton>(
         find.byKey(const ValueKey('desktop-confirm-picked')));
     expect(button.onPressed, isNull);
-    expect(find.text('拣货 0 / 1 项 · 勾选已拣商品，核对数量'), findsOneWidget);
+    expect(find.text('拣货 0 / 1 项'), findsOneWidget);
     expect(find.text('待揽收'), findsNothing);
     await stop(t);
   });

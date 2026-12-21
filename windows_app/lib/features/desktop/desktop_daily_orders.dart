@@ -2,6 +2,7 @@ import 'package:drift/drift.dart' hide Column;
 import 'package:flutter/material.dart';
 import 'package:qrscan_windows/data/app_database.dart';
 import 'desktop_dates.dart';
+import 'package:qrscan_windows/shared/widgets/batch_identity.dart';
 
 class DesktopDailyOrderRow {
   const DesktopDailyOrderRow(
@@ -59,12 +60,14 @@ class DesktopDailyOrders extends StatelessWidget {
       required this.code,
       this.batch,
       this.dateBatch,
-      this.onOpenOrder});
+      this.onOpenOrder,
+      this.onAllBatches});
   final AppDatabase database;
   final DateTimeRange range;
   final String code;
   final String? batch, dateBatch;
   final ValueChanged<int>? onOpenOrder;
+  final VoidCallback? onAllBatches;
   @override
   Widget build(BuildContext context) => Card(
       key: const ValueKey('desktop-daily-source-orders'),
@@ -73,10 +76,26 @@ class DesktopDailyOrders extends StatelessWidget {
           padding: const EdgeInsets.all(16),
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text('$code · 出库订单', style: Theme.of(context).textTheme.titleLarge),
+            Row(children: [
+              Expanded(
+                  child: Text('$code · 出库订单',
+                      style: Theme.of(context).textTheme.titleLarge)),
+              if (batch != null && onAllBatches != null)
+                TextButton(
+                    onPressed: onAllBatches,
+                    key: const ValueKey('desktop-daily-all-batches'),
+                    child: const Text('全部批号'))
+            ]),
             const SizedBox(height: 8),
             Text(desktopRangeText(range)),
-            if (batch != null) Text('批号 $batch / ${dateBatch ?? ''}'),
+            if (batch != null)
+              BatchCodeText(
+                  database: database,
+                  productCode: code,
+                  dateBatch: dateBatch ?? '',
+                  batch: batch!,
+                  prefix: '批号 ',
+                  suffix: ' / ${dateBatch ?? ''}'),
             const SizedBox(height: 16),
             const Row(children: [
               Expanded(flex: 3, child: Text('运单号')),

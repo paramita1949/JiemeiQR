@@ -1,3 +1,4 @@
+import 'package:qrscan_windows/shared/widgets/batch_identity.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -477,11 +478,15 @@ class _DesktopNewOrderWorkspaceState extends State<DesktopNewOrderWorkspace> {
                             '${r.product.code} ${r.product.name} ${r.batch.actualBatch} ${r.batch.dateBatch}'
                                 .contains(_productSearch.text.trim())))
                           DropdownMenuItem(
-                              value: row.batch.id,
-                              child: Text(
-                                  '${row.product.code} · ${row.batch.actualBatch} · ${row.batch.dateBatch}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis))
+                            value: row.batch.id,
+                            child: BatchCodeText(
+                                database: widget.database,
+                                productCode: row.product.code,
+                                dateBatch: row.batch.dateBatch,
+                                batch: row.batch.actualBatch,
+                                prefix: '${row.product.code} · ',
+                                suffix: ' · ${row.batch.dateBatch}'),
+                          )
                       ],
                       onChanged: _saving
                           ? null
@@ -536,7 +541,7 @@ class _DesktopNewOrderWorkspaceState extends State<DesktopNewOrderWorkspace> {
                 children: [
                   Text('从图片录入', style: Theme.of(context).textTheme.titleMedium),
                   const SizedBox(height: 12),
-                  const Text('选择订单截图，在同屏对照原图、校验候选批号及库存，确认后录入。'),
+                  const SizedBox.shrink(),
                   const SizedBox(height: 16),
                   OutlinedButton.icon(
                       key: const ValueKey('new-order-ocr'),
@@ -570,25 +575,35 @@ class _DesktopNewOrderWorkspaceState extends State<DesktopNewOrderWorkspace> {
             padding: const EdgeInsets.all(16),
             child: LayoutBuilder(
                 builder: (c, b) => SingleChildScrollView(
-                    child: b.maxWidth >= 1100
-                        ? Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                                Expanded(
-                                    child: Column(children: [
-                                  form,
-                                  const SizedBox(height: 16),
-                                  products
-                                ])),
-                                const SizedBox(width: 16),
-                                SizedBox(width: 320, child: tools)
-                              ])
-                        : Column(children: [
-                            form,
-                            const SizedBox(height: 16),
-                            products,
-                            const SizedBox(height: 16),
-                            tools
-                          ])))));
+                    child: Align(
+                        alignment: Alignment.topLeft,
+                        child: SizedBox(
+                            width: b.maxWidth >= 856
+                                ? b.maxWidth.clamp(0, 936)
+                                : b.maxWidth.clamp(0, 640),
+                            child: b.maxWidth >= 856
+                                ? Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                        SizedBox(
+                                            width: b.maxWidth >= 936
+                                                ? 640
+                                                : b.maxWidth - 296,
+                                            child: Column(children: [
+                                              form,
+                                              const SizedBox(height: 16),
+                                              products
+                                            ])),
+                                        const SizedBox(width: 16),
+                                        SizedBox(width: 280, child: tools)
+                                      ])
+                                : Column(children: [
+                                    form,
+                                    const SizedBox(height: 16),
+                                    products,
+                                    const SizedBox(height: 16),
+                                    tools
+                                  ])))))));
   }
 }

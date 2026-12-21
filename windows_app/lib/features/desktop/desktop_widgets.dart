@@ -224,29 +224,60 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
                             date: _range!.end,
                             range: _range,
                             onDateChanged: (_) {},
+                            selectedIdentity: _dailyBatch == null
+                                ? ''
+                                : '$_dailyCode|$_dailyBatch|$_dailyDateBatch',
                             onSelect: _selectDaily));
                     final details = _dailyCode == null
-                        ? const Center(child: Text('点击左侧产品号或批号查看订单来源'))
+                        ? const SizedBox.shrink()
                         : DesktopDailyOrders(
                             database: widget.database,
                             range: _range!,
                             code: _dailyCode!,
                             batch: _dailyBatch,
                             dateBatch: _dailyDateBatch,
+                            onAllBatches: () => setState(() {
+                                  _dailyBatch = null;
+                                  _dailyDateBatch = null;
+                                }),
                             onOpenOrder: (id) =>
                                 setState(() => _dailyOrder = id));
-                    if (bounds.maxWidth >= 760) {
-                      return Row(children: [
-                        SizedBox(width: 336, child: report),
-                        const SizedBox(width: 16),
-                        Expanded(child: details)
-                      ]);
+                    if (bounds.maxWidth >= 816) {
+                      return Align(
+                          alignment: Alignment.topLeft,
+                          child: SizedBox(
+                              width:
+                                  bounds.maxWidth > 976 ? 976 : bounds.maxWidth,
+                              child: Row(children: [
+                                SizedBox(width: 320, child: report),
+                                const SizedBox(width: 16),
+                                Expanded(child: details)
+                              ])));
                     }
-                    return Column(children: [
-                      Expanded(child: report),
-                      const SizedBox(height: 12),
-                      Expanded(child: details)
-                    ]);
+                    return Align(
+                        alignment: Alignment.topLeft,
+                        child: SizedBox(
+                            width: bounds.maxWidth.clamp(0, 640),
+                            child: Column(children: [
+                              if (_dailyCode != null)
+                                Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: TextButton.icon(
+                                        key: const ValueKey(
+                                            'desktop-daily-list'),
+                                        onPressed: () => setState(() {
+                                              _dailyCode = null;
+                                              _dailyBatch = null;
+                                              _dailyDateBatch = null;
+                                            }),
+                                        icon: const Icon(
+                                            Icons.view_list_outlined),
+                                        label: const Text('日报列表'))),
+                              Expanded(
+                                  child: IndexedStack(
+                                      index: _dailyCode == null ? 0 : 1,
+                                      children: [report, details]))
+                            ])));
                   }))
       ]));
 

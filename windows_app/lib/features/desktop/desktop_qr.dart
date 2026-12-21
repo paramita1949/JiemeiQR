@@ -1,3 +1,4 @@
+import 'package:qrscan_windows/shared/widgets/batch_identity.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -503,7 +504,13 @@ class _DesktopQrWorkspaceState extends State<DesktopQrWorkspace>
         if (_matched != null) ...[
           Text(_matched!.productName,
               style: Theme.of(context).textTheme.titleSmall),
-          Text('批号 ${_matched!.actualBatch} · ${_matched!.dateBatch}'),
+          BatchCodeText(
+              database: widget.database,
+              productCode: _matched!.productCode,
+              dateBatch: _matched!.dateBatch,
+              batch: _matched!.actualBatch,
+              prefix: '批号 ',
+              suffix: ' · ${_matched!.dateBatch}'),
           Text('库位 ${_matchedBatch?.location ?? '--'}'),
           if (widget.onOpenBatch != null && _matchedBatch != null)
             TextButton.icon(

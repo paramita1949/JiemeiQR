@@ -1,3 +1,4 @@
+import 'package:qrscan_windows/shared/widgets/desktop_notice.dart';
 import 'dart:async';
 import '../../desktop/desktop_feedback.dart';
 
@@ -336,7 +337,7 @@ class _AiConfigScreenState extends State<AiConfigScreen> {
     }
     final selectedError = _selectedConfigError();
     if (selectedError != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
+      DesktopNotice.of(context).showSnackBar(
         SnackBar(content: Text(selectedError)),
       );
       return;
@@ -353,7 +354,7 @@ class _AiConfigScreenState extends State<AiConfigScreen> {
         _desktopFailed = false;
       });
       if (!widget.desktop) {
-        ScaffoldMessenger.of(context)
+        DesktopNotice.of(context)
             .showSnackBar(const SnackBar(content: Text('AI配置已保存')));
       }
     } catch (_) {

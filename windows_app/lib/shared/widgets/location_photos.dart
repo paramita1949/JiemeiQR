@@ -1,3 +1,4 @@
+import 'package:qrscan_windows/shared/widgets/desktop_notice.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:file_picker/file_picker.dart';
@@ -89,7 +90,7 @@ class _LocationPhotosState extends State<LocationPhotos> {
       widget.onChanged!({...widget.images, ...encoded}.toList());
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      DesktopNotice.of(context).showSnackBar(SnackBar(
           content: Text(
               error is FormatException ? error.message : '图片读取失败，请重新选择。')));
     } finally {

@@ -37,6 +37,9 @@ jobs:
           test/desktop_stock_identity_test.dart test/desktop_new_order_layers_test.dart
           test/desktop_inventory_product_tags_test.dart test/windows_update_test.dart
           test/desktop_navigation_order_test.dart test/desktop_daily_drilldown_test.dart
+          test/desktop_compact_correction_test.dart test/desktop_responsive_completion_test.dart
+          test/desktop_inventory_parity_test.dart test/desktop_stocktake_test.dart
+          test/desktop_batch_notice_test.dart test/backup_images_export_test.dart test/windows_update_routes_test.dart
       - name: Windows release build
         run: flutter build windows --release
       - name: Package full application

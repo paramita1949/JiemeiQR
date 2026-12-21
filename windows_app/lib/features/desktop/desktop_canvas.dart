@@ -1,3 +1,4 @@
+import 'package:qrscan_windows/shared/widgets/desktop_notice.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
@@ -116,8 +117,7 @@ class _DesktopCanvasState extends State<DesktopCanvas> {
 
   void _message(String value) {
     if (mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(value)));
+      DesktopNotice.of(context).showSnackBar(SnackBar(content: Text(value)));
     }
   }
 

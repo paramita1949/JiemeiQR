@@ -112,5 +112,7 @@ void main() {
     expect(navigations, 0);
     expect(await db.select(db.stockMovements).get(), isEmpty);
     expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox.shrink());
+    await t.pumpAndSettle();
   });
 }

@@ -1,3 +1,4 @@
+import 'package:qrscan_windows/shared/widgets/desktop_notice.dart';
 import 'package:drift/drift.dart' hide Column;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -6,6 +7,7 @@ import 'package:qrscan_windows/data/daos/stock_dao.dart';
 import 'desktop_dates.dart';
 import 'desktop_workspaces.dart';
 import 'desktop_order_detail.dart';
+import 'package:qrscan_windows/shared/widgets/batch_identity.dart';
 
 class DesktopOutboundRow {
   DesktopOutboundRow(
@@ -249,7 +251,7 @@ class _DesktopOutboundCalendarState extends State<DesktopOutboundCalendar> {
                                                         text:
                                                             lines.join('\n')));
                                                 if (context.mounted) {
-                                                  ScaffoldMessenger.of(context)
+                                                  DesktopNotice.of(context)
                                                       .showSnackBar(
                                                           const SnackBar(
                                                               content: Text(
@@ -326,7 +328,7 @@ class _DesktopOutboundCalendarState extends State<DesktopOutboundCalendar> {
                                                                                 CrossAxisAlignment.start,
                                                                             children: [
                                                                               Text(r.productCode, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontFamily: 'Consolas', fontSize: 20, fontWeight: FontWeight.w700)),
-                                                                              Text('${r.actualBatch} / ${r.dateBatch}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16)),
+                                                                              BatchCodeText(database: widget.database, productCode: r.productCode, dateBatch: r.dateBatch, batch: r.actualBatch, suffix: ' / ${r.dateBatch}'),
                                                                               Text('${r.product} · ${r.merchant}', maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall)
                                                                             ])),
                                                                     SizedBox(
@@ -383,8 +385,7 @@ class _DesktopOutboundCalendarState extends State<DesktopOutboundCalendar> {
                                                       horizontal: 12),
                                               child: Row(children: [
                                                 const Expanded(
-                                                    child: Text(
-                                                        '关联运单 · 运单日期与出库日期可不同')),
+                                                    child: Text('关联运单')),
                                                 IconButton(
                                                     tooltip: '进入订单工作区',
                                                     onPressed: () => widget

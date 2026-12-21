@@ -1,3 +1,4 @@
+import 'package:qrscan_windows/shared/widgets/desktop_notice.dart';
 import 'package:qrscan_windows/data/location_photos.dart';
 import 'package:qrscan_windows/shared/widgets/location_photos.dart';
 import 'package:flutter/material.dart';
@@ -487,14 +488,14 @@ class _BaseInfoEditScreenState extends State<BaseInfoEditScreen> {
       if (!mounted) {
         return;
       }
-      ScaffoldMessenger.of(context).showSnackBar(
+      DesktopNotice.of(context).showSnackBar(
         const SnackBar(content: Text('产品编号已存在，不能修改为重复编号')),
       );
     } on InvalidProductQuantityException {
       if (!mounted) {
         return;
       }
-      ScaffoldMessenger.of(context).showSnackBar(
+      DesktopNotice.of(context).showSnackBar(
         const SnackBar(content: Text('数量或规格不合法，请检查后重试')),
       );
     } finally {
@@ -553,7 +554,7 @@ class _BaseInfoEditScreenState extends State<BaseInfoEditScreen> {
   }
 
   void _showSavedSnackBar() {
-    final messenger = ScaffoldMessenger.of(context);
+    final messenger = DesktopNotice.of(context);
     messenger.clearSnackBars();
     messenger.showSnackBar(
       const SnackBar(
@@ -600,7 +601,7 @@ class _BaseInfoEditScreenState extends State<BaseInfoEditScreen> {
     }
     if (entry == null) {
       setState(() => _loadingEditData = false);
-      ScaffoldMessenger.of(context).showSnackBar(
+      DesktopNotice.of(context).showSnackBar(
         const SnackBar(content: Text('未找到可编辑的批号资料')),
       );
       Navigator.of(context).pop();
@@ -652,7 +653,7 @@ class _BaseInfoEditScreenState extends State<BaseInfoEditScreen> {
         _savedBatchId = null;
         _savedProductId = null;
       });
-      ScaffoldMessenger.of(context).showSnackBar(
+      DesktopNotice.of(context).showSnackBar(
         SnackBar(
           content: Text(
             result.deletedProductId == null ? '已删除当前批号资料' : '已删除当前批号及产品资料',
@@ -663,7 +664,7 @@ class _BaseInfoEditScreenState extends State<BaseInfoEditScreen> {
       if (!mounted) {
         return;
       }
-      ScaffoldMessenger.of(context).showSnackBar(
+      DesktopNotice.of(context).showSnackBar(
         SnackBar(content: Text(error.message)),
       );
     }
@@ -724,7 +725,7 @@ class _BaseInfoEditScreenState extends State<BaseInfoEditScreen> {
       if (!mounted) {
         return;
       }
-      ScaffoldMessenger.of(context).showSnackBar(
+      DesktopNotice.of(context).showSnackBar(
         const SnackBar(content: Text('无法识别批号码')),
       );
       return;

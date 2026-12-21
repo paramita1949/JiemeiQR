@@ -206,7 +206,7 @@ void main() {
     await t.pumpAndSettle();
     expect(w.geometry(w.widgets.firstWhere((c) => c.id == 'dragged')), resized);
     expect(find.text('发生重叠，已回退；请移动到空白处'), findsOneWidget);
-    expect(t.getCenter(find.text('发生重叠，已回退；请移动到空白处')).dy, greaterThan(500));
+    expect(t.getCenter(find.text('发生重叠，已回退；请移动到空白处')).dy, lessThan(150));
     expect(t.takeException(), isNull);
   });
 }

@@ -1,10 +1,13 @@
+import 'package:qrscan_windows/shared/widgets/batch_identity.dart';
 import 'package:flutter/material.dart';
 import 'package:drift/drift.dart' hide Column;
 import 'package:flutter/services.dart';
 import 'package:qrscan_windows/data/app_database.dart';
 
 class DesktopSearchHit {
-  const DesktopSearchHit(this.module, this.id, this.title, this.subtitle);
+  const DesktopSearchHit(this.module, this.id, this.title, this.subtitle,
+      {this.productCode, this.actualBatch, this.dateBatch});
+  final String? productCode, actualBatch, dateBatch;
   final String module, title, subtitle;
   final int id;
 }
@@ -24,7 +27,10 @@ Future<List<DesktopSearchHit>> desktopSearch(AppDatabase db, String raw) async {
           o.read<String>('waybill_no'), o.read<String>('merchant_name')),
     for (final b in batches)
       DesktopSearchHit('inventory', b.read<int>('id'), b.read<String>('name'),
-          '${b.read<String>('code')} · ${b.read<String>('actual_batch')} / ${b.read<String>('date_batch')} · ${b.read<String>('location')}')
+          '${b.read<String>('code')} · ${b.read<String>('actual_batch')} / ${b.read<String>('date_batch')} · ${b.read<String>('location')}',
+          productCode: b.read<String>('code'),
+          actualBatch: b.read<String>('actual_batch'),
+          dateBatch: b.read<String>('date_batch'))
   ];
 }
 
@@ -95,8 +101,7 @@ class _DesktopSearchDialogState extends State<DesktopSearchDialog> {
                                     child: Text('搜索读取失败，重试或关闭搜索；数据未改变'));
                               }
                               if (_future == null) {
-                                return const Center(
-                                    child: Text('跨模块搜索 · 点击结果进入确切对象'));
+                                return const Center(child: Text('搜索结果'));
                               }
                               if (!s.hasData) {
                                 return const Center(
@@ -116,8 +121,17 @@ class _DesktopSearchDialogState extends State<DesktopSearchDialog> {
                                         leading: Icon(hit.module == 'orders'
                                             ? Icons.receipt_long_outlined
                                             : Icons.inventory_2_outlined),
-                                        title: Text(hit.title),
-                                        subtitle: Text(hit.subtitle),
+                                        title: hit.productCode == null
+                                            ? Text(hit.title)
+                                            : BatchIdentity(
+                                                database: widget.database,
+                                                code: hit.productCode!,
+                                                batch: hit.actualBatch!,
+                                                date: hit.dateBatch!,
+                                                name: hit.title),
+                                        subtitle: hit.productCode == null
+                                            ? Text(hit.subtitle)
+                                            : null,
                                         trailing: const Icon(
                                             Icons.arrow_forward,
                                             size: 18),
@@ -125,7 +139,5 @@ class _DesktopSearchDialogState extends State<DesktopSearchDialog> {
                                             Navigator.pop(context, hit));
                                   });
                             })),
-                    const Text('Enter 打开首条 · Esc 关闭 · 原工作台筛选和返回路径保留',
-                        style: TextStyle(fontSize: 12))
                   ]))));
 }

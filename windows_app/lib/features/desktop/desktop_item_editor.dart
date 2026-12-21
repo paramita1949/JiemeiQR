@@ -5,6 +5,7 @@ import 'package:qrscan_windows/data/daos/product_dao.dart';
 import 'package:qrscan_windows/data/daos/stock_dao.dart';
 import 'desktop_workspaces.dart';
 import 'desktop_item_components.dart';
+import 'package:qrscan_windows/shared/widgets/batch_identity.dart';
 
 /// Searchable batch selection and quantity review live inside the order task.
 class DesktopItemEditor extends StatefulWidget {
@@ -161,7 +162,12 @@ class _DesktopItemEditorState extends State<DesktopItemEditor> {
             Text(row.product.name,
                 style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 8),
-            Text('${row.batch.actualBatch} / ${row.batch.dateBatch}'),
+            BatchCodeText(
+                database: widget.database,
+                productCode: row.product.code,
+                dateBatch: row.batch.dateBatch,
+                batch: row.batch.actualBatch,
+                suffix: ' / ${row.batch.dateBatch}'),
             const SizedBox(height: 16),
             Text('数量录入', style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 16),
@@ -330,8 +336,13 @@ class _DesktopItemEditorState extends State<DesktopItemEditor> {
                                         selected: _chosen == row.batch.id,
                                         title: Text(
                                             '${row.product.code} · ${row.product.name}'),
-                                        subtitle: Text(
-                                            '${row.batch.actualBatch} / ${row.batch.dateBatch} · ${row.batch.location ?? '无库位'}'),
+                                        subtitle: BatchCodeText(
+                                            database: widget.database,
+                                            productCode: row.product.code,
+                                            dateBatch: row.batch.dateBatch,
+                                            batch: row.batch.actualBatch,
+                                            suffix:
+                                                ' / ${row.batch.dateBatch} · ${row.batch.location ?? '无库位'}'),
                                         trailing:
                                             Text('${row.availableBoxes} 箱'),
                                         onTap: _saving

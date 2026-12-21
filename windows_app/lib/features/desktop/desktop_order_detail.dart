@@ -1,3 +1,4 @@
+import 'package:qrscan_windows/shared/widgets/batch_identity.dart';
 import 'package:qrscan_windows/data/location_photos.dart';
 import 'package:qrscan_windows/shared/widgets/location_photos.dart';
 import 'package:drift/drift.dart' hide Column;
@@ -208,7 +209,7 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
                         if (wide) ...[
                           const SizedBox(width: 16),
                           SizedBox(
-                              width: 248,
+                              width: 320,
                               child: Align(
                                   alignment: Alignment.topCenter,
                                   child: _stock(selected)))
@@ -376,6 +377,7 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
               ])),
           Expanded(
               child: DesktopLineTable(
+                  database: widget.database,
                   key: const ValueKey('desktop-line-table'),
                   detail: d,
                   selectedBatch: _batchId,
@@ -414,18 +416,11 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
     final status = d.order.status;
     final picked = d.lines.where((l) => l.item.isPicked).length;
     final total = d.lines.length;
-    final next = total == 0
-        ? '先添加商品'
-        : switch (status) {
-            OrderStatus.pending => picked == total ? '核对后确认拣货' : '勾选已拣商品，核对数量',
-            OrderStatus.picked => '核对库存后完成出库',
-            OrderStatus.done => '出库已完成，可追溯库存流水',
-          };
     final actions = Wrap(
         spacing: 8,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          Text('拣货 $picked / $total 项 · $next',
+          Text('拣货 $picked / $total 项',
               style: Theme.of(context).textTheme.bodySmall),
           if (!tight && status == OrderStatus.pending)
             Tooltip(
@@ -533,7 +528,7 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
         Expanded(
             child: Text(
                 r == null
-                    ? '选择商品查看库存'
+                    ? '暂无商品'
                     : '总数 ${r.totalPieces} · 可用 ${r.availableBoxes} 箱 · 冻结 ${r.frozenBoxes} 箱',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -571,21 +566,26 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
                 ]),
                 const SizedBox(height: 16),
                 if (r == null)
-                  const Text('选择商品明细查看批号上下文')
+                  const SizedBox.shrink()
                 else ...[
                   Text(r.product.code,
                       key: const ValueKey('desktop-stock-product-code'),
                       style: const TextStyle(
-                          fontSize: 22, fontWeight: FontWeight.w700)),
+                          fontSize: 18, fontWeight: FontWeight.w600)),
                   const SizedBox(height: 4),
                   Text(r.product.name,
                       key: const ValueKey('desktop-stock-product-name'),
                       style: TextStyle(
                           fontSize: 12,
-                          color: Theme.of(context).colorScheme.onSurfaceVariant)),
+                          color:
+                              Theme.of(context).colorScheme.onSurfaceVariant)),
                   const SizedBox(height: 12),
                   const Text('批号', style: TextStyle(fontSize: 12)),
-                  Text(r.batch.actualBatch,
+                  BatchCodeText(
+                      database: widget.database,
+                      productCode: r.product.code,
+                      dateBatch: r.batch.dateBatch,
+                      batch: r.batch.actualBatch,
                       key: const ValueKey('desktop-stock-batch'),
                       style: const TextStyle(
                           fontSize: 18, fontWeight: FontWeight.w600)),
@@ -594,7 +594,7 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
                   Text(r.batch.dateBatch,
                       key: const ValueKey('desktop-stock-date'),
                       style: const TextStyle(
-                          fontSize: 16, fontWeight: FontWeight.w600)),
+                          fontSize: 18, fontWeight: FontWeight.w600)),
                   const SizedBox(height: 12),
                   if (widget.onOpenBatch != null)
                     OutlinedButton.icon(
@@ -610,9 +610,6 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
                       images: decodeLocationPhotos(r.batch.locationImages)),
                   const SizedBox(height: 12),
                   Text('成品备注：${r.batch.remark ?? '无'}'),
-                  const SizedBox(height: 12),
-                  const Text('总数包含占用和冻结，数量单位不变。',
-                      style: TextStyle(fontSize: 12)),
                 ]
               ])));
   Widget _stockRow(String a, String b) => Padding(

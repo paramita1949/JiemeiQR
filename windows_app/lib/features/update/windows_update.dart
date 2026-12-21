@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:qrscan_windows/shared/platform/app_storage_paths.dart';
 import 'windows_version.dart';
+import 'package:qrscan_windows/features/desktop/desktop_preferences.dart';
 
 class WindowsRelease {
   const WindowsRelease(
@@ -93,26 +94,109 @@ class WindowsUpdateService {
       this.releaseLoader,
       this.downloadDirectory,
       this.openExternal,
-      this.clientFactory});
+      this.clientFactory,
+      this.jsonLoader,
+      this.lineStore,
+      this.downloadTimeout = const Duration(minutes: 2)});
   final String currentVersion;
   final Future<List<dynamic>> Function()? releaseLoader;
   final Future<Directory> Function()? downloadDirectory;
   final Future<void> Function(String)? openExternal;
   final HttpClient Function()? clientFactory;
+  final Future<List<dynamic>> Function(Uri)? jsonLoader;
+  final DesktopPreferenceStore? lineStore;
+  final Duration downloadTimeout;
+  static const acceleratorPrefixes = [
+    'https://gh-proxy.com/',
+    'https://github.akams.cn/',
+    'https://ghproxy.net/'
+  ];
+  String selectedPrefix = acceleratorPrefixes.first;
+  String? lastRoute;
+  bool _linesLoaded = false;
+  Future<void> loadLines() async {
+    if (_linesLoaded) return;
+    String? raw;
+    try {
+      raw = await (lineStore ?? FileDesktopPreferenceStore())
+          .read('update-lines');
+    } catch (_) {}
+    try {
+      if (raw != null) {
+        final p = jsonDecode(raw)['prefix'];
+        if (p is String && (p.isEmpty || validPrefix(p))) selectedPrefix = p;
+      }
+    } catch (_) {}
+    _linesLoaded = true;
+  }
+
+  static bool validPrefix(String prefix) {
+    final uri = Uri.tryParse(prefix);
+    return uri != null &&
+        uri.scheme == 'https' &&
+        uri.host.isNotEmpty &&
+        uri.userInfo.isEmpty &&
+        uri.query.isEmpty &&
+        uri.fragment.isEmpty;
+  }
+
+  Future<void> setLine(String prefix) async {
+    if (prefix.isNotEmpty && !validPrefix(prefix)) {
+      throw const FormatException('加速地址须为HTTPS且不含账号或查询参数');
+    }
+    selectedPrefix = prefix.isEmpty
+        ? ''
+        : prefix.endsWith('/')
+            ? prefix
+            : '$prefix/';
+    await (lineStore ?? FileDesktopPreferenceStore())
+        .write('update-lines', jsonEncode({'prefix': selectedPrefix}));
+    _linesLoaded = true;
+  }
+
+  List<Uri> routes(Uri official) {
+    if (!['api.github.com', 'github.com'].contains(official.host)) {
+      return [official];
+    }
+    final prefixes = <String>{selectedPrefix, '', ...acceleratorPrefixes};
+    return [
+      for (final p in prefixes) p.isEmpty ? official : Uri.parse('$p$official')
+    ];
+  }
 
   Future<WindowsRelease?> check() async {
     if (releaseLoader != null) {
       return selectWindowsRelease(await releaseLoader!());
     }
+    await loadLines();
+    Object? lastError;
+    for (final base in routes(Uri.https('api.github.com',
+        '/repos/paramita1949/JiemeiQR/releases', {'per_page': '100'}))) {
+      try {
+        final data =
+            await _getReleases(base).timeout(const Duration(seconds: 14));
+        final result = selectWindowsRelease(data);
+        if (result == null) throw const FormatException('线路未返回有效Windows发布');
+        lastRoute = base.host;
+        return result;
+      } catch (e) {
+        lastError = e;
+      }
+    }
+    throw HttpException('所有更新线路不可用：$lastError');
+  }
+
+  Future<List<dynamic>> _getReleases(Uri first) async {
+    if (jsonLoader != null) return jsonLoader!(first);
     final client = (clientFactory?.call() ?? HttpClient())
       ..connectionTimeout = const Duration(seconds: 12);
     try {
       final releases = <dynamic>[];
       for (var page = 1; page <= 3; page++) {
-        final request = await client.getUrl(Uri.https(
-            'api.github.com',
-            '/repos/paramita1949/JiemeiQR/releases',
-            {'per_page': '100', 'page': '$page'}));
+        final request = await client.getUrl(page == 1
+            ? first
+            : first.replace(
+                queryParameters: {...first.queryParameters, 'page': '$page'}));
         request.headers.set('User-Agent', 'JiemeiQR-Windows/$currentVersion');
         request.headers.set('Accept', 'application/vnd.github+json');
         final response =
@@ -129,7 +213,7 @@ class WindowsUpdateService {
         releases.addAll(data);
         if (data.length < 100) break;
       }
-      return selectWindowsRelease(releases);
+      return releases;
     } finally {
       client.close(force: true);
     }
@@ -137,6 +221,23 @@ class WindowsUpdateService {
 
   Future<File> download(
       WindowsRelease release, ValueChanged<double> progress) async {
+    await loadLines();
+    Object? lastError;
+    for (final uri in routes(release.url)) {
+      if (uri.host != release.url.host && release.digest == null) continue;
+      try {
+        final file = await _downloadFrom(release, progress, uri);
+        lastRoute = uri.host;
+        return file;
+      } catch (e) {
+        lastError = e;
+      }
+    }
+    throw lastError ?? const HttpException('无可用下载线路');
+  }
+
+  Future<File> _downloadFrom(
+      WindowsRelease release, ValueChanged<double> progress, Uri uri) async {
     final directory = downloadDirectory == null
         ? Directory('${(await appDocumentsDirectory()).path}/updates')
         : await downloadDirectory!();
@@ -145,8 +246,10 @@ class WindowsUpdateService {
     final part = File('${temporary.path}/update.part');
     final client = (clientFactory?.call() ?? HttpClient())
       ..connectionTimeout = const Duration(seconds: 15);
+    // A continuously slow stream must not prevent trying the next route.
+    final deadline = Timer(downloadTimeout, () => client.close(force: true));
     try {
-      final response = await (await client.getUrl(release.url))
+      final response = await (await client.getUrl(uri))
           .close()
           .timeout(const Duration(seconds: 30));
       if (response.statusCode != 200) {
@@ -183,6 +286,7 @@ class WindowsUpdateService {
       }
       return await part.rename(target.path);
     } finally {
+      deadline.cancel();
       client.close(force: true);
       await temporary.delete(recursive: true);
     }
@@ -278,6 +382,8 @@ class _WindowsUpdateDialogState extends State<WindowsUpdateDialog> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                       Text('当前版本 ${c.service.currentVersion}'),
+                      if (c.service.lastRoute != null)
+                        Text('线路 ${c.service.lastRoute}'),
                       const SizedBox(height: 12),
                       Text(c.checking
                           ? '正在检查更新…'

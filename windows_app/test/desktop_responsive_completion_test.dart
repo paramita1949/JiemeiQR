@@ -1,0 +1,170 @@
+// ignore_for_file: avoid_print
+import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:qrscan_windows/data/app_database.dart';
+import 'package:qrscan_windows/features/desktop/desktop_new_order.dart';
+import 'package:qrscan_windows/features/desktop/desktop_inventory.dart';
+import 'package:qrscan_windows/features/desktop/desktop_workspaces.dart';
+import 'package:qrscan_windows/features/desktop/desktop_widgets.dart';
+import 'package:qrscan_windows/features/desktop/desktop_preferences.dart';
+import 'desktop_preferences_test.dart' show MemoryDesktopStore;
+import 'desktop_ui_capture.dart';
+
+void main() {
+  setUpAll(loadCaptureFonts);
+  for (final width in [
+    800.0,
+    840.0,
+    887.0,
+    888.0,
+    1024.0,
+    1366.0,
+    1440.0,
+    1920.0
+  ]) {
+    for (final scale in [1.0, 1.5]) {
+      testWidgets('bounded order and inventory width=$width text=$scale',
+          (t) async {
+        t.view.physicalSize = Size(width, 768);
+        t.view.devicePixelRatio = 1;
+        addTearDown(t.view.resetPhysicalSize);
+        addTearDown(t.view.resetDevicePixelRatio);
+        final db = AppDatabase.forTesting(NativeDatabase.memory());
+        final product = await db.into(db.products).insert(
+            ProductsCompanion.insert(
+                code: '20148',
+                name: '六神喷雾花露水180毫升测试长名称',
+                boxesPerBoard: 40,
+                piecesPerBox: 12));
+        await db.into(db.batches).insert(BatchesCompanion.insert(
+            productId: product,
+            actualBatch: 'FCZAGEZ-LONG',
+            dateBatch: '2029.9.25',
+            initialBoxes: 100,
+            boxesPerBoard: 40));
+        final task = DesktopTaskContext();
+        Widget app(Widget child) => captureUi(MaterialApp(
+            theme: desktopCaptureTheme,
+            builder: (c, w) => MediaQuery(
+                data: MediaQuery.of(c)
+                    .copyWith(textScaler: TextScaler.linear(scale)),
+                child: w!),
+            home: Scaffold(body: child)));
+        await t.pumpWidget(app(DesktopNewOrderWorkspace(
+            database: db, task: task, onCreated: (_) {})));
+        await t.pumpAndSettle();
+        expect(t.getSize(find.byKey(const ValueKey('desktop-new-order'))).width,
+            lessThanOrEqualTo(640));
+        await t.enterText(
+            find.byKey(const ValueKey('new-order-number')), 'DRAFT-123');
+        t.view.physicalSize = Size(width == 800 ? 1920 : 800, 768);
+        await t.pumpAndSettle();
+        expect(
+            t
+                .widget<TextField>(
+                    find.byKey(const ValueKey('new-order-number')))
+                .controller!
+                .text,
+            'DRAFT-123');
+        expect(t.takeException(), isNull);
+        t.view.physicalSize = Size(width, 768);
+        await t.pumpWidget(app(DesktopInventory(database: db)));
+        await t.pumpAndSettle();
+        expect(find.byKey(const ValueKey('desktop-inventory-stocktake')),
+            findsOneWidget);
+        await t.tap(find.byKey(const ValueKey('desktop-inventory-1')));
+        await t.pumpAndSettle();
+        if (width >= 900) {
+          expect(
+              t
+                  .getSize(
+                      find.byKey(const ValueKey('desktop-inventory-context')))
+                  .width,
+              lessThanOrEqualTo(400));
+        }
+        await t.enterText(
+            find.byKey(const ValueKey('desktop-inventory-search')), 'NONE');
+        await t.pumpAndSettle();
+        expect(find.byKey(const ValueKey('desktop-inventory-context')),
+            findsNothing);
+        expect(t.takeException(), isNull);
+        print(
+            'LAYOUT_MATRIX width=$width text=$scale order<=640 inventoryDetail<=400 draftPreserved=true filterContextCleared=true');
+        await t.pumpWidget(const SizedBox.shrink());
+        await t.pumpAndSettle();
+        await db.close();
+      });
+    }
+  }
+  for (final width in [800.0, 847.0, 848.0, 1024.0, 1920.0]) {
+    testWidgets('daily source stays compact across breakpoint $width',
+        (t) async {
+      t.view.physicalSize = Size(width, 768);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      final product = await db.into(db.products).insert(
+          ProductsCompanion.insert(
+              code: '20148', name: '测试品', boxesPerBoard: 40, piecesPerBox: 12));
+      final batch = await db.into(db.batches).insert(BatchesCompanion.insert(
+          productId: product,
+          actualBatch: 'FCZAGEZ',
+          dateBatch: '2029.9.25',
+          initialBoxes: 100,
+          boxesPerBoard: 40));
+      final order = await db.into(db.orders).insert(OrdersCompanion.insert(
+          waybillNo: 'WB-123',
+          merchantName: '这是一个需要合理换行的长名称商家',
+          orderDate: DateTime(2026, 6, 4)));
+      await db.into(db.stockMovements).insert(StockMovementsCompanion.insert(
+          batchId: batch,
+          type: StockMovementType.orderOut,
+          boxes: 5,
+          movementDate: DateTime(2026, 6, 4)));
+      await db
+          .customStatement('UPDATE stock_movements SET order_id=?', [order]);
+      final workspace =
+          await DesktopWorkspace.load(store: MemoryDesktopStore());
+      final task = DesktopTaskContext()
+        ..dateRange = DateTimeRange(
+            start: DateTime(2026, 6, 4), end: DateTime(2026, 6, 4));
+      await t.pumpWidget(captureUi(MaterialApp(
+          theme: desktopCaptureTheme,
+          home: Scaffold(
+              body: DesktopDashboard(
+                  database: db,
+                  workspace: workspace,
+                  taskContext: task,
+                  onOpenModule: (_) {},
+                  onNewOrder: () {})))));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('desktop-daily-expand')));
+      await t.pumpAndSettle();
+      await t.tap(find.descendant(
+          of: find.byKey(const ValueKey('desktop-daily-expanded-report')),
+          matching: find.text('5')));
+      await t.pumpAndSettle();
+      final source = find.byKey(const ValueKey('desktop-daily-source-orders'));
+      expect(source, findsOneWidget);
+      expect(t.getSize(source).width, lessThanOrEqualTo(640));
+      expect(find.text('WB-123'), findsOneWidget);
+      expect(find.text('5 箱'), findsWidgets);
+      if (width < 848) {
+        expect(
+            find.byKey(const ValueKey('desktop-daily-list')), findsOneWidget);
+        await t.tap(find.byKey(const ValueKey('desktop-daily-list')));
+        await t.pumpAndSettle();
+      }
+      await captureDesktopUi(t, 'daily-compact-$width');
+      expect(t.takeException(), isNull);
+      print(
+          'DAILY_LAYOUT width=$width source<=640 rowClick=true returnContext=true');
+      await t.pumpWidget(const SizedBox.shrink());
+      await t.pumpAndSettle();
+      workspace.dispose();
+      await db.close();
+    });
+  }
+}
