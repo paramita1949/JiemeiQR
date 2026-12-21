@@ -8,6 +8,13 @@
 !flutter_app/
 !flutter_app/**
 !CHANGELOG.md
+
+# Keep project desktop UI rules discoverable and versioned.
+!AGENTS.md
+!.agents/
+!.agents/skills/
+!.agents/skills/qrscan-desktop-ui/
+!.agents/skills/qrscan-desktop-ui/SKILL.md
 desktop_sync_tool/
 desktop_sync_tool/**
 desktop_sync_tool/.vs/
