@@ -177,9 +177,9 @@ void main() {
     await t.pumpWidget(
         MaterialApp(home: Scaffold(body: WindowsUpdateDialog(controller: c))));
     expect(find.text('发现新版本 4.7.38'), findsOneWidget);
-    expect(find.text('下载更新包'), findsOneWidget);
+    expect(find.text('下载并重启升级'), findsOneWidget);
     expect(find.text('更新说明'), findsOneWidget);
-    expect(find.textContaining('退出旧程序'), findsOneWidget);
+    expect(find.textContaining('自动关闭旧程序'), findsOneWidget);
     await t.pumpWidget(const SizedBox.shrink());
     c.dispose();
   });

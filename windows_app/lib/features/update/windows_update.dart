@@ -1,11 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:qrscan_windows/shared/platform/app_storage_paths.dart';
 import 'windows_version.dart';
+import 'windows_update_installer.dart';
 import 'package:qrscan_windows/features/desktop/desktop_preferences.dart';
 
 class WindowsRelease {
@@ -104,6 +104,8 @@ class WindowsUpdateService {
       this.clientFactory,
       this.jsonLoader,
       this.lineStore,
+      this.installPackage,
+      this.quitApplication,
       this.downloadTimeout = const Duration(minutes: 2)});
   final String currentVersion;
   final Future<List<dynamic>> Function()? releaseLoader;
@@ -113,6 +115,8 @@ class WindowsUpdateService {
   final Future<List<dynamic>> Function(Uri)? jsonLoader;
   final DesktopPreferenceStore? lineStore;
   final Duration downloadTimeout;
+  final Future<void> Function(File, String, String)? installPackage;
+  final void Function()? quitApplication;
   static const acceleratorPrefixes = [
     'https://githubproxy.cc/',
     'https://githubcdn.com/',
@@ -135,6 +139,7 @@ class WindowsUpdateService {
   List<WindowsUpdateLine> get lines => List.unmodifiable(_lines);
   String get selectedPrefix => _lines.first.prefix;
   String? lastRoute;
+  String? lastCheckRoute, lastDownloadRoute, activeDownloadRoute;
   bool _linesLoaded = false;
   Future<void> loadLines() async {
     if (_linesLoaded) return;
@@ -243,6 +248,8 @@ class WindowsUpdateService {
   }
 
   Future<WindowsRelease?> check() async {
+    lastRoute = null;
+    lastCheckRoute = null;
     if (releaseLoader != null) {
       return selectWindowsRelease(await releaseLoader!());
     }
@@ -255,7 +262,7 @@ class WindowsUpdateService {
             await _getReleases(base).timeout(const Duration(seconds: 14));
         final result = selectWindowsRelease(data);
         if (result == null) throw const FormatException('线路未返回有效Windows发布');
-        lastRoute = base.host;
+        lastRoute = lastCheckRoute = base.host;
         return result;
       } catch (e) {
         lastError = e;
@@ -300,17 +307,22 @@ class WindowsUpdateService {
   Future<File> download(
       WindowsRelease release, ValueChanged<double> progress) async {
     await loadLines();
+    lastRoute = lastDownloadRoute = activeDownloadRoute = null;
     Object? lastError;
     for (final uri in routes(release.url)) {
       if (uri.host != release.url.host && release.digest == null) continue;
       try {
+        activeDownloadRoute = uri.host;
+        progress(0);
         final file = await _downloadFrom(release, progress, uri);
-        lastRoute = uri.host;
+        lastRoute = lastDownloadRoute = uri.host;
+        activeDownloadRoute = null;
         return file;
       } catch (e) {
         lastError = e;
       }
     }
+    activeDownloadRoute = null;
     throw lastError ?? const HttpException('无可用下载线路');
   }
 
@@ -370,6 +382,20 @@ class WindowsUpdateService {
     }
   }
 
+  Future<void> upgrade(
+      WindowsRelease release, ValueChanged<double> progress) async {
+    if (compareWindowsVersions(release.version, currentVersion) <= 0) {
+      throw const FormatException('不能自动安装相同或更旧版本');
+    }
+    if (release.digest == null) {
+      throw const FormatException('缺少官方SHA256校验，不能自动覆盖程序');
+    }
+    final package = await download(release, progress);
+    await (installPackage ?? WindowsUpdateInstaller().install)(
+        package, release.version, release.digest!);
+    (quitApplication ?? () => exit(0))();
+  }
+
   Future<void> open(String target) async {
     if (openExternal != null) return openExternal!(target);
     await Process.start('explorer.exe', [target],
@@ -378,21 +404,7 @@ class WindowsUpdateService {
 }
 
 void validateWindowsArchive(List<int> bytes) {
-  final archive = ZipDecoder().decodeBytes(bytes, verify: true);
-  final names = <String>{};
-  for (final file in archive.files) {
-    final name = file.name.replaceAll(String.fromCharCode(92), '/');
-    if (name.startsWith('/') ||
-        name.contains(':') ||
-        name.split('/').contains('..') ||
-        file.isSymbolicLink) {
-      throw const FormatException('更新包路径不安全');
-    }
-    names.add(name);
-  }
-  if (!names.containsAll(['洁美管家.exe', 'flutter_windows.dll', 'data/app.so'])) {
-    throw const FormatException('不是完整的 Windows 更新包');
-  }
+  decodeWindowsUpdateArchive(bytes);
 }
 
 class WindowsUpdateController extends ChangeNotifier {
@@ -445,62 +457,68 @@ class _WindowsUpdateDialogState extends State<WindowsUpdateDialog> {
   bool downloading = false;
   double progress = 0;
   String? error;
-  File? package;
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
       listenable: widget.controller,
       builder: (context, _) {
         final c = widget.controller;
-        return AlertDialog(
-            title: const Text('程序更新'),
-            content: SizedBox(
-                width: 480,
-                child: SingleChildScrollView(
-                    child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                      Text('当前版本 ${c.service.currentVersion}'),
-                      const SizedBox(height: 12),
-                      DropdownButtonFormField<String>(
-                          key: const ValueKey('windows-update-line'),
-                          initialValue: c.service.selectedPrefix,
-                          isExpanded: true,
-                          decoration: const InputDecoration(labelText: '更新线路'),
-                          items: [
-                            for (final line in c.service.lines)
-                              DropdownMenuItem(
-                                  value: line.prefix,
-                                  child: Text(line.name,
-                                      overflow: TextOverflow.ellipsis)),
-                          ],
-                          onChanged: downloading || changingLine || c.checking
-                              ? null
-                              : (value) async {
-                                  if (value == null) return;
-                                  setState(() {
-                                    changingLine = true;
-                                    error = null;
-                                  });
-                                  try {
-                                    await c.service.setLine(value);
-                                    await c.check();
-                                  } catch (_) {
-                                    if (mounted) {
-                                      setState(() => error = '线路保存失败，请重试');
-                                    }
-                                  } finally {
-                                    if (mounted) {
-                                      setState(() => changingLine = false);
-                                    }
-                                  }
-                                }),
-                      Align(
-                          alignment: Alignment.centerRight,
-                          child: TextButton.icon(
-                              key: const ValueKey('windows-manage-lines'),
-                              onPressed:
-                                  downloading || changingLine || c.checking
+        return PopScope(
+            canPop: !downloading,
+            child: AlertDialog(
+                title: const Text('程序更新'),
+                content: SizedBox(
+                    width: 480,
+                    child: SingleChildScrollView(
+                        child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                          Text('当前版本 ${c.service.currentVersion}'),
+                          const SizedBox(height: 12),
+                          DropdownButtonFormField<String>(
+                              key: const ValueKey('windows-update-line'),
+                              initialValue: c.service.selectedPrefix,
+                              isExpanded: true,
+                              decoration: const InputDecoration(
+                                  labelText: '优先线路（失败自动切换）'),
+                              items: [
+                                for (final line in c.service.lines)
+                                  DropdownMenuItem(
+                                      value: line.prefix,
+                                      child: Text(line.name,
+                                          overflow: TextOverflow.ellipsis)),
+                              ],
+                              onChanged: downloading ||
+                                      changingLine ||
+                                      c.checking
+                                  ? null
+                                  : (value) async {
+                                      if (value == null) return;
+                                      setState(() {
+                                        changingLine = true;
+                                        error = null;
+                                      });
+                                      try {
+                                        await c.service.setLine(value);
+                                        await c.check();
+                                      } catch (_) {
+                                        if (mounted) {
+                                          setState(() => error = '线路保存失败，请重试');
+                                        }
+                                      } finally {
+                                        if (mounted) {
+                                          setState(() => changingLine = false);
+                                        }
+                                      }
+                                    }),
+                          Align(
+                              alignment: Alignment.centerRight,
+                              child: TextButton.icon(
+                                  key: const ValueKey('windows-manage-lines'),
+                                  onPressed: downloading ||
+                                          changingLine ||
+                                          c.checking
                                       ? null
                                       : () async {
                                           final saved = await showDialog<bool>(
@@ -513,83 +531,91 @@ class _WindowsUpdateDialogState extends State<WindowsUpdateDialog> {
                                             await c.check();
                                           }
                                         },
-                              icon: const Icon(Icons.tune, size: 18),
-                              label: const Text('管理线路'))),
-                      if (c.service.lastRoute != null)
-                        Text('线路 ${c.service.lastRoute}'),
-                      const SizedBox(height: 12),
-                      Text(c.checking
-                          ? '正在检查更新…'
-                          : c.hasUpdate
-                              ? '发现新版本 ${c.release!.version}'
-                              : c.error ?? '当前已是最新版本'),
-                      if (c.hasUpdate) ...[
-                        const SizedBox(height: 12),
-                        Text(c.release!.notes.isEmpty
-                            ? '暂无更新说明'
-                            : c.release!.notes),
-                        const SizedBox(height: 12),
-                        const Text(
-                            '下载后解压到新文件夹，退出旧程序再运行新版。保留旧程序可回退；订单、库存和布局仍保存在文档/JiemeiQR，不要删除数据目录。')
-                      ],
-                      if (downloading) ...[
-                        const SizedBox(height: 12),
-                        LinearProgressIndicator(value: progress),
-                        Text('下载 ${(progress * 100).toStringAsFixed(0)}%')
-                      ],
-                      if (package != null) Text('已校验更新包：${package!.path}'),
-                      if (error != null)
-                        Text(error!,
-                            style: TextStyle(
-                                color: Theme.of(context).colorScheme.error)),
-                    ]))),
-            actions: [
-              TextButton(
-                  onPressed: downloading ? null : () => Navigator.pop(context),
-                  child: const Text('关闭')),
-              TextButton(
-                  onPressed: c.checking || downloading ? null : c.check,
-                  child: const Text('重新检查')),
-              if (c.hasUpdate)
-                TextButton(
-                    onPressed: () async {
-                      try {
-                        await c.service.open(c.release!.page.toString());
-                      } catch (_) {
-                        if (mounted) setState(() => error = '无法打开发布页');
-                      }
-                    },
-                    child: const Text('发布页')),
-              if (package != null)
-                FilledButton(
-                    onPressed: () => c.service.open(package!.parent.path),
-                    child: const Text('打开下载目录'))
-              else if (c.hasUpdate)
-                FilledButton(
-                    onPressed: downloading
-                        ? null
-                        : () async {
-                            setState(() {
-                              downloading = true;
-                              error = null;
-                            });
-                            try {
-                              final file =
-                                  await c.service.download(c.release!, (v) {
-                                if (mounted) setState(() => progress = v);
-                              });
-                              if (mounted) setState(() => package = file);
-                            } catch (_) {
-                              if (mounted) {
-                                setState(() =>
-                                    error = '下载或校验失败，未改动程序和数据；可重试或打开发布页下载');
-                              }
-                            } finally {
-                              if (mounted) setState(() => downloading = false);
-                            }
-                          },
-                    child: const Text('下载更新包'))
-            ]);
+                                  icon: const Icon(Icons.tune, size: 18),
+                                  label: const Text('管理线路'))),
+                          if (c.service.lastCheckRoute != null)
+                            Text('实际检查线路：${c.service.lastCheckRoute}'),
+                          if (c.service.activeDownloadRoute != null)
+                            Text('正在下载线路：${c.service.activeDownloadRoute}'),
+                          if (c.service.lastDownloadRoute != null)
+                            Text('实际下载线路：${c.service.lastDownloadRoute}'),
+                          const SizedBox(height: 12),
+                          Text(c.checking
+                              ? '正在检查更新…'
+                              : c.hasUpdate
+                                  ? '发现新版本 ${c.release!.version}'
+                                  : c.error ?? '当前已是最新版本'),
+                          if (c.hasUpdate) ...[
+                            const SizedBox(height: 12),
+                            Text(c.release!.notes.isEmpty
+                                ? '暂无更新说明'
+                                : c.release!.notes),
+                            const SizedBox(height: 12),
+                            const Text(
+                                '请先保存正在编辑的内容。下载校验完成后将自动关闭旧程序、覆盖程序文件并重启；订单、库存、图片和布局保留。覆盖失败会尝试恢复旧程序。')
+                          ],
+                          if (downloading) ...[
+                            const SizedBox(height: 12),
+                            LinearProgressIndicator(value: progress),
+                            Text(progress < 1
+                                ? '下载 ${(progress * 100).toStringAsFixed(0)}%'
+                                : '正在准备安装，程序即将重启…')
+                          ],
+                          if (error != null)
+                            Text(error!,
+                                style: TextStyle(
+                                    color:
+                                        Theme.of(context).colorScheme.error)),
+                        ]))),
+                actions: [
+                  TextButton(
+                      onPressed:
+                          downloading ? null : () => Navigator.pop(context),
+                      child: const Text('关闭')),
+                  TextButton(
+                      onPressed: c.checking || downloading ? null : c.check,
+                      child: const Text('重新检查')),
+                  if (c.hasUpdate)
+                    TextButton(
+                        onPressed: downloading
+                            ? null
+                            : () async {
+                                try {
+                                  await c.service
+                                      .open(c.release!.page.toString());
+                                } catch (_) {
+                                  if (mounted) {
+                                    setState(() => error = '无法打开发布页');
+                                  }
+                                }
+                              },
+                        child: const Text('发布页')),
+                  if (c.hasUpdate)
+                    FilledButton(
+                        onPressed: downloading || changingLine || c.checking
+                            ? null
+                            : () async {
+                                setState(() {
+                                  downloading = true;
+                                  error = null;
+                                });
+                                try {
+                                  await c.service.upgrade(c.release!, (v) {
+                                    if (mounted) setState(() => progress = v);
+                                  });
+                                } catch (e) {
+                                  if (mounted) {
+                                    setState(
+                                        () => error = '升级未启动，旧程序未退出，可重试：$e');
+                                  }
+                                } finally {
+                                  if (mounted) {
+                                    setState(() => downloading = false);
+                                  }
+                                }
+                              },
+                        child: const Text('下载并重启升级'))
+                ]));
       });
 }
 
