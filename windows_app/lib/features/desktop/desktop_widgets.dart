@@ -1,5 +1,6 @@
 import 'desktop_right_transition.dart';
 import 'desktop_daily_report.dart';
+import 'desktop_daily_orders.dart';
 import 'desktop_order_preview.dart';
 import 'desktop_order_components.dart';
 import 'desktop_source_orders.dart';
@@ -55,6 +56,9 @@ class DesktopDashboard extends StatefulWidget {
 }
 
 class _DesktopDashboardState extends State<DesktopDashboard> {
+  bool _dailyExpanded = false;
+  String? _dailyCode, _dailyBatch, _dailyDateBatch;
+  int? _dailyOrder;
   late Future<DesktopOverview> _overview;
   StreamSubscription<Object?>? _changes;
   int _liveRevision = 0;
@@ -145,33 +149,106 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
                       icon: const Icon(Icons.refresh))
                 ])),
         Expanded(
-            child: DesktopCanvas(
-                compactCards: true,
-                contentRevision: (
-                  widget.database,
-                  widget.refreshToken,
-                  _liveRevision,
-                  _range,
-                  widget.taskContext?.selectedOrderId
-                ),
-                workspace: widget.workspace,
-                componentTitles: {
-                  'daily-report':
-                      _range!.start == _range!.end ? '出库日报' : '出库汇总',
-                },
-                componentBuilder: (config) {
-                  if ([
-                    'order-workbench',
-                    'daily-report',
-                    'order-trend',
-                    'month-total',
-                    'flow-trend'
-                  ].contains(config.type)) {
-                    return _body(config);
-                  }
-                  return SingleChildScrollView(child: _body(config));
-                }))
+            child: Stack(children: [
+          Offstage(
+              offstage: _dailyExpanded,
+              child: DesktopCanvas(
+                  compactCards: true,
+                  contentRevision: (
+                    widget.database,
+                    widget.refreshToken,
+                    _liveRevision,
+                    _range,
+                    widget.taskContext?.selectedOrderId
+                  ),
+                  workspace: widget.workspace,
+                  componentTitles: {
+                    'daily-report':
+                        _range!.start == _range!.end ? '出库日报' : '出库汇总',
+                  },
+                  componentBuilder: (config) {
+                    if ([
+                      'order-workbench',
+                      'daily-report',
+                      'order-trend',
+                      'month-total',
+                      'flow-trend'
+                    ].contains(config.type)) {
+                      return _body(config);
+                    }
+                    return SingleChildScrollView(child: _body(config));
+                  })),
+          if (_dailyExpanded) Positioned.fill(child: _dailyView())
+        ]))
       ]);
+
+  void _selectDaily(DesktopDailyReportRow row, bool batchOnly) => setState(() {
+        _dailyExpanded = true;
+        _dailyOrder = null;
+        _dailyCode = row.productCode;
+        _dailyBatch = batchOnly ? row.actualBatch : null;
+        _dailyDateBatch = batchOnly ? row.dateBatch : null;
+      });
+
+  Widget _dailyView() => Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(children: [
+        Row(children: [
+          TextButton.icon(
+              key: const ValueKey('desktop-daily-back'),
+              onPressed: () => setState(() {
+                    if (_dailyOrder != null) {
+                      _dailyOrder = null;
+                    } else {
+                      _dailyExpanded = false;
+                    }
+                  }),
+              icon: const Icon(Icons.arrow_back, size: 18),
+              label: Text(_dailyOrder == null ? '返回工作台' : '返回日报')),
+          const SizedBox(width: 12),
+          const Text('出库日报 · 订单来源')
+        ]),
+        const SizedBox(height: 8),
+        Expanded(
+            child: _dailyOrder != null
+                ? DesktopOrderDetail(
+                    database: widget.database,
+                    orderId: _dailyOrder!,
+                    onFinished: (_) => setState(() {}))
+                : LayoutBuilder(builder: (context, bounds) {
+                    final report = Card(
+                        key: const ValueKey('desktop-daily-expanded-report'),
+                        margin: EdgeInsets.zero,
+                        child: DesktopDailyReport(
+                            database: widget.database,
+                            date: _range!.end,
+                            range: _range,
+                            onDateChanged: (_) {},
+                            onSelect: _selectDaily));
+                    final details = _dailyCode == null
+                        ? const Center(child: Text('点击左侧产品号或批号查看订单来源'))
+                        : DesktopDailyOrders(
+                            database: widget.database,
+                            range: _range!,
+                            code: _dailyCode!,
+                            batch: _dailyBatch,
+                            dateBatch: _dailyDateBatch,
+                            onOpenOrder: (id) =>
+                                setState(() => _dailyOrder = id));
+                    if (bounds.maxWidth >= 760) {
+                      return Row(children: [
+                        SizedBox(width: 336, child: report),
+                        const SizedBox(width: 16),
+                        Expanded(child: details)
+                      ]);
+                    }
+                    return Column(children: [
+                      Expanded(child: report),
+                      const SizedBox(height: 12),
+                      Expanded(child: details)
+                    ]);
+                  }))
+      ]));
 
   void _open(String module, String source) {
     widget.workspace.selectedComponentId = source;
@@ -288,6 +365,8 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
             });
       case 'daily-report':
         return DesktopDailyReport(
+            onSelect: _selectDaily,
+            onExpand: () => setState(() => _dailyExpanded = true),
             database: widget.database,
             date: _range!.end,
             range: _range,

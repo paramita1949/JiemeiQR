@@ -3,11 +3,14 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:qrscan_windows/features/desktop/desktop_shell.dart';
 import 'package:qrscan_windows/data/app_database.dart';
 import 'package:qrscan_windows/shared/theme/app_theme.dart';
+import 'package:qrscan_windows/features/update/windows_update.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final preferences = await DesktopPreferences.load();
-  runApp(QrScanApp(desktopPreferences: preferences));
+  final updates = WindowsUpdateController(WindowsUpdateService());
+  runApp(QrScanApp(desktopPreferences: preferences, updates: updates));
+  WidgetsBinding.instance.addPostFrameCallback((_) => updates.check());
 }
 
 class QrScanApp extends StatefulWidget {
@@ -15,10 +18,12 @@ class QrScanApp extends StatefulWidget {
     super.key,
     this.database,
     this.desktopPreferences,
+    this.updates,
   });
 
   final AppDatabase? database;
   final DesktopPreferences? desktopPreferences;
+  final WindowsUpdateController? updates;
 
   @override
   State<QrScanApp> createState() => _QrScanAppState();
@@ -75,6 +80,7 @@ class _QrScanAppState extends State<QrScanApp> {
         GlobalCupertinoLocalizations.delegate,
       ],
       home: DesktopShell(
+        updateController: widget.updates,
         database: _database,
         preferences: preferences,
         refreshToken: _databaseVersion,

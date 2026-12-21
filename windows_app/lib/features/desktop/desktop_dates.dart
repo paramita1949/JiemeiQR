@@ -33,6 +33,7 @@ class DesktopDatePanel extends StatefulWidget {
       this.compact = false,
       this.allowAll = true,
       this.showInputs = true,
+      this.applyQuickSelection = false,
       this.createdDate,
       this.onDateBasisChanged});
   final DateTimeRange? value;
@@ -42,6 +43,7 @@ class DesktopDatePanel extends StatefulWidget {
   final bool allowAll;
   final bool compact;
   final bool showInputs;
+  final bool applyQuickSelection;
   final bool? createdDate;
   final ValueChanged<bool>? onDateBasisChanged;
   @override
@@ -119,67 +121,46 @@ class _DesktopDatePanelState extends State<DesktopDatePanel> {
 
   Future<void> _calendar() async {
     var basis = widget.createdDate ?? true;
-    var all = false;
-    final range = await showDateRangePicker(
+    var applied = false;
+    DateTimeRange? range;
+    await showDialog<void>(
         context: context,
-        initialDateRange: _draft,
-        firstDate: DateTime(1900),
-        lastDate: DateTime(2200, 12, 31),
-        helpText: widget.title,
-        saveText: '应用',
-        cancelText: '取消',
-        builder: (context, child) => Center(
-            child: ConstrainedBox(
-                constraints:
-                    const BoxConstraints(maxWidth: 640, maxHeight: 680),
-                child: Material(
-                    borderRadius: BorderRadius.circular(16),
-                    clipBehavior: Clip.antiAlias,
-                    child: StatefulBuilder(
-                        builder: (context, update) => Column(children: [
-                              Padding(
-                                  padding:
-                                      const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                                  child: Wrap(
-                                      spacing: 8,
-                                      runSpacing: 8,
-                                      crossAxisAlignment:
-                                          WrapCrossAlignment.center,
-                                      children: [
-                                        if (widget.createdDate != null)
-                                          SegmentedButton<bool>(
-                                              showSelectedIcon: false,
-                                              segments: const [
-                                                ButtonSegment(
-                                                    value: true,
-                                                    label: Text('创建日期')),
-                                                ButtonSegment(
-                                                    value: false,
-                                                    label: Text('运单日期'))
-                                              ],
-                                              selected: {basis},
-                                              onSelectionChanged: (v) => update(
-                                                  () => basis = v.first)),
-                                        for (final name in [
-                                          '今天',
-                                          '昨日',
-                                          '近7天',
-                                          '本月',
-                                          if (widget.allowAll) '全部'
-                                        ])
-                                          TextButton(
-                                              key: ValueKey(
-                                                  'desktop-date-preset-$name'),
-                                              onPressed: () {
-                                                _quick(name);
-                                                all = name == '全部';
-                                                Navigator.pop(context, _draft);
-                                              },
-                                              child: Text(name))
-                                      ])),
-                              Expanded(child: child!)
-                            ]))))));
-    if (mounted && (range != null || all)) {
+        builder: (context) => StatefulBuilder(
+            builder: (context, update) => Dialog(
+                child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                        maxWidth: 480,
+                        maxHeight: MediaQuery.sizeOf(context).height - 48),
+                    child: SingleChildScrollView(
+                        child:
+                            Column(mainAxisSize: MainAxisSize.min, children: [
+                      if (widget.createdDate != null)
+                        Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                            child: SegmentedButton<bool>(
+                                showSelectedIcon: false,
+                                segments: const [
+                                  ButtonSegment(
+                                      value: true, label: Text('创建日期')),
+                                  ButtonSegment(
+                                      value: false, label: Text('运单日期'))
+                                ],
+                                selected: {basis},
+                                onSelectionChanged: (v) =>
+                                    update(() => basis = v.first))),
+                      DesktopDatePanel(
+                          value: _draft,
+                          title: widget.title,
+                          allowAll: widget.allowAll,
+                          applyQuickSelection: true,
+                          onCancel: () => Navigator.pop(context),
+                          onApply: (value) {
+                            range = value;
+                            applied = true;
+                            Navigator.pop(context);
+                          })
+                    ]))))));
+    if (mounted && applied) {
       setState(() => _set(range));
       widget.onDateBasisChanged?.call(basis);
       widget.onApply(range);
@@ -255,7 +236,13 @@ class _DesktopDatePanelState extends State<DesktopDatePanel> {
                                 if (widget.allowAll) '全部'
                               ])
                                 TextButton(
-                                    onPressed: () => _quick(name),
+                                    key: ValueKey('desktop-date-preset-$name'),
+                                    onPressed: () {
+                                      _quick(name);
+                                      if (widget.applyQuickSelection) {
+                                        widget.onApply(_draft);
+                                      }
+                                    },
                                     child: Text(name))
                             ]),
                             const SizedBox(height: 12),

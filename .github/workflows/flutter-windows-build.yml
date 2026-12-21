@@ -30,7 +30,13 @@ jobs:
       - name: Static analysis
         run: flutter analyze
       - name: Windows core tests
-        run: flutter test test/desktop_separation_contract_test.dart test/desktop_order_query_test.dart test/desktop_data_test.dart test/desktop_status_flow_test.dart
+        run: >-
+          flutter test test/desktop_separation_contract_test.dart test/desktop_order_query_test.dart
+          test/desktop_data_test.dart test/desktop_status_flow_test.dart
+          test/desktop_canvas_quiet_editor_test.dart test/desktop_date_dialog_test.dart
+          test/desktop_stock_identity_test.dart test/desktop_new_order_layers_test.dart
+          test/desktop_inventory_product_tags_test.dart test/windows_update_test.dart
+          test/desktop_navigation_order_test.dart test/desktop_daily_drilldown_test.dart
       - name: Windows release build
         run: flutter build windows --release
       - name: Package full application
@@ -48,8 +54,16 @@ jobs:
           $version = ((Get-Content pubspec.yaml | Where-Object { $_.StartsWith('version:') }).Split(':',2)[1]).Trim().Split('+')[0]
           $tag = 'windows-v' + $version
           $zip = Get-ChildItem ../windows-output -Filter '*.zip' | Select-Object -First 1
+          $notes = [System.Collections.Generic.List[string]]::new()
+          $collect = $false
+          foreach ($line in Get-Content -LiteralPath ../CHANGELOG.md -Encoding utf8) {
+            if ($line -match ('^## Windows ' + [regex]::Escape($version) + '(?:\s|/)')) { $collect = $true; continue }
+            if ($collect -and $line -match '^## ') { break }
+            if ($collect) { $notes.Add($line) }
+          }
+          if ($notes.Count -eq 0) { throw 'Windows changelog entry is missing' }
           gh release view $tag *> $null
-          if ($LASTEXITCODE -ne 0) { gh release create $tag --title "洁美 Windows $version" --notes "独立 Windows 桌面工程与完整应用包。" --target $env:GITHUB_SHA }
+          if ($LASTEXITCODE -ne 0) { gh release create $tag --title "洁美 Windows $version" --notes ($notes -join [Environment]::NewLine) --target $env:GITHUB_SHA }
           if ($LASTEXITCODE -ne 0) { throw 'Windows release creation failed' }
           gh release upload $tag $zip.FullName --clobber
           if ($LASTEXITCODE -ne 0) { throw 'Windows release asset upload failed' }

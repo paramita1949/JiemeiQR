@@ -68,11 +68,15 @@ class DesktopDailyReport extends StatefulWidget {
       required this.database,
       required this.date,
       required this.onDateChanged,
-      this.range});
+      this.range,
+      this.onSelect,
+      this.onExpand});
   final AppDatabase database;
   final DateTime date;
   final DateTimeRange? range;
   final ValueChanged<DateTime> onDateChanged;
+  final void Function(DesktopDailyReportRow row, bool batchOnly)? onSelect;
+  final VoidCallback? onExpand;
   @override
   State<DesktopDailyReport> createState() => _DesktopDailyReportState();
 }
@@ -136,6 +140,12 @@ class _DesktopDailyReportState extends State<DesktopDailyReport> {
                                     ? desktopDate(widget.date)
                                     : desktopRangeText(widget.range),
                                 maxLines: 1)))),
+                if (widget.onExpand != null)
+                  IconButton(
+                      key: const ValueKey('desktop-daily-expand'),
+                      tooltip: '展开日报与订单来源',
+                      onPressed: widget.onExpand,
+                      icon: const Icon(Icons.open_in_full, size: 18)),
                 IconButton(
                     key: const ValueKey('desktop-daily-copy'),
                     tooltip: '复制日报表格',
@@ -186,28 +196,39 @@ class _DesktopDailyReportState extends State<DesktopDailyReport> {
                                     child: _columns(
                                         Tooltip(
                                             message: r.productName,
-                                            child: Text(r.productCode,
-                                                style: const TextStyle(
-                                                    fontFamily: 'Consolas',
-                                                    fontSize: 17,
-                                                    fontWeight:
-                                                        FontWeight.w700))),
-                                        Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Text(r.actualBatch,
-                                                  style: const TextStyle(
-                                                      fontFamily: 'Consolas',
-                                                      fontWeight:
-                                                          FontWeight.w600)),
-                                              if (r.dateBatch.isNotEmpty)
-                                                Text(r.dateBatch,
-                                                    style: TextStyle(
-                                                        fontSize: 13,
-                                                        color: colors
-                                                            .onSurfaceVariant)),
-                                            ]),
+                                            child: InkWell(
+                                                onTap: widget.onSelect == null
+                                                    ? null
+                                                    : () => widget.onSelect!(
+                                                        r, false),
+                                                child: Text(r.productCode,
+                                                    style: const TextStyle(
+                                                        fontFamily: 'Consolas',
+                                                        fontSize: 17,
+                                                        fontWeight:
+                                                            FontWeight.w700)))),
+                                        InkWell(
+                                            onTap: widget.onSelect == null
+                                                ? null
+                                                : () =>
+                                                    widget.onSelect!(r, true),
+                                            child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  Text(r.actualBatch,
+                                                      style: const TextStyle(
+                                                          fontFamily:
+                                                              'Consolas',
+                                                          fontWeight:
+                                                              FontWeight.w600)),
+                                                  if (r.dateBatch.isNotEmpty)
+                                                    Text(r.dateBatch,
+                                                        style: TextStyle(
+                                                            fontSize: 13,
+                                                            color: colors
+                                                                .onSurfaceVariant)),
+                                                ])),
                                         Text('${r.boxes}',
                                             textAlign: TextAlign.right,
                                             style: TextStyle(

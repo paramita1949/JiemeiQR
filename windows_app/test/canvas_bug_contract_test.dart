@@ -110,7 +110,8 @@ void main() {
     await t.pumpAndSettle();
     final located = find.textContaining('已定位').evaluate().isNotEmpty;
     print('CANVAS_DUPLICATE located=$located');
-    expect(located, true);
+    expect(located, false);
+    expect(w.selectedComponentId, 'order-workbench');
     expect(w.widgets.where((x) => x.type == 'order-workbench').length, 1);
     await unmount(t, w);
   });

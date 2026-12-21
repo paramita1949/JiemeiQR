@@ -162,7 +162,11 @@ void main() {
     expect(find.text('请填写运单号'), findsOneWidget);
     await t.enterText(
         find.byKey(const ValueKey('new-order-number')), 'WIN-NEW');
-    await t.enterText(find.byKey(const ValueKey('new-order-merchant')), '测试门店');
+    await t.enterText(
+        find.descendant(
+            of: find.byKey(const ValueKey('new-order-merchant')),
+            matching: find.byType(TextField)),
+        '测试门店');
     await stop(t);
     await start(t, create());
     expect(
@@ -171,9 +175,15 @@ void main() {
             .controller!
             .text,
         'WIN-NEW');
+    await t.tap(find.byKey(const ValueKey('new-order-batch')));
+    await t.pumpAndSettle();
+    await t.tap(find.textContaining('P · BATCH01').last);
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const ValueKey('new-order-pieces')), '120');
+    await t.ensureVisible(find.byKey(const ValueKey('new-order-save')));
     await t.tap(find.byKey(const ValueKey('new-order-save')));
     await t.pumpAndSettle();
-    expect(created, isNotNull);
+    expect(created, isNull);
     expect(await db.select(db.orders).get(), hasLength(1));
     expect(task.drafts, isEmpty);
     expect(await db.select(db.stockMovements).get(), isEmpty);

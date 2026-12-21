@@ -16,6 +16,7 @@ import 'package:qrscan_windows/shared/platform/app_storage_paths.dart';
 import 'desktop_preferences.dart';
 import 'desktop_workspaces.dart';
 import 'desktop_widgets.dart';
+import 'package:qrscan_windows/features/update/windows_update.dart';
 
 export 'desktop_preferences.dart';
 export 'desktop_workspaces.dart';
@@ -33,6 +34,7 @@ class DesktopShell extends StatefulWidget {
       this.workspaces,
       this.refreshToken = 0,
       this.databasePath,
+      this.updateController,
       this.moduleBuilders = const {}});
 
   final AppDatabase database;
@@ -45,6 +47,7 @@ class DesktopShell extends StatefulWidget {
 
   /// Optional absolute SQLite path; defaults to appDocumentsDirectory().
   final String? databasePath;
+  final WindowsUpdateController? updateController;
 
   /// Optional lightweight module overrides for embedding/testing.
   final Map<String, WidgetBuilder> moduleBuilders;
@@ -58,9 +61,9 @@ const _modules = <String, (String, IconData)>{
   'order-list': ('订单信息', Icons.list_alt_outlined),
   'calendar': ('出库日历', Icons.calendar_month_outlined),
   'inventory': ('成品库存', Icons.inventory_2_outlined),
+  'base': ('成品编码', Icons.edit_note_outlined),
   'delivery': ('交货计划', Icons.event_note_outlined),
   'qr': ('QR 箱码', Icons.qr_code_outlined),
-  'base': ('成品编码', Icons.edit_note_outlined),
   'transfer': ('备份传输', Icons.sync_outlined),
   'ai': ('AI 设置', Icons.settings_outlined),
 };
@@ -79,15 +82,41 @@ class _DesktopShellState extends State<DesktopShell> {
   set _newOrderId(int? value) =>
       _workspaces!.active.task.selectedOrderId = value;
   Future<String>? _databasePath;
+  String? _remindedVersion;
 
   @override
   void initState() {
     super.initState();
     _path();
     unawaited(_load());
+    widget.updateController?.addListener(_updateChanged);
   }
 
   void _path() => _databasePath = null;
+  void _updateChanged() {
+    if (!mounted) return;
+    setState(() {});
+    final c = widget.updateController;
+    if (c != null && c.hasUpdate && _remindedVersion != c.release!.version) {
+      _remindedVersion = c.release!.version;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+              content: Text('电脑版有新版本 ${c.release!.version}'),
+              action: SnackBarAction(label: '查看更新', onPressed: _updates)));
+        }
+      });
+    }
+  }
+
+  void _updates() {
+    final c = widget.updateController;
+    if (c == null) return;
+    unawaited(c.check());
+    showDialog<void>(
+        context: context, builder: (_) => WindowsUpdateDialog(controller: c));
+  }
+
   Future<String> _resolvePath() => _databasePath ??= widget.databasePath != null
       ? Future.value(widget.databasePath!)
       : appDocumentsDirectory()
@@ -134,6 +163,7 @@ class _DesktopShellState extends State<DesktopShell> {
 
   @override
   void dispose() {
+    widget.updateController?.removeListener(_updateChanged);
     if (_ownPreferences) _preferences?.dispose();
     if (_ownWorkspaces) _workspaces?.dispose();
     super.dispose();
@@ -358,6 +388,20 @@ class _DesktopShellState extends State<DesktopShell> {
                                       ])
                                     : Icon(Icons.palette_outlined,
                                         size: 20, color: colors.primary))),
+                        if (widget.updateController != null)
+                          TextButton.icon(
+                              key: const ValueKey('desktop-check-update'),
+                              onPressed: _updates,
+                              icon: Badge(
+                                  isLabelVisible:
+                                      widget.updateController!.hasUpdate,
+                                  child: const Icon(Icons.system_update_alt,
+                                      size: 20)),
+                              label: Text(wide
+                                  ? widget.updateController!.hasUpdate
+                                      ? '发现新版本'
+                                      : '检查更新'
+                                  : '更新')),
                       ])),
             ])));
   }

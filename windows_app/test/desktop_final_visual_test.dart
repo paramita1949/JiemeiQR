@@ -191,7 +191,10 @@ void main() {
           await t.enterText(
               find.byKey(const ValueKey('new-order-number')), 'JM-NEW-001');
           await t.enterText(
-              find.byKey(const ValueKey('new-order-merchant')), '华南测试门店');
+              find.descendant(
+                  of: find.byKey(const ValueKey('new-order-merchant')),
+                  matching: find.byType(TextField)),
+              '华南测试门店');
           await t.pumpAndSettle();
         }
         await capture('$module-${dark ? 'dark' : 'light'}');

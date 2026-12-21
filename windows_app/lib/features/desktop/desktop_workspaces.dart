@@ -26,6 +26,7 @@ class DesktopTaskContext {
       calendarQuery = '',
       inventoryStockFilter = '全部',
       orderView = 'orders';
+  String? inventoryProductCode;
   DateTimeRange? inventoryRange;
   DateTime? dailyReportDate;
   int? baseProductId, baseBatchId;
@@ -73,6 +74,7 @@ class DesktopTaskContext {
     linkedOrderId = null;
     linkedBatchId = null;
     inventorySelectedBatch = null;
+    inventoryProductCode = null;
     baseProductId = null;
     baseBatchId = null;
     calendarSelectedOrderId = null;

@@ -35,7 +35,8 @@ void main() {
     expect(rows.single.position.viewportDimension, greaterThan(600));
     expect(find.text('总库存 36000 件'), findsOneWidget);
     final header = t.getRect(find.text('成品库存'));
-    await t.drag(find.byType(ListView), const Offset(0, -400));
+    await t.drag(find.byKey(const ValueKey('desktop-inventory-rows')),
+        const Offset(0, -400));
     await t.pumpAndSettle();
     expect(t.getRect(find.text('成品库存')), header);
     expect(t.takeException(), isNull);

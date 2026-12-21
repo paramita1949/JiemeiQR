@@ -68,7 +68,6 @@ class _DesktopCanvasState extends State<DesktopCanvas> {
     _vertical.addListener(rememberScroll);
   }
 
-  String _notice = '';
   bool _libraryVisible = true;
   double _widthFactor = 1;
   Offset _logical(Offset offset) => Offset(offset.dx / _widthFactor, offset.dy);
@@ -116,7 +115,10 @@ class _DesktopCanvasState extends State<DesktopCanvas> {
   }
 
   void _message(String value) {
-    if (mounted) setState(() => _notice = value);
+    if (mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(value)));
+    }
   }
 
   void _add(String type, {Offset? position}) {
@@ -126,7 +128,6 @@ class _DesktopCanvasState extends State<DesktopCanvas> {
       if (existing != null &&
           !['order-trend', 'month-total', 'flow-trend'].contains(type)) {
         _reveal(existing.id);
-        _message('已定位现有${desktopWidgetTitles[type] ?? type}');
         return;
       }
       final id = w.addAt(type, position: position);
@@ -135,7 +136,6 @@ class _DesktopCanvasState extends State<DesktopCanvas> {
         return;
       }
       _reveal(id);
-      _message('已添加${desktopWidgetTitles[type] ?? type}');
     } catch (_) {
       _message('画布空间不足，请移除不用的组件后再添加');
     }
@@ -270,36 +270,34 @@ class _DesktopCanvasState extends State<DesktopCanvas> {
                                 borderRadius: BorderRadius.circular(8),
                                 clipBehavior: Clip.antiAlias,
                                 child: _library())),
-                      if (w.editing || w.warning != null)
+                      if (w.warning != null)
                         Positioned(
                             left: 8,
                             top: 0,
-                            right: 8,
+                            right: 56,
                             child: Material(
                                 color: colors.surfaceContainerLow,
                                 child: Padding(
                                     padding: const EdgeInsets.symmetric(
                                         horizontal: 12, vertical: 8),
-                                    child: Row(children: [
-                                      Expanded(
-                                          child: Text(
-                                              _notice.isNotEmpty
-                                                  ? _notice
-                                                  : w.warning ??
-                                                      '组件库为浮层，不改变画布位置；拖动标题调整布局',
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis)),
-                                      IconButton(
-                                          tooltip: '收起组件库',
-                                          onPressed: () => setState(() =>
-                                              _libraryVisible =
-                                                  !_libraryVisible),
-                                          icon: Icon(
-                                              _libraryVisible
-                                                  ? Icons.chevron_left
-                                                  : Icons.widgets_outlined,
-                                              size: 18))
-                                    ])))),
+                                    child: Text(w.warning!,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis)))),
+                      if (w.editing)
+                        Positioned(
+                            right: 8,
+                            top: 0,
+                            child: Material(
+                                color: colors.surfaceContainerLow,
+                                child: IconButton(
+                                    tooltip: '收起组件库',
+                                    onPressed: () => setState(() =>
+                                        _libraryVisible = !_libraryVisible),
+                                    icon: Icon(
+                                        _libraryVisible
+                                            ? Icons.chevron_left
+                                            : Icons.widgets_outlined,
+                                        size: 18)))),
                     ]);
                   }))
                 ]));
@@ -384,13 +382,10 @@ class _DesktopCanvasState extends State<DesktopCanvas> {
             child: Material(
                 key: ValueKey('canvas-card-${c.id}'),
                 color: colors.surface,
-                elevation: selected ? 2 : 0,
+                elevation: 0,
                 shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(8),
-                    side: BorderSide(
-                        color:
-                            selected ? colors.primary : colors.outlineVariant,
-                        width: selected ? 2 : 1)),
+                    side: BorderSide(color: colors.outlineVariant, width: 1)),
                 clipBehavior: Clip.antiAlias,
                 child: Stack(children: [
                   Column(
@@ -453,7 +448,6 @@ class _DesktopCanvasState extends State<DesktopCanvas> {
                                         () => w.togglePositionLock(c.id)),
                                     _icon(c, 'delete', '删除', Icons.close, () {
                                       w.remove(c.id);
-                                      _message('已移除');
                                     }),
                                   ] else if (c.positionLocked)
                                     const Padding(
@@ -533,7 +527,6 @@ class _DesktopCanvasState extends State<DesktopCanvas> {
     widget.workspace.place(c.id, snap.rect, allowCollision: true);
     setState(() {
       _snap = snap;
-      _notice = snap.x != null || snap.y != null ? '已吸附对齐，松开完成' : '正在自由调整，松开完成';
     });
   }
 
@@ -547,10 +540,9 @@ class _DesktopCanvasState extends State<DesktopCanvas> {
       if (w.widgets.any(
           (o) => o.id != id && DesktopGeometry.overlaps(r, w.geometry(o)))) {
         w.restoreGesture(before);
-        _notice = '发生重叠，已回退；请移动到空白处';
+        _message('发生重叠，已回退；请移动到空白处');
       } else {
         w.remember(before);
-        _notice = '未保存';
       }
     }
     setState(() {

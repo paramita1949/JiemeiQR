@@ -26,6 +26,7 @@ class _DesktopInventoryState extends State<DesktopInventory> {
   final _search = TextEditingController();
   String _query = '', _filter = '全部';
   int? _selected;
+  String? _productCode;
   DateTimeRange? _range;
   String? _error;
   bool _saving = false;
@@ -35,6 +36,7 @@ class _DesktopInventoryState extends State<DesktopInventory> {
     _range = widget.task?.inventoryRange;
     _filter = widget.task?.inventoryStockFilter ?? '全部';
     _query = widget.task?.inventoryQuery ?? '';
+    _productCode = widget.task?.inventoryProductCode;
     _search.text = _query;
     _selected =
         widget.task?.linkedBatchId ?? widget.task?.inventorySelectedBatch;
@@ -221,6 +223,7 @@ class _DesktopInventoryState extends State<DesktopInventory> {
         final colors = Theme.of(context).colorScheme,
             all = s.data ?? <InventoryDetailRow>[];
         final rows = all
+            .where((r) => _productCode == null || r.product.code == _productCode)
             .where((r) => [
                   r.product.code,
                   r.product.name,
@@ -236,6 +239,14 @@ class _DesktopInventoryState extends State<DesktopInventory> {
                 _filter == '冻结' && r.frozenBoxes > 0)
             .toList();
         final selected = all.where((r) => r.batch.id == _selected).firstOrNull;
+        final products = {for (final r in all) r.product.code: r.product.name};
+        final codes = products.keys.toList()..sort();
+        void chooseProduct(String? code) => setState(() {
+          _productCode = code == _productCode ? null : code;
+          _selected = null;
+          widget.task?.inventoryProductCode = _productCode;
+          widget.task?.inventorySelectedBatch = null;
+        });
         return LayoutBuilder(
             builder: (context, c) => Padding(
                 padding: const EdgeInsets.all(16),
@@ -252,6 +263,7 @@ class _DesktopInventoryState extends State<DesktopInventory> {
                                         fontSize: 24,
                                         fontWeight: FontWeight.w700));
                                 final search = TextField(
+                                    key: const ValueKey('desktop-inventory-search'),
                                     controller: _search,
                                     onChanged: (v) => setState(() {
                                           _query = v.trim();
@@ -328,6 +340,33 @@ class _DesktopInventoryState extends State<DesktopInventory> {
                                           children: [states, dates])
                                     ]);
                               }))),
+                      if (codes.isNotEmpty)
+                        Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: SizedBox(
+                                height: 40,
+                                child: ListView(
+                                    key: const ValueKey('inventory-product-tags'),
+                                    scrollDirection: Axis.horizontal,
+                                    children: [
+                                      ChoiceChip(
+                                          key: const ValueKey('inventory-product-tag-all'),
+                                          label: const Text('全部产品'),
+                                          selected: _productCode == null,
+                                          showCheckmark: false,
+                                          onSelected: (_) => chooseProduct(null)),
+                                      for (final code in codes)
+                                        Padding(
+                                            padding: const EdgeInsets.only(left: 8),
+                                            child: Tooltip(
+                                                message: products[code]!,
+                                                child: ChoiceChip(
+                                                    key: ValueKey('inventory-product-tag-$code'),
+                                                    label: Text(code),
+                                                    selected: _productCode == code,
+                                                    showCheckmark: false,
+                                                    onSelected: (_) => chooseProduct(code))))
+                                    ]))),
                       const SizedBox(height: 12),
                       Card(
                           margin: EdgeInsets.zero,
