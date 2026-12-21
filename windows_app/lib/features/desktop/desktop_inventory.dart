@@ -9,6 +9,29 @@ import 'package:qrscan_windows/data/daos/stock_dao.dart';
 import 'desktop_dates.dart';
 import 'desktop_workspaces.dart';
 
+enum _InventoryColumn {
+  code('产品码', 104),
+  name('品名', 160),
+  batch('批号', 150),
+  date('日期', 130),
+  total('总数', 96, number: true),
+  physical('实物箱', 96, number: true),
+  piecesPerBox('每箱件数', 112, number: true),
+  boxesPerBoard('每板箱数', 112, number: true),
+  boards('整板', 88, number: true),
+  loose('零散箱', 96, number: true),
+  reserved('占用箱', 96, number: true),
+  frozen('冻结箱', 96, number: true),
+  available('可用箱', 96, number: true),
+  location('库位', 130),
+  remark('备注', 180);
+
+  const _InventoryColumn(this.label, this.width, {this.number = false});
+  final String label;
+  final double width;
+  final bool number;
+}
+
 class DesktopInventory extends StatefulWidget {
   const DesktopInventory(
       {super.key,
@@ -32,6 +55,10 @@ class _DesktopInventoryState extends State<DesktopInventory> {
   DateTimeRange? _range;
   String? _error;
   bool _saving = false;
+  final _horizontal = ScrollController();
+  final _columnFilters = <_InventoryColumn, Set<String>>{};
+  _InventoryColumn? _sort;
+  bool _ascending = true;
   @override
   void initState() {
     super.initState();
@@ -62,17 +89,344 @@ class _DesktopInventoryState extends State<DesktopInventory> {
 
   @override
   void dispose() {
+    _horizontal.dispose();
     _search.dispose();
     super.dispose();
   }
 
-  Widget cell(Widget child, int flex, {bool number = false}) => Expanded(
-      flex: flex,
-      child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: Align(
-              alignment: number ? Alignment.centerRight : Alignment.centerLeft,
-              child: child)));
+  Object? _value(InventoryDetailRow r, _InventoryColumn column) =>
+      switch (column) {
+        _InventoryColumn.code => r.product.code,
+        _InventoryColumn.name => r.product.name,
+        _InventoryColumn.batch => r.batch.actualBatch,
+        _InventoryColumn.date => _dateKey(r.batch.dateBatch),
+        _InventoryColumn.total => r.totalPieces,
+        _InventoryColumn.physical => r.currentBoxes,
+        _InventoryColumn.piecesPerBox => r.product.piecesPerBox,
+        _InventoryColumn.boxesPerBoard => r.batch.boxesPerBoard,
+        _InventoryColumn.boards => r.batch.boxesPerBoard > 0
+            ? r.currentBoxes ~/ r.batch.boxesPerBoard
+            : null,
+        _InventoryColumn.loose => r.batch.boxesPerBoard > 0
+            ? r.currentBoxes % r.batch.boxesPerBoard
+            : null,
+        _InventoryColumn.reserved => _historical ? null : r.reservedBoxes,
+        _InventoryColumn.frozen => _historical ? null : r.frozenBoxes,
+        _InventoryColumn.available => _historical ? null : r.availableBoxes,
+        _InventoryColumn.location => r.batch.location?.trim() ?? '',
+        _InventoryColumn.remark => r.batch.remark?.trim() ?? '',
+      };
+
+  int? _dateKey(String text) {
+    final numbers = text.split(RegExp(r'[./-]')).map(int.tryParse).toList();
+    int? year, month, day;
+    if (numbers.length == 3 && numbers.every((n) => n != null)) {
+      year = numbers[0];
+      month = numbers[1];
+      day = numbers[2];
+    } else if (RegExp(r'^\d{6}$').hasMatch(text)) {
+      year = 2000 + int.parse(text.substring(0, 2));
+      month = int.parse(text.substring(2, 4));
+      day = int.parse(text.substring(4));
+    }
+    if (year == null || month == null || day == null) return null;
+    final date = DateTime(year, month, day);
+    return date.year == year && date.month == month && date.day == day
+        ? year * 10000 + month * 100 + day
+        : null;
+  }
+
+  String _display(InventoryDetailRow r, _InventoryColumn column) {
+    if (column == _InventoryColumn.date) return r.batch.dateBatch;
+    final value = _value(r, column);
+    return value == null || value == '' ? '—' : value.toString();
+  }
+
+  void _sortBy(_InventoryColumn column) => setState(() {
+        _ascending = _sort == column ? !_ascending : true;
+        _sort = column;
+      });
+
+  int _compare(InventoryDetailRow a, InventoryDetailRow b) {
+    final av = _value(a, _sort!), bv = _value(b, _sort!);
+    if (av == null || bv == null) {
+      if (av != bv) return av == null ? 1 : -1;
+    } else {
+      final result = av is int && bv is int
+          ? av.compareTo(bv)
+          : av.toString().compareTo(bv.toString());
+      if (result != 0) return _ascending ? result : -result;
+    }
+    return a.batch.id.compareTo(b.batch.id);
+  }
+
+  Future<void> _filterColumn(
+      _InventoryColumn column, List<InventoryDetailRow> all) async {
+    final values = all.map((r) => _display(r, column)).toSet().toList()..sort();
+    final chosen = Set<String>.of(_columnFilters[column] ?? values.toSet());
+    var query = '';
+    final result = await showDialog<Set<String>>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+            builder: (ctx, update) => AlertDialog(
+                  title: Text('筛选：${column.label}'),
+                  content: SizedBox(
+                      width: 320,
+                      height: 340,
+                      child: Column(children: [
+                        TextField(
+                            key: const ValueKey('inventory-filter-search'),
+                            decoration: const InputDecoration(
+                                hintText: '搜索筛选值',
+                                prefixIcon: Icon(Icons.search)),
+                            onChanged: (v) => update(() => query = v)),
+                        Wrap(spacing: 8, children: [
+                          TextButton(
+                              onPressed: () =>
+                                  update(() => chosen.addAll(values)),
+                              child: const Text('全选')),
+                          TextButton(
+                              onPressed: () => update(chosen.clear),
+                              child: const Text('清空选择')),
+                        ]),
+                        Expanded(
+                            child: ListView(children: [
+                          for (final value in values.where((v) => v
+                              .toLowerCase()
+                              .contains(query.trim().toLowerCase())))
+                            CheckboxListTile(
+                                dense: true,
+                                controlAffinity:
+                                    ListTileControlAffinity.leading,
+                                title: Text(value),
+                                value: chosen.contains(value),
+                                onChanged: (checked) => update(() {
+                                      if (checked == true) {
+                                        chosen.add(value);
+                                      } else {
+                                        chosen.remove(value);
+                                      }
+                                    })),
+                        ])),
+                      ])),
+                  actions: [
+                    TextButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        child: const Text('取消')),
+                    FilledButton(
+                        onPressed: () => Navigator.pop(ctx, chosen),
+                        child: const Text('应用'))
+                  ],
+                )));
+    if (!mounted || result == null) return;
+    setState(() {
+      if (result.containsAll(values)) {
+        _columnFilters.remove(column);
+      } else {
+        _columnFilters[column] = result;
+      }
+    });
+  }
+
+  Widget _table(List<InventoryDetailRow> rows, List<InventoryDetailRow> all,
+      AsyncSnapshot<List<InventoryDetailRow>> snapshot) {
+    final colors = Theme.of(context).colorScheme;
+    final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+    final widths = {
+      for (final column in _InventoryColumn.values) column: column.width * scale
+    };
+    // Identity fields expand to fit their text rather than being silently clipped.
+    for (final column in [
+      _InventoryColumn.code,
+      _InventoryColumn.batch,
+      _InventoryColumn.date
+    ]) {
+      for (final r in all) {
+        final painter = TextPainter(
+            text: TextSpan(
+                text: _display(r, column),
+                style: const TextStyle(
+                    fontSize: 16,
+                    fontFamily: 'Consolas',
+                    fontWeight: FontWeight.w600)),
+            textScaler: MediaQuery.textScalerOf(context),
+            textDirection: TextDirection.ltr)
+          ..layout();
+        if (painter.width + 24 > widths[column]!) {
+          widths[column] = painter.width + 24;
+        }
+        painter.dispose();
+      }
+    }
+    return Card(
+        margin: EdgeInsets.zero,
+        clipBehavior: Clip.antiAlias,
+        child: LayoutBuilder(builder: (ctx, bounds) {
+          final minimum = widths.values.fold<double>(0, (a, b) => a + b);
+          final width = bounds.maxWidth > minimum ? bounds.maxWidth : minimum;
+          final extra = width - minimum;
+          final actual = {
+            ...widths,
+            _InventoryColumn.name: widths[_InventoryColumn.name]! + extra * .4,
+            _InventoryColumn.remark:
+                widths[_InventoryColumn.remark]! + extra * .6
+          };
+          Widget cell(_InventoryColumn column, Widget child, {Key? key}) =>
+              Container(
+                  key: key,
+                  width: actual[column],
+                  alignment: column.number
+                      ? Alignment.centerRight
+                      : Alignment.centerLeft,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  decoration: BoxDecoration(
+                      border: Border(
+                          right: BorderSide(color: colors.outlineVariant))),
+                  child: child);
+          return Scrollbar(
+              controller: _horizontal,
+              thumbVisibility: true,
+              notificationPredicate: (n) => n.metrics.axis == Axis.horizontal,
+              child: SingleChildScrollView(
+                  key: const ValueKey('inventory-table-scroll'),
+                  controller: _horizontal,
+                  scrollDirection: Axis.horizontal,
+                  child: SizedBox(
+                      width: width,
+                      height: bounds.maxHeight,
+                      child: Column(children: [
+                        Container(
+                            height: 58 * scale,
+                            color: colors.surfaceContainerLow,
+                            child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  for (final column in _InventoryColumn.values)
+                                    cell(
+                                        column,
+                                        Row(children: [
+                                          Expanded(
+                                              child: Tooltip(
+                                                  message:
+                                                      '${column.label}：点击${_sort == column && _ascending ? '降序' : '升序'}排列',
+                                                  child: InkWell(
+                                                      key: ValueKey(
+                                                          'inventory-sort-${column.name}'),
+                                                      onTap: () =>
+                                                          _sortBy(column),
+                                                      child: Row(children: [
+                                                        Expanded(
+                                                            child: Text(
+                                                                column.label,
+                                                                style: const TextStyle(
+                                                                    fontSize:
+                                                                        14,
+                                                                    fontWeight:
+                                                                        FontWeight
+                                                                            .w600))),
+                                                        if (_sort == column)
+                                                          Icon(
+                                                              _ascending
+                                                                  ? Icons
+                                                                      .arrow_upward
+                                                                  : Icons
+                                                                      .arrow_downward,
+                                                              size: 14)
+                                                      ])))),
+                                          IconButton(
+                                              key: ValueKey(
+                                                  'inventory-filter-${column.name}'),
+                                              tooltip: '筛选${column.label}',
+                                              style: IconButton.styleFrom(
+                                                  tapTargetSize:
+                                                      MaterialTapTargetSize
+                                                          .shrinkWrap),
+                                              constraints:
+                                                  const BoxConstraints.tightFor(
+                                                      width: 24, height: 32),
+                                              padding: EdgeInsets.zero,
+                                              onPressed: () =>
+                                                  _filterColumn(column, all),
+                                              icon: Icon(
+                                                  _columnFilters
+                                                          .containsKey(column)
+                                                      ? Icons.filter_alt
+                                                      : Icons
+                                                          .filter_alt_outlined,
+                                                  size: 16,
+                                                  color: _columnFilters
+                                                          .containsKey(column)
+                                                      ? colors.primary
+                                                      : null)),
+                                        ]),
+                                        key: ValueKey(
+                                            'inventory-header-${column.name}')),
+                                ])),
+                        Expanded(
+                            child: snapshot.hasError
+                                ? Center(
+                                    child: TextButton(
+                                        onPressed: () => setState(_load),
+                                        child: const Text('库存读取失败，重试')))
+                                : !snapshot.hasData
+                                    ? const Center(
+                                        child: CircularProgressIndicator())
+                                    : rows.isEmpty
+                                        ? const Center(child: Text('没有符合条件的库存'))
+                                        : ListView.builder(
+                                            key: const ValueKey(
+                                                'desktop-inventory-rows'),
+                                            primary: false,
+                                            itemExtent: 64 * scale,
+                                            itemCount: rows.length,
+                                            itemBuilder: (ctx, i) {
+                                              final r = rows[i];
+                                              return Material(
+                                                  color: r.batch.id == _selected
+                                                      ? colors.primaryContainer
+                                                      : colors.surface,
+                                                  child: InkWell(
+                                                      key: ValueKey(
+                                                          'desktop-inventory-${r.batch.id}'),
+                                                      onTap: () => setState(() {
+                                                            _selected =
+                                                                r.batch.id;
+                                                            _freezeDraft = null;
+                                                            _error = null;
+                                                            widget.task
+                                                                    ?.inventorySelectedBatch =
+                                                                r.batch.id;
+                                                          }),
+                                                      child: DecoratedBox(
+                                                          decoration: BoxDecoration(
+                                                              border: Border(
+                                                                  bottom: BorderSide(
+                                                                      color: colors
+                                                                          .outlineVariant))),
+                                                          child: Row(
+                                                              crossAxisAlignment:
+                                                                  CrossAxisAlignment
+                                                                      .stretch,
+                                                              children: [
+                                                                for (final column
+                                                                    in _InventoryColumn
+                                                                        .values)
+                                                                  cell(
+                                                                      column,
+                                                                      Tooltip(
+                                                                          message: _display(
+                                                                              r,
+                                                                              column),
+                                                                          child: column == _InventoryColumn.batch
+                                                                              ? BatchCodeText(database: widget.database, productCode: r.product.code, dateBatch: r.batch.dateBatch, batch: r.batch.actualBatch)
+                                                                              : Text(_display(r, column), maxLines: column == _InventoryColumn.name || column == _InventoryColumn.remark ? 2 : 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: column == _InventoryColumn.total || column == _InventoryColumn.available ? colors.primary : null, fontWeight: column == _InventoryColumn.total || column == _InventoryColumn.code || column == _InventoryColumn.date ? FontWeight.w600 : null))),
+                                                                      key: ValueKey('inventory-cell-${column.name}-${r.batch.id}')),
+                                                              ]))));
+                                            })),
+                      ]))));
+        }));
+  }
+
   Widget _context(InventoryDetailRow r) => Card(
       key: const ValueKey('desktop-inventory-context'),
       margin: EdgeInsets.zero,
@@ -87,48 +441,15 @@ class _DesktopInventoryState extends State<DesktopInventory> {
                       const Icon(Icons.inventory_2_outlined, size: 20),
                       const SizedBox(width: 8),
                       const Expanded(
-                          child: Text('批次与库位',
+                          child: Text('批次操作',
                               style: TextStyle(fontWeight: FontWeight.w600))),
                       IconButton(
                           tooltip: '关闭批号详情',
                           onPressed: () => setState(() => _selected = null),
                           icon: const Icon(Icons.close, size: 18))
                     ]),
-                    BatchIdentity(
-                        database: widget.database,
-                        code: r.product.code,
-                        batch: r.batch.actualBatch,
-                        date: r.batch.dateBatch,
-                        name: r.product.name),
-                    const SizedBox(height: 10),
-                    Wrap(spacing: 8, runSpacing: 6, children: [
-                      _fact('总件数', '${r.totalPieces} 件'),
-                      _fact('实物', '${r.currentBoxes} 箱'),
-                      _fact('每箱', '${r.product.piecesPerBox} 件'),
-                      _fact('每板', '${r.batch.boxesPerBoard} 箱'),
-                      _fact(
-                          '整板 / 零散',
-                          r.batch.boxesPerBoard > 0
-                              ? '${r.currentBoxes ~/ r.batch.boxesPerBoard} 板 / ${r.currentBoxes % r.batch.boxesPerBoard} 箱'
-                              : '未设置'),
-                      if (!_historical)
-                        _fact('占用 / 冻结',
-                            '${r.reservedBoxes} / ${r.frozenBoxes} 箱'),
-                      if (!_historical)
-                        _fact('可用', '${r.availableBoxes} 箱', accent: true),
-                    ]),
-                    if (_historical)
-                      const Padding(
-                          padding: EdgeInsets.only(top: 6),
-                          child: Text('历史占用与冻结未记录；仅显示当时实物库存')),
-                    const SizedBox(height: 10),
-                    Text(
-                        '库位  ${r.batch.location?.trim().isNotEmpty == true ? r.batch.location : '未填写'}',
-                        key: ValueKey('inventory-location-${r.batch.id}'),
-                        style: const TextStyle(fontWeight: FontWeight.w600)),
-                    if (r.batch.remark?.trim().isNotEmpty == true)
-                      Text('成品备注：${r.batch.remark}'),
-                    LocationPhotos(
+                    LocationPhotoPreview(
+                        key: ValueKey('inventory-photo-preview-${r.batch.id}'),
                         images: decodeLocationPhotos(r.batch.locationImages)),
                     const SizedBox(height: 6),
                     Wrap(spacing: 8, runSpacing: 4, children: [
@@ -152,7 +473,7 @@ class _DesktopInventoryState extends State<DesktopInventory> {
                     TextFormField(
                         enabled: !_historical,
                         key: ValueKey('freeze-${r.batch.id}-${r.frozenBoxes}'),
-                        initialValue: r.frozenBoxes.toString(),
+                        initialValue: _freezeDraft ?? r.frozenBoxes.toString(),
                         keyboardType: TextInputType.number,
                         decoration: InputDecoration(
                             labelText: '冻结箱数', errorText: _error),
@@ -198,18 +519,6 @@ class _DesktopInventoryState extends State<DesktopInventory> {
         StockMovementType.transferOut => '调拨出库',
         StockMovementType.lossOut => '损耗出库'
       };
-  Widget _fact(String label, String value, {bool accent = false}) => Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-      decoration: BoxDecoration(
-          color: accent
-              ? Theme.of(context).colorScheme.primaryContainer
-              : Theme.of(context).colorScheme.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(8)),
-      child: Text('$label  $value',
-          style: TextStyle(
-              fontWeight: accent ? FontWeight.w700 : FontWeight.w500,
-              color: accent ? Theme.of(context).colorScheme.primary : null)));
-
   Future<List<(StockMovement, Order?)>> _movementRows(int batchId) async {
     final movements =
         await (widget.database.select(widget.database.stockMovements)
@@ -258,9 +567,8 @@ class _DesktopInventoryState extends State<DesktopInventory> {
   Widget build(BuildContext context) => FutureBuilder<List<InventoryDetailRow>>(
       future: _rows,
       builder: (context, s) {
-        final colors = Theme.of(context).colorScheme,
-            all = s.data ?? <InventoryDetailRow>[];
-        final rows = all
+        final all = s.data ?? <InventoryDetailRow>[];
+        final baseRows = all
             .where(
                 (r) => _productCode == null || r.product.code == _productCode)
             .where((r) => [
@@ -277,6 +585,19 @@ class _DesktopInventoryState extends State<DesktopInventory> {
                 _filter == '无可用' && r.availableBoxes == 0 ||
                 _filter == '冻结' && r.frozenBoxes > 0)
             .toList();
+        final rows = baseRows
+            .where((r) => _columnFilters.entries.every(
+                (filter) => filter.value.contains(_display(r, filter.key))))
+            .toList();
+        if (_sort != null) rows.sort(_compare);
+        if (s.hasData &&
+            _selected != null &&
+            !rows.any((r) => r.batch.id == _selected)) {
+          _selected = null;
+          _freezeDraft = null;
+          _error = null;
+          widget.task?.inventorySelectedBatch = null;
+        }
         final selected = rows.where((r) => r.batch.id == _selected).firstOrNull;
         final products = {for (final r in all) r.product.code: r.product.name};
         final codes = products.keys.toList()..sort();
@@ -314,7 +635,7 @@ class _DesktopInventoryState extends State<DesktopInventory> {
                                           widget.task?.inventoryQuery = _query;
                                         }),
                                     decoration: const InputDecoration(
-                                        hintText: '产品号、批号、库位、备注',
+                                        hintText: '产品码、品名、批号、日期、库位、备注',
                                         prefixIcon: Icon(Icons.search),
                                         isDense: true));
                                 final states = SegmentedButton<String>(
@@ -483,6 +804,29 @@ class _DesktopInventoryState extends State<DesktopInventory> {
                                 builder: (context, s) => Text(
                                     '历史实物快照 ${desktopDate(_range!.end)} 日末：${s.data ?? '…'} 件'))),
                       const SizedBox(height: 12),
+                      if (_columnFilters.isNotEmpty)
+                        Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Wrap(
+                                spacing: 8,
+                                runSpacing: 4,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  for (final filter in _columnFilters.entries)
+                                    InputChip(
+                                        label: Text(
+                                            '${filter.key.label}：${filter.value.length}项'),
+                                        onDeleted: () => setState(() =>
+                                            _columnFilters.remove(filter.key))),
+                                  TextButton(
+                                      onPressed: () =>
+                                          setState(_columnFilters.clear),
+                                      child: const Text('清除列筛选')),
+                                ])),
+                      if (_historical)
+                        const Padding(
+                            padding: EdgeInsets.only(bottom: 8),
+                            child: Text('历史占用与冻结未记录；仅显示当时实物库存')),
                       Expanded(
                           child: selected != null && c.maxWidth < 900
                               ? _context(selected)
@@ -491,123 +835,12 @@ class _DesktopInventoryState extends State<DesktopInventory> {
                                       CrossAxisAlignment.stretch,
                                   children: [
                                       Expanded(
-                                          child: Card(
-                                              margin: EdgeInsets.zero,
-                                              child: Column(children: [
-                                                Container(
-                                                    constraints:
-                                                        const BoxConstraints(
-                                                            minHeight: 40),
-                                                    padding: const EdgeInsets
-                                                        .symmetric(vertical: 8),
-                                                    color: colors
-                                                        .surfaceContainerLow,
-                                                    child: Row(children: [
-                                                      cell(
-                                                          const Text(
-                                                              '产品码 / 批号 / 日期'),
-                                                          5),
-                                                      cell(const Text('总数'), 2,
-                                                          number: true),
-                                                      cell(const Text('实物箱'), 2,
-                                                          number: true),
-                                                      cell(
-                                                          const Text('占用 / 冻结'),
-                                                          3,
-                                                          number: true),
-                                                      cell(const Text('可用箱'), 2,
-                                                          number: true),
-                                                      if (c.maxWidth > 1000)
-                                                        cell(
-                                                            const Text(
-                                                                '库位 / 备注'),
-                                                            4)
-                                                    ])),
-                                                Expanded(
-                                                    child: s.hasError
-                                                        ? Center(
-                                                            child: TextButton(
-                                                                onPressed: () =>
-                                                                    setState(
-                                                                        _load),
-                                                                child: const Text(
-                                                                    '库存读取失败，重试')))
-                                                        : !s.hasData
-                                                            ? const Center(
-                                                                child:
-                                                                    CircularProgressIndicator())
-                                                            : ListView.builder(
-                                                                key: const ValueKey(
-                                                                    'desktop-inventory-rows'),
-                                                                itemExtent: 98 *
-                                                                    MediaQuery.textScalerOf(
-                                                                            context)
-                                                                        .scale(
-                                                                            16) /
-                                                                    16,
-                                                                itemCount:
-                                                                    rows.length,
-                                                                itemBuilder:
-                                                                    (context,
-                                                                        i) {
-                                                                  final r =
-                                                                      rows[i];
-                                                                  return Material(
-                                                                      color: r.batch.id ==
-                                                                              _selected
-                                                                          ? colors
-                                                                              .primaryContainer
-                                                                          : colors
-                                                                              .surface,
-                                                                      child: InkWell(
-                                                                          key: ValueKey('desktop-inventory-${r.batch.id}'),
-                                                                          onTap: () => setState(() {
-                                                                                _selected = r.batch.id;
-                                                                                _freezeDraft = null;
-                                                                                widget.task?.inventorySelectedBatch = r.batch.id;
-                                                                              }),
-                                                                          child: Row(children: [
-                                                                            cell(BatchIdentity(database: widget.database, code: r.product.code, batch: r.batch.actualBatch, date: r.batch.dateBatch, name: r.product.name, identityKey: r.batch.id.toString()),
-                                                                                5),
-                                                                            cell(Text('${r.totalPieces}', style: TextStyle(color: colors.primary, fontWeight: FontWeight.w600)),
-                                                                                2,
-                                                                                number: true),
-                                                                            cell(Text('${r.currentBoxes}'),
-                                                                                2,
-                                                                                number: true),
-                                                                            cell(Text(_historical ? '—' : '${r.reservedBoxes} / ${r.frozenBoxes}'),
-                                                                                3,
-                                                                                number: true),
-                                                                            cell(Text(_historical ? '—' : '${r.availableBoxes}'),
-                                                                                2,
-                                                                                number: true),
-                                                                            if (c.maxWidth >
-                                                                                1000)
-                                                                              cell(
-                                                                                  Row(children: [
-                                                                                    Expanded(child: Tooltip(message: '库位：${r.batch.location?.trim().isNotEmpty == true ? r.batch.location : '未填写'}${r.batch.remark?.trim().isNotEmpty == true ? '\n备注：${r.batch.remark}' : ''}', child: Text(r.batch.location?.trim().isNotEmpty == true ? r.batch.location! : '未填写', maxLines: 2, overflow: TextOverflow.ellipsis))),
-                                                                                    if (decodeLocationPhotos(r.batch.locationImages).isNotEmpty)
-                                                                                      IconButton(
-                                                                                          key: ValueKey('inventory-location-photos-${r.batch.id}'),
-                                                                                          tooltip: '查看库位照片（${decodeLocationPhotos(r.batch.locationImages).length}）',
-                                                                                          visualDensity: VisualDensity.compact,
-                                                                                          onPressed: () => setState(() {
-                                                                                                _selected = r.batch.id;
-                                                                                                _freezeDraft = null;
-                                                                                                widget.task?.inventorySelectedBatch = r.batch.id;
-                                                                                              }),
-                                                                                          icon: const Icon(Icons.photo_library_outlined, size: 18))
-                                                                                  ]),
-                                                                                  4),
-                                                                          ])));
-                                                                })),
-                                              ]))),
-                                      if (selected != null &&
-                                          c.maxWidth >= 900) ...[
+                                          child: _table(rows, baseRows, s)),
+                                      if (selected != null) ...[
                                         const SizedBox(width: 16),
                                         SizedBox(
                                             width: 340,
-                                            child: _context(selected))
+                                            child: _context(selected)),
                                       ],
                                     ])),
                     ])));

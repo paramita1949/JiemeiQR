@@ -31,8 +31,15 @@ void main() {
     expect(find.byKey(const ValueKey('desktop-inventory-stocktake')),
         findsOneWidget);
     for (final n in ['code', 'batch', 'date']) {
-      expect(find.byKey(ValueKey('inventory-identity-$n-1')), findsOneWidget);
+      expect(find.byKey(ValueKey('inventory-cell-$n-1')), findsOneWidget);
+      expect(find.byKey(ValueKey('inventory-header-$n')), findsOneWidget);
     }
+    final code = t.getRect(find.byKey(const ValueKey('inventory-cell-code-1')));
+    final batch =
+        t.getRect(find.byKey(const ValueKey('inventory-cell-batch-1')));
+    final date = t.getRect(find.byKey(const ValueKey('inventory-cell-date-1')));
+    expect(code.right, lessThanOrEqualTo(batch.left));
+    expect(batch.right, lessThanOrEqualTo(date.left));
     expect(find.textContaining('点击批号在右侧'), findsNothing);
     await t.pumpWidget(const SizedBox.shrink());
     await t.pumpAndSettle();

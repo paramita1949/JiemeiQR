@@ -209,6 +209,90 @@ Widget _photo(String encoded, {bool thumbnail = false, required int index}) {
   }
 }
 
+/// Desktop inventory shows existing photos directly; editing screens retain
+/// their existing add/delete controls and other read-only screens their button.
+class LocationPhotoPreview extends StatefulWidget {
+  const LocationPhotoPreview({super.key, required this.images});
+  final List<String> images;
+  @override
+  State<LocationPhotoPreview> createState() => _LocationPhotoPreviewState();
+}
+
+class _LocationPhotoPreviewState extends State<LocationPhotoPreview> {
+  int _index = 0;
+  @override
+  void didUpdateWidget(LocationPhotoPreview oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!listEquals(oldWidget.images, widget.images)) _index = 0;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.images.isEmpty) return const SizedBox.shrink();
+    final colors = Theme.of(context).colorScheme;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Material(
+          color: colors.surfaceContainerLow,
+          clipBehavior: Clip.antiAlias,
+          borderRadius: BorderRadius.circular(8),
+          child: InkWell(
+              key: const ValueKey('location-preview-main'),
+              onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                  builder: (_) => _LocationPhotoViewer(
+                      images: List.of(widget.images), initial: _index))),
+              child: Tooltip(
+                  message: '放大第${_index + 1}张图片',
+                  child: SizedBox(
+                      height: 210,
+                      child: Center(
+                          child:
+                              _photo(widget.images[_index], index: _index)))))),
+      if (widget.images.length > 1) ...[
+        Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              IconButton(
+                  tooltip: '上一张预览',
+                  onPressed: _index > 0 ? () => setState(() => _index--) : null,
+                  icon: const Icon(Icons.chevron_left)),
+              Text('${_index + 1} / ${widget.images.length}'),
+              IconButton(
+                  tooltip: '下一张预览',
+                  onPressed: _index + 1 < widget.images.length
+                      ? () => setState(() => _index++)
+                      : null,
+                  icon: const Icon(Icons.chevron_right)),
+            ])),
+        SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(children: [
+              for (var i = 0; i < widget.images.length; i++)
+                Padding(
+                    padding: const EdgeInsets.only(right: 6, bottom: 8),
+                    child: Semantics(
+                        selected: i == _index,
+                        child: Material(
+                            clipBehavior: Clip.antiAlias,
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(6),
+                                side: BorderSide(
+                                    color: i == _index
+                                        ? colors.primary
+                                        : colors.outlineVariant,
+                                    width: 2)),
+                            child: InkWell(
+                                key: ValueKey('location-preview-thumb-$i'),
+                                onTap: () => setState(() => _index = i),
+                                child: Tooltip(
+                                    message: '第${i + 1}张图片',
+                                    child: _photo(widget.images[i],
+                                        thumbnail: true, index: i))))))
+            ])),
+      ],
+    ]);
+  }
+}
+
 class _LocationPhotoViewer extends StatefulWidget {
   const _LocationPhotoViewer({required this.images, required this.initial});
   final List<String> images;

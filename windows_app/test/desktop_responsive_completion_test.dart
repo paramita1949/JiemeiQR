@@ -99,12 +99,19 @@ void main() {
           await t.pumpAndSettle();
           expect(find.byKey(const ValueKey('desktop-inventory-stocktake')),
               findsOneWidget);
-          await t.tap(find.byKey(const ValueKey('desktop-inventory-1')));
+          expect(find.byKey(const ValueKey('inventory-header-piecesPerBox')),
+              findsOneWidget);
+          expect(find.byKey(const ValueKey('inventory-header-boxesPerBoard')),
+              findsOneWidget);
+          await t.tapAt(t
+                  .getRect(find.byKey(const ValueKey('desktop-inventory-1')))
+                  .topLeft +
+              const Offset(20, 20));
           await t.pumpAndSettle();
-          expect(find.text('每箱  12 件'), findsOneWidget);
-          expect(find.text('每板  40 箱'), findsOneWidget);
-          expect(find.textContaining('整板 / 零散'), findsOneWidget);
-          expect(find.byKey(const ValueKey('location-photos-view')),
+          expect(find.text('每箱  12 件'), findsNothing);
+          expect(find.text('每板  40 箱'), findsNothing);
+          expect(find.textContaining('整板 / 零散'), findsNothing);
+          expect(find.byKey(const ValueKey('location-preview-main')),
               findsOneWidget);
           expect(find.text('历史库存 / 订单流水'), findsOneWidget);
           expect(find.textContaining('TEST-ORDER-42 · 测试商家 · 10 箱'),
@@ -116,7 +123,7 @@ void main() {
               detailSize.width, closeTo(width >= 900 ? 340 : width - 32, .01));
           expect(detailSize.height, lessThan(height));
           expect(task.inventorySelectedBatch, batch);
-          expect(find.text('库位  4楼-C-A'), findsOneWidget);
+          expect(find.text('库位  4楼-C-A'), findsNothing);
           final ordersButton =
               find.byKey(ValueKey('inventory-related-orders-$batch'));
           final editButton =
@@ -129,7 +136,7 @@ void main() {
           await t.pumpAndSettle();
           expect(openedOrders, [batch]);
           expect(editedBatches, [batch]);
-          final photos = find.byKey(const ValueKey('location-photos-view'));
+          final photos = find.byKey(const ValueKey('location-preview-main'));
           await t.ensureVisible(photos);
           await t.tap(photos);
           await t.pumpAndSettle();
