@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:qrscan_windows/data/app_database.dart';
 import 'package:qrscan_windows/features/desktop/desktop_inventory.dart';
+import 'package:qrscan_windows/features/desktop/desktop_order_detail.dart';
 import 'package:qrscan_windows/features/desktop/desktop_workspaces.dart';
 import 'desktop_ui_capture.dart';
 
@@ -110,6 +111,128 @@ void main() {
   Future<void> end(WidgetTester t) async {
     await t.pumpWidget(const SizedBox.shrink());
     await t.pumpAndSettle();
+  }
+
+  testWidgets('resize reorder center and restore default inventory columns',
+      (t) async {
+    await mount(t, width: 3000);
+    final code = find.byKey(const ValueKey('inventory-header-code'));
+    final batch = find.byKey(const ValueKey('inventory-header-batch'));
+    final before = t.getSize(code).width;
+    await t.drag(find.byKey(const ValueKey('inventory-resize-code')),
+        const Offset(80, 0));
+    await t.pumpAndSettle();
+    expect(t.getSize(code).width, closeTo(before + 80, 1));
+    expect(t.getSize(find.byKey(const ValueKey('inventory-cell-code-1'))).width,
+        t.getSize(code).width);
+    await t.dragFrom(
+        t.getCenter(find.byKey(const ValueKey('inventory-drag-code'))),
+        t.getCenter(batch) -
+            t.getCenter(find.byKey(const ValueKey('inventory-drag-code'))));
+    await t.pumpAndSettle();
+    expect(
+        t.getRect(code).left,
+        greaterThan(t
+            .getRect(find.byKey(const ValueKey('inventory-header-name')))
+            .left));
+    final total = t.widget<Text>(find.descendant(
+        of: find.byKey(const ValueKey('inventory-cell-total-1')),
+        matching: find.byType(Text)));
+    expect(total.textAlign, TextAlign.center);
+    final container = t.widget<Container>(
+        find.byKey(const ValueKey('inventory-cell-total-1')));
+    expect(container.alignment, Alignment.center);
+    await t.tap(find.byKey(const ValueKey('inventory-reset-layout')));
+    await t.pumpAndSettle();
+    expect(t.getSize(code).width, closeTo(before, 1));
+    expect(
+        t.getRect(code).left,
+        lessThan(t
+            .getRect(find.byKey(const ValueKey('inventory-header-name')))
+            .left));
+    print(
+        'COLUMN_LAYOUT resizeDelta=80 headerBodyEqual=true reorder=true centered=true reset=true');
+    await captureDesktopUi(t, 'inventory-adjustable-columns-3000');
+    await end(t);
+  });
+
+  testWidgets('default sorting button and third click preserve filters',
+      (t) async {
+    await mount(t, width: 3000);
+    final original = order(t);
+    await t.tap(find.byKey(const ValueKey('inventory-sort-physical')));
+    await t.pumpAndSettle();
+    expect(order(t), [1, 2, 3]);
+    await t.tap(find.byKey(const ValueKey('inventory-reset-sort')));
+    await t.pumpAndSettle();
+    expect(order(t), original);
+    await t.tap(find.byKey(const ValueKey('inventory-filter-location')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('清空选择'));
+    await t.pumpAndSettle();
+    await t.tap(find.descendant(
+        of: find.byType(AlertDialog), matching: find.text('4楼')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('应用'));
+    await t.pumpAndSettle();
+    expect(order(t), [3, 2]);
+    for (var i = 0; i < 3; i++) {
+      await t.tap(find.byKey(const ValueKey('inventory-sort-physical')));
+      await t.pumpAndSettle();
+    }
+    expect(order(t), [3, 2]);
+    expect(find.byType(InputChip), findsOneWidget);
+    expect(find.byKey(const ValueKey('inventory-reset-sort')), findsNothing);
+    print(
+        'SORT_RESET originalRestored=true cycleAscDescDefault=true filtersPreserved=true');
+    await end(t);
+  });
+
+  for (final width in [800.0, 1600.0]) {
+    testWidgets('order location images current flow width=$width', (t) async {
+      final orderId = await db.into(db.orders).insert(OrdersCompanion.insert(
+          waybillNo: 'PHOTO-ORDER',
+          merchantName: '测试商家',
+          orderDate: DateTime(2026, 12, 22)));
+      for (final batch in [1, 2]) {
+        await db.into(db.orderItems).insert(OrderItemsCompanion.insert(
+            orderId: orderId,
+            productId: 1,
+            batchId: batch,
+            boxes: 1,
+            boxesPerBoard: 40,
+            piecesPerBox: 12));
+      }
+      t.view.physicalSize = Size(width, 1000);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      await t.pumpWidget(captureUi(MaterialApp(
+          theme: desktopCaptureTheme,
+          home: Scaffold(
+              body: DesktopOrderDetail(
+                  database: db, orderId: orderId, onFinished: (_) {})))));
+      await t.pumpAndSettle();
+      if (width < 1000) {
+        await t.tap(find.text('库存详情'));
+        await t.pumpAndSettle();
+      }
+      final photos = find.byKey(const ValueKey('location-photos-view'));
+      expect(photos, findsOneWidget);
+      expect(find.text('库位图片（3）'), findsOneWidget);
+      expect(find.byKey(const ValueKey('location-preview-main')), findsNothing);
+      await t.ensureVisible(photos);
+      await captureDesktopUi(t, 'order-photo-button-$width');
+      await t.tap(photos);
+      await t.pumpAndSettle();
+      expect(find.text('库位图片 1/3'), findsOneWidget);
+      await t.tap(find.byTooltip('下一张'));
+      await t.pumpAndSettle();
+      expect(find.text('库位图片 2/3'), findsOneWidget);
+      print(
+          'ORDER_PHOTO width=$width inlinePreview=false buttonCount=3 nextViewer=2/3 zoom=InteractiveViewer');
+      await end(t);
+    });
   }
 
   testWidgets('independent inventory columns and direct multi-photo preview',
