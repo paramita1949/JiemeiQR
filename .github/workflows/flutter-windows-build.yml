@@ -42,6 +42,8 @@ jobs:
           test/desktop_batch_notice_test.dart test/backup_images_export_test.dart test/windows_update_routes_test.dart
           test/windows_update_switch_test.dart test/windows_update_management_test.dart
           test/windows_update_install_test.dart test/windows_update_install_ui_test.dart
+          test/desktop_inventory_refinement_test.dart test/inventory_export_test.dart
+          test/windows_update_close_test.dart
       - name: Windows release build
         run: flutter build windows --release
       - name: Package full application
@@ -62,16 +64,13 @@ jobs:
           # Use an ASCII filename: GitHub strips Chinese prefixes on upload.
           $releaseZip = Join-Path $zip.DirectoryName ("Jiemei-Windows-v$version-x64.zip")
           Copy-Item -LiteralPath $zip.FullName -Destination $releaseZip
-          $notes = [System.Collections.Generic.List[string]]::new()
-          $collect = $false
-          foreach ($line in Get-Content -LiteralPath ../CHANGELOG.md -Encoding utf8) {
-            if ($line -match ('^## Windows ' + [regex]::Escape($version) + '(?:\s|/)')) { $collect = $true; continue }
-            if ($collect -and $line -match '^## ') { break }
-            if ($collect) { $notes.Add($line) }
-          }
-          if ($notes.Count -eq 0) { throw 'Windows changelog entry is missing' }
+          $notesFile = '../windows-output/release-notes.md'
+          python ../tool/customer_release_notes.py Windows $version --out $notesFile
+          if ($LASTEXITCODE -ne 0) { throw 'Customer release notes are missing or invalid' }
           gh release view $tag *> $null
-          if ($LASTEXITCODE -ne 0) { gh release create $tag --title "洁美 Windows $version" --notes ($notes -join [Environment]::NewLine) --target $env:GITHUB_SHA }
+          if ($LASTEXITCODE -ne 0) { gh release create $tag --title "洁美 Windows $version" --notes-file $notesFile --target $env:GITHUB_SHA }
           if ($LASTEXITCODE -ne 0) { throw 'Windows release creation failed' }
+          gh release edit $tag --notes-file $notesFile
+          if ($LASTEXITCODE -ne 0) { throw 'Windows release notes update failed' }
           gh release upload $tag $releaseZip --clobber
           if ($LASTEXITCODE -ne 0) { throw 'Windows release asset upload failed' }

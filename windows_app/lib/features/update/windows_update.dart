@@ -503,6 +503,13 @@ class _WindowsUpdateDialogState extends State<WindowsUpdateDialog> {
   double progress = 0;
   String? error, status;
   Future<void>? _pending;
+  bool _closing = false;
+  void _close() {
+    if (installing) return;
+    _closing = true;
+    widget.controller.service.cancelDownload();
+    Navigator.pop(context);
+  }
 
   Future<void> _start() async {
     final c = widget.controller;
@@ -549,6 +556,7 @@ class _WindowsUpdateDialogState extends State<WindowsUpdateDialog> {
         widget.controller.service.cancelDownload();
         await _pending;
       }
+      if (!mounted || _closing) return;
       await widget.controller.service.setLine(value);
       if (mounted) setState(() {});
       if (resume && mounted) {
@@ -577,7 +585,14 @@ class _WindowsUpdateDialogState extends State<WindowsUpdateDialog> {
         return PopScope(
             canPop: !installing,
             child: AlertDialog(
-                title: const Text('程序更新'),
+                title: Row(children: [
+                  const Expanded(child: Text('程序更新')),
+                  IconButton(
+                      key: const ValueKey('windows-update-close'),
+                      tooltip: '关闭更新窗口',
+                      onPressed: installing ? null : _close,
+                      icon: const Icon(Icons.close, size: 20))
+                ]),
                 content: SizedBox(
                     width: 480,
                     child: SingleChildScrollView(
@@ -660,13 +675,17 @@ class _WindowsUpdateDialogState extends State<WindowsUpdateDialog> {
                                         Theme.of(context).colorScheme.error)),
                         ]))),
                 actions: [
+                  if (downloading)
+                    TextButton(
+                        onPressed: installing ? null : _close,
+                        child: const Text('取消并关闭')),
                   TextButton(
                       key: const ValueKey('windows-update-cancel'),
                       onPressed: installing
                           ? null
                           : downloading
                               ? () => c.service.cancelDownload()
-                              : () => Navigator.pop(context),
+                              : _close,
                       child: Text(downloading ? '取消下载' : '关闭')),
                   if (!downloading)
                     TextButton(

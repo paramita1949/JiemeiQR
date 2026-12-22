@@ -117,24 +117,10 @@ jobs:
           apk_dst="flutter_app/build/app/outputs/flutter-apk/${artifact_base}.apk"
           cp "${apk_src}" "${apk_dst}"
 
-          release_name="洁美 Android v${safe_version} (Build ${GITHUB_RUN_NUMBER})"
+          release_name="洁美 Android v${safe_version}"
           release_body_file="flutter_app/build/app/outputs/flutter-apk/release-notes.md"
 
-          cat > "${release_body_file}" <<EOF
-          ## ${release_name}
-
-          洁美仓储端 Android 发布包。
-
-          ### Build Information
-          - Version: \`${version}\`
-          - Commit: \`${GITHUB_SHA}\`
-          - Branch: \`${GITHUB_REF_NAME}\`
-          - Workflow Run: \`${GITHUB_RUN_NUMBER}\`
-          - Built At (UTC): \`${build_time}\`
-
-          ### Artifact
-          - File: \`${artifact_base}.apk\`
-          EOF
+          python tool/customer_release_notes.py Android "${safe_version}" --out "${release_body_file}"
 
           echo "version=${version}" >> "$GITHUB_OUTPUT"
           echo "safe_version=${safe_version}" >> "$GITHUB_OUTPUT"

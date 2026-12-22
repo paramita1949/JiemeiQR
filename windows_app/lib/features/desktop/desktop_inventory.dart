@@ -1,4 +1,8 @@
 import 'desktop_stocktake.dart';
+import 'inventory_export.dart';
+import 'package:qrscan_windows/shared/widgets/desktop_notice.dart';
+import 'dart:io';
+import 'package:qrscan_windows/shared/platform/file_export.dart';
 import 'package:flutter/gestures.dart';
 import 'package:qrscan_windows/shared/widgets/batch_identity.dart';
 import 'package:qrscan_windows/data/location_photos.dart';
@@ -45,12 +49,12 @@ class _InventoryFacetState extends State<InventoryFacet> {
         child: AnimatedContainer(
             duration: duration,
             curve: Curves.easeOutCubic,
-            constraints: const BoxConstraints(minHeight: 32),
+            constraints: BoxConstraints(minHeight: widget.listOption ? 32 : 26),
             decoration: BoxDecoration(
                 color: background,
-                borderRadius: BorderRadius.circular(9),
+                borderRadius: BorderRadius.circular(7),
                 border: Border.all(
-                    width: 2,
+                    width: 1,
                     color: _focus
                         ? widget.selected
                             ? colors.onSurface
@@ -80,7 +84,7 @@ class _InventoryFacetState extends State<InventoryFacet> {
                     child: Padding(
                         padding: EdgeInsets.symmetric(
                             horizontal: widget.listOption ? 12 : 10,
-                            vertical: widget.listOption ? 9 : 5),
+                            vertical: widget.listOption ? 9 : 3),
                         child: DefaultTextStyle.merge(
                             style: TextStyle(
                                 fontSize: 13,
@@ -135,7 +139,9 @@ class DesktopInventory extends StatefulWidget {
       required this.database,
       this.task,
       this.onOpenOrders,
-      this.onEditBase});
+      this.onEditBase,
+      this.onExport});
+  final Future<void> Function(List<int> bytes, String name)? onExport;
   final AppDatabase database;
   final DesktopTaskContext? task;
   final ValueChanged<int>? onOpenOrders, onEditBase;
@@ -151,7 +157,57 @@ class _DesktopInventoryState extends State<DesktopInventory> {
   String? _productCode;
   DateTimeRange? _range;
   String? _error;
-  bool _saving = false;
+  bool _saving = false, _exporting = false, _initialPieces = false;
+  final _collapsed = <_InventoryColumn>{};
+  final _movementFutures = <int, Future<List<(StockMovement, Order?)>>>{};
+  final _dayControllers = <String, ExpansibleController>{};
+  final _expandedDays = <String>{};
+  String _label(_InventoryColumn column) => column == _InventoryColumn.initial
+      ? '入库数（${_initialPieces ? "件" : "箱"}）'
+      : column.label;
+  void _setUnit(bool pieces) => setState(() {
+        _initialPieces = pieces;
+        _fittedWidths.remove(_InventoryColumn.initial);
+        _columnFilters.remove(_InventoryColumn.initial);
+      });
+  Future<void> _exportRows(List<InventoryDetailRow> rows) async {
+    setState(() => _exporting = true);
+    Directory? temporary;
+    try {
+      final columns = _columns.where((c) => !_collapsed.contains(c)).toList();
+      final bytes = inventoryWorkbook(
+          columns.map(_label).toList(),
+          rows
+              .map((r) => columns
+                  .map((c) => c.number ? _value(r, c) ?? 0 : _display(r, c))
+                  .toList())
+              .toList());
+      final name = '成品库存-${desktopDate(DateTime.now())}.xlsx';
+      if (widget.onExport != null) {
+        await widget.onExport!(bytes, name);
+      } else {
+        temporary = await Directory.systemTemp.createTemp('inventory-export-');
+        final file = File('${temporary.path}/$name');
+        await file.writeAsBytes(bytes, flush: true);
+        final saved =
+            await exportAppFile(file.path, fileName: name, title: '导出库存表格');
+        if (!saved) return;
+      }
+      if (mounted) {
+        DesktopNotice.of(context)
+            .showSnackBar(const SnackBar(content: Text('库存表格已导出')));
+      }
+    } catch (_) {
+      if (mounted) {
+        DesktopNotice.of(context)
+            .showSnackBar(const SnackBar(content: Text('导出失败，请重试')));
+      }
+    } finally {
+      if (temporary != null) await temporary.delete(recursive: true);
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
+
   final _horizontal = ScrollController();
   final _columnFilters = <_InventoryColumn, Set<String>>{};
   _InventoryColumn? _sort;
@@ -180,11 +236,14 @@ class _DesktopInventoryState extends State<DesktopInventory> {
   bool get _historical =>
       _range != null &&
       desktopDay(_range!.end).isBefore(desktopDay(DateTime.now()));
-  void _load() => _rows = StockDao(widget.database).inventoryDetailRows(
-      snapshotAt: _range == null
-          ? null
-          : DateTime(_range!.end.year, _range!.end.month, _range!.end.day + 1)
-              .subtract(const Duration(seconds: 1)));
+  void _load() {
+    _movementFutures.clear();
+    _rows = StockDao(widget.database).inventoryDetailRows(
+        snapshotAt: _range == null
+            ? null
+            : DateTime(_range!.end.year, _range!.end.month, _range!.end.day + 1)
+                .subtract(const Duration(seconds: 1)));
+  }
 
   @override
   void didUpdateWidget(DesktopInventory old) {
@@ -207,7 +266,8 @@ class _DesktopInventoryState extends State<DesktopInventory> {
         _InventoryColumn.date => _dateKey(r.batch.dateBatch),
         _InventoryColumn.received => r.batch.receivedAt?.millisecondsSinceEpoch,
         _InventoryColumn.total => r.totalPieces,
-        _InventoryColumn.initial => r.batch.initialBoxes,
+        _InventoryColumn.initial =>
+          r.batch.initialBoxes * (_initialPieces ? r.product.piecesPerBox : 1),
         _InventoryColumn.physical => r.currentBoxes,
         _InventoryColumn.piecesPerBox => r.product.piecesPerBox,
         _InventoryColumn.boxesPerBoard => r.batch.boxesPerBoard,
@@ -247,7 +307,7 @@ class _DesktopInventoryState extends State<DesktopInventory> {
     if (column == _InventoryColumn.date) return r.batch.dateBatch;
     if (column == _InventoryColumn.received) {
       return r.batch.receivedAt == null
-          ? '未填写'
+          ? '—'
           : desktopDate(r.batch.receivedAt!);
     }
     final value = _value(r, column);
@@ -279,6 +339,7 @@ class _DesktopInventoryState extends State<DesktopInventory> {
           ..clear()
           ..addAll(_InventoryColumn.values);
         _columnWidths.clear();
+        _collapsed.clear();
         if (_horizontal.hasClients) _horizontal.jumpTo(0);
       });
 
@@ -300,10 +361,18 @@ class _DesktopInventoryState extends State<DesktopInventory> {
               value: 'right',
               enabled: index + 1 < _columns.length,
               child: const Text('右移此列')),
-          const PopupMenuItem(value: 'width', child: Text('恢复此列宽度'))
+          const PopupMenuItem(value: 'width', child: Text('恢复此列宽度')),
+          const PopupMenuItem(value: 'collapse', child: Text('折叠此列')),
+          if (column == _InventoryColumn.initial)
+            PopupMenuItem(
+                value: 'unit', child: Text(_initialPieces ? '按箱显示' : '按件显示'))
         ]);
     if (!mounted || action == null) return;
-    if (action == 'filter') {
+    if (action == 'collapse') {
+      setState(() => _collapsed.add(column));
+    } else if (action == 'unit') {
+      _setUnit(!_initialPieces);
+    } else if (action == 'filter') {
       await _filterColumn(column, all);
     } else if (action == 'left' && index > 0) {
       _moveColumn(column, _columns[index - 1]);
@@ -320,6 +389,19 @@ class _DesktopInventoryState extends State<DesktopInventory> {
   Widget _columnHeader(_InventoryColumn column, List<InventoryDetailRow> all,
       double width, double scale) {
     final colors = Theme.of(context).colorScheme;
+    if (_collapsed.contains(column)) {
+      return SizedBox(
+          key: ValueKey('inventory-header-${column.name}'),
+          width: 28,
+          child: Tooltip(
+              message: '展开${_label(column)}',
+              child: IconButton(
+                  key: ValueKey('inventory-expand-${column.name}'),
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(minWidth: 28),
+                  onPressed: () => setState(() => _collapsed.remove(column)),
+                  icon: const Icon(Icons.chevron_right, size: 16))));
+    }
     return DragTarget<_InventoryColumn>(
         onWillAcceptWithDetails: (d) => d.data != column,
         onAcceptWithDetails: (d) => _moveColumn(d.data, column),
@@ -339,7 +421,7 @@ class _DesktopInventoryState extends State<DesktopInventory> {
                             color: colors.primaryContainer,
                             child: Padding(
                                 padding: const EdgeInsets.all(8),
-                                child: Text(column.label))),
+                                child: Text(_label(column)))),
                         child: GestureDetector(
                             onSecondaryTapDown: (d) =>
                                 _columnMenu(column, all, d.globalPosition),
@@ -352,7 +434,7 @@ class _DesktopInventoryState extends State<DesktopInventory> {
                                     child: SizedBox(
                                         height: 32,
                                         child: Center(
-                                            child: Text(column.label,
+                                            child: Text(_label(column),
                                                 maxLines: 1,
                                                 softWrap: false,
                                                 textAlign: TextAlign.center,
@@ -540,7 +622,11 @@ class _DesktopInventoryState extends State<DesktopInventory> {
     // Size every column from its header and full inventory values, not a fixed
     // flex share or the current filtered row. Keep manual widths authoritative.
     for (final column in _columns) {
-      final headerWidth = measure(column.label, header: true) + 50;
+      if (_collapsed.contains(column)) {
+        widths[column] = 28;
+        continue;
+      }
+      final headerWidth = measure(_label(column), header: true) + 50;
       if (refit || !_fittedWidths.containsKey(column)) {
         var contentWidth = 0.0;
         for (final r in fitRows) {
@@ -583,9 +669,6 @@ class _DesktopInventoryState extends State<DesktopInventory> {
                   width: actual[column],
                   alignment: Alignment.center,
                   padding: const EdgeInsets.symmetric(horizontal: 8),
-                  decoration: BoxDecoration(
-                      border: Border(
-                          right: BorderSide(color: colors.outlineVariant))),
                   child: child);
           return Scrollbar(
               controller: _horizontal,
@@ -631,7 +714,10 @@ class _DesktopInventoryState extends State<DesktopInventory> {
                                               return Material(
                                                   color: r.batch.id == _selected
                                                       ? colors.primaryContainer
-                                                      : colors.surface,
+                                                      : i.isOdd
+                                                          ? colors
+                                                              .surfaceContainerLow
+                                                          : colors.surface,
                                                   child: InkWell(
                                                       key: ValueKey(
                                                           'desktop-inventory-${r.batch.id}'),
@@ -649,7 +735,10 @@ class _DesktopInventoryState extends State<DesktopInventory> {
                                                               border: Border(
                                                                   bottom: BorderSide(
                                                                       color: colors
-                                                                          .outlineVariant))),
+                                                                          .outlineVariant
+                                                                          .withValues(
+                                                                              alpha:
+                                                                                  .35)))),
                                                           child: Row(
                                                               crossAxisAlignment:
                                                                   CrossAxisAlignment
@@ -657,16 +746,22 @@ class _DesktopInventoryState extends State<DesktopInventory> {
                                                               children: [
                                                                 for (final column
                                                                     in _columns)
-                                                                  cell(
-                                                                      column,
-                                                                      Tooltip(
-                                                                          message: _display(
-                                                                              r,
-                                                                              column),
-                                                                          child: column == _InventoryColumn.batch
-                                                                              ? DefaultTextStyle.merge(textAlign: TextAlign.center, child: BatchCodeText(database: widget.database, productCode: r.product.code, dateBatch: r.batch.dateBatch, batch: r.batch.actualBatch))
-                                                                              : Text(_display(r, column), textAlign: TextAlign.center, maxLines: column == _InventoryColumn.name || column == _InventoryColumn.remark ? 2 : 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: column == _InventoryColumn.total || column == _InventoryColumn.available ? colors.primary : null, fontWeight: column == _InventoryColumn.total || column == _InventoryColumn.code || column == _InventoryColumn.date ? FontWeight.w600 : null))),
-                                                                      key: ValueKey('inventory-cell-${column.name}-${r.batch.id}')),
+                                                                  if (_collapsed
+                                                                      .contains(
+                                                                          column))
+                                                                    const SizedBox(
+                                                                        width:
+                                                                            28)
+                                                                  else
+                                                                    cell(
+                                                                        column,
+                                                                        Tooltip(
+                                                                            message: _display(r,
+                                                                                column),
+                                                                            child: column == _InventoryColumn.batch
+                                                                                ? DefaultTextStyle.merge(textAlign: TextAlign.center, child: BatchCodeText(database: widget.database, productCode: r.product.code, dateBatch: r.batch.dateBatch, batch: r.batch.actualBatch))
+                                                                                : Text(_display(r, column), textAlign: TextAlign.center, maxLines: column == _InventoryColumn.name || column == _InventoryColumn.remark ? 2 : 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: column == _InventoryColumn.total || column == _InventoryColumn.available ? colors.primary : null, fontWeight: column == _InventoryColumn.total || column == _InventoryColumn.code || column == _InventoryColumn.date ? FontWeight.w600 : null))),
+                                                                        key: ValueKey('inventory-cell-${column.name}-${r.batch.id}')),
                                                               ]))));
                                             })),
                       ]))));
@@ -792,7 +887,8 @@ class _DesktopInventoryState extends State<DesktopInventory> {
 
   Widget _movements(int batchId) => FutureBuilder<
           List<(StockMovement, Order?)>>(
-      future: _movementRows(batchId),
+      future:
+          _movementFutures.putIfAbsent(batchId, () => _movementRows(batchId)),
       builder: (context, snapshot) {
         final groups = <String, List<(StockMovement, Order?)>>{};
         for (final entry in snapshot.data ?? <(StockMovement, Order?)>[]) {
@@ -801,8 +897,37 @@ class _DesktopInventoryState extends State<DesktopInventory> {
         return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text('历史库存 / 订单流水',
-                  style: TextStyle(fontWeight: FontWeight.w600)),
+              Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  children: [
+                    const Text('历史库存 / 订单流水',
+                        style: TextStyle(fontWeight: FontWeight.w600)),
+                    if (groups.isNotEmpty)
+                      TextButton(
+                          key: const ValueKey('inventory-history-toggle-all'),
+                          style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 8)),
+                          onPressed: () {
+                            final close = groups.keys.every(
+                                (d) => _expandedDays.contains('$batchId/$d'));
+                            for (final d in groups.keys) {
+                              final controller = _dayControllers['$batchId/$d'];
+                              if (close) {
+                                controller?.collapse();
+                              } else {
+                                controller?.expand();
+                              }
+                            }
+                          },
+                          child: Text(groups.keys.every(
+                                  (d) => _expandedDays.contains('$batchId/$d'))
+                              ? '全部收起'
+                              : '全部展开'))
+                  ]),
               const SizedBox(height: 8),
               if (snapshot.hasError) const Text('流水读取失败'),
               if (snapshot.hasData && groups.isEmpty) const Text('暂无库存流水'),
@@ -819,6 +944,18 @@ class _DesktopInventoryState extends State<DesktopInventory> {
                   }
                   return ExpansionTile(
                       key: PageStorageKey('inventory-day-${group.key}'),
+                      controller: _dayControllers.putIfAbsent(
+                          '$batchId/${group.key}', ExpansibleController.new),
+                      initiallyExpanded:
+                          _expandedDays.contains('$batchId/${group.key}'),
+                      onExpansionChanged: (value) => setState(() {
+                            final key = '$batchId/${group.key}';
+                            if (value) {
+                              _expandedDays.add(key);
+                            } else {
+                              _expandedDays.remove(key);
+                            }
+                          }),
                       tilePadding: EdgeInsets.zero,
                       childrenPadding: const EdgeInsets.only(bottom: 8),
                       title: Text(group.key,
@@ -904,7 +1041,7 @@ class _DesktopInventoryState extends State<DesktopInventory> {
               if (all.any((r) => r.batch.receivedAt == null))
                 InventoryFacet(
                     key: const ValueKey('inventory-year-unknown'),
-                    label: const Text('未填写'),
+                    label: const Text('历史记录'),
                     selected: _unknownReceived,
                     onSelected: (v) => setState(() {
                           _unknownReceived = v;
@@ -1045,6 +1182,34 @@ class _DesktopInventoryState extends State<DesktopInventory> {
                                           _ascending = true;
                                         }),
                                     icon: const Icon(Icons.sort));
+                                final exportButton = TextButton.icon(
+                                    key: const ValueKey('inventory-export'),
+                                    onPressed: _exporting || !s.hasData
+                                        ? null
+                                        : () => _exportRows(rows),
+                                    icon: const Icon(
+                                        Icons.file_download_outlined,
+                                        size: 18),
+                                    label: Text(_exporting ? '导出中' : '导出表格'));
+                                final unit = PopupMenuButton<bool>(
+                                    key: const ValueKey(
+                                        'inventory-inbound-unit'),
+                                    tooltip: '切换入库数单位',
+                                    onSelected: _setUnit,
+                                    itemBuilder: (_) => const [
+                                          PopupMenuItem(
+                                              value: false,
+                                              child: Text('按箱显示')),
+                                          PopupMenuItem(
+                                              value: true, child: Text('按件显示'))
+                                        ],
+                                    child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 8, vertical: 8),
+                                        child: Text(
+                                            '入库：${_initialPieces ? "件" : "箱"}',
+                                            style: TextStyle(
+                                                color: colors.primary))));
                                 final refresh = IconButton(
                                     tooltip: '刷新库存',
                                     onPressed: () => setState(_load),
@@ -1075,6 +1240,8 @@ class _DesktopInventoryState extends State<DesktopInventory> {
                                     const SizedBox(width: 8),
                                     stocktake,
                                     resetLayout,
+                                    unit,
+                                    exportButton,
                                     if (_sort != null) resetSort,
                                     refresh
                                   ]);
@@ -1087,10 +1254,18 @@ class _DesktopInventoryState extends State<DesktopInventory> {
                                         title,
                                         const SizedBox(width: 16),
                                         Expanded(child: search),
-                                        stocktake,
-                                        resetLayout,
-                                        if (_sort != null) resetSort,
-                                        refresh
+                                        Flexible(
+                                            child: Wrap(
+                                                crossAxisAlignment:
+                                                    WrapCrossAlignment.center,
+                                                children: [
+                                              stocktake,
+                                              resetLayout,
+                                              unit,
+                                              exportButton,
+                                              if (_sort != null) resetSort,
+                                              refresh
+                                            ]))
                                       ]),
                                       const SizedBox(height: 8),
                                       Wrap(
@@ -1103,9 +1278,9 @@ class _DesktopInventoryState extends State<DesktopInventory> {
                               }))),
                       if (codes.isNotEmpty)
                         Padding(
-                            padding: const EdgeInsets.only(top: 8),
+                            padding: const EdgeInsets.only(top: 6),
                             child: SizedBox(
-                                height: 40 *
+                                height: 28 *
                                     MediaQuery.textScalerOf(context).scale(14) /
                                     14,
                                 child: ListView(
@@ -1135,7 +1310,7 @@ class _DesktopInventoryState extends State<DesktopInventory> {
                                                     onSelected: (_) =>
                                                         chooseProduct(code))))
                                     ]))),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 8),
                       Card(
                           margin: EdgeInsets.zero,
                           child: Padding(
