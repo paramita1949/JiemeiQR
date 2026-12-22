@@ -1,0 +1,14 @@
+name: Windows update metadata
+on:
+  workflow_dispatch:
+jobs:
+  publish-channel:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: Publish verified Windows channel
+        env:
+          GH_TOKEN: ${{ secrets.JIEMEI_RELEASE_TOKEN }}
+        run: python tool/publish_windows_channel.py --out /tmp/windows-update.json
