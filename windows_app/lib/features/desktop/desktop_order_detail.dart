@@ -581,6 +581,20 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
           if (!tight && status == OrderStatus.done)
             TextButton.icon(
                 key: const ValueKey('desktop-revert-outbound'),
+                style: ButtonStyle(
+                    foregroundColor: WidgetStateProperty.resolveWith((states) =>
+                        states.contains(WidgetState.hovered) ||
+                                states.contains(WidgetState.focused)
+                            ? Theme.of(context).colorScheme.error
+                            : null),
+                    overlayColor: WidgetStateProperty.resolveWith((states) =>
+                        states.contains(WidgetState.hovered) ||
+                                states.contains(WidgetState.focused)
+                            ? Theme.of(context)
+                                .colorScheme
+                                .error
+                                .withValues(alpha: .1)
+                            : null)),
                 onPressed: _busy
                     ? null
                     : () async {

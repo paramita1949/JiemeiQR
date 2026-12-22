@@ -45,15 +45,19 @@ class DesktopLineTable extends StatelessWidget {
         desktopOrderColumnWidth(context, [titles[i], ...values[i]],
             minimum: i >= 4 ? 72 : 100, maximum: i == 1 ? 240 : double.infinity)
     ];
-    Widget cell(int i, Widget child) => SizedBox(
+    Widget cell(int i, Widget child, {int? itemId}) => Container(
+        key: ValueKey(itemId == null
+            ? 'order-line-header-$i'
+            : 'order-line-cell-$i-$itemId'),
         width: widths[i],
-        child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            child: Align(
-                alignment: i == 4 || i == 5
-                    ? Alignment.centerRight
-                    : Alignment.centerLeft,
-                child: child)));
+        decoration: BoxDecoration(
+            border: Border(
+                right: BorderSide(
+                    color: colors.outlineVariant.withValues(alpha: .6),
+                    width: .5))),
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        alignment: Alignment.center,
+        child: child);
     Widget text(String value, {bool strong = false}) => Tooltip(
         message: value,
         child: Text(value,
@@ -93,6 +97,8 @@ class DesktopLineTable extends StatelessWidget {
                                   itemCount: lines.length,
                                   itemBuilder: (context, i) {
                                     final l = lines[i];
+                                    Widget rowCell(int column, Widget child) =>
+                                        cell(column, child, itemId: l.item.id);
                                     return Material(
                                         color: selectedBatch == l.batch.id
                                             ? colors.primaryContainer
@@ -110,12 +116,13 @@ class DesktopLineTable extends StatelessWidget {
                                                             color: colors
                                                                 .outlineVariant))),
                                                 child: Row(children: [
-                                                  cell(
+                                                  rowCell(
                                                       0,
                                                       text(l.product.code,
                                                           strong: true)),
-                                                  cell(1, text(l.product.name)),
-                                                  cell(
+                                                  rowCell(
+                                                      1, text(l.product.name)),
+                                                  rowCell(
                                                       2,
                                                       Tooltip(
                                                           message: l.batch
@@ -134,23 +141,24 @@ class DesktopLineTable extends StatelessWidget {
                                                                   fontWeight:
                                                                       FontWeight
                                                                           .w700)))),
-                                                  cell(3,
+                                                  rowCell(3,
                                                       text(l.batch.dateBatch)),
-                                                  cell(
+                                                  rowCell(
                                                       4,
                                                       text(
                                                           '${l.item.boxes * l.item.piecesPerBox}')),
-                                                  cell(5,
+                                                  rowCell(5,
                                                       text('${l.item.boxes}')),
                                                   // TS is the persisted requirement, never a completion indicator.
-                                                  cell(
+                                                  rowCell(
                                                       6,
                                                       l.batch.tsRequired
                                                           ? const Tooltip(
                                                               message: '需要扫码',
                                                               child: Text('TS'))
-                                                          : const Text('—')),
-                                                  cell(
+                                                          : const SizedBox
+                                                              .shrink()),
+                                                  rowCell(
                                                       7,
                                                       Checkbox(
                                                           semanticLabel:
@@ -166,7 +174,7 @@ class DesktopLineTable extends StatelessWidget {
                                                               : (v) => onPicked(
                                                                   l,
                                                                   v ?? false))),
-                                                  cell(
+                                                  rowCell(
                                                       8,
                                                       IconButton(
                                                           tooltip: '编辑商品数量',

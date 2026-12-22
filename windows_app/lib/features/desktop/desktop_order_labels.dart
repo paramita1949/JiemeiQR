@@ -3,7 +3,6 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:crypto/crypto.dart';
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/gestures.dart';
@@ -340,7 +339,6 @@ class DesktopLabelServices {
       DesktopLabelPdfBuilder? pdfBuilder,
       Future<int?> Function(DesktopLabelOrder)? readResume,
       Future<void> Function(DesktopLabelOrder, int)? saveResume,
-      Future<void> Function(Uint8List)? exportPdf,
       DesktopPreferenceStore? layoutStore})
       : listPrinters = listPrinters ?? Printing.listPrinters,
         printPdf = printPdf ?? _directPrint,
@@ -350,7 +348,6 @@ class DesktopLabelServices {
                 buildDesktopOrderLabelPdf(batch, fontBytes: font)),
         readResume = readResume ?? _readResume,
         saveResume = saveResume ?? _saveResume,
-        exportPdf = exportPdf ?? _exportPdf,
         layoutStore = layoutStore ?? FileDesktopPreferenceStore();
   final DesktopPreferenceStore layoutStore;
   final Future<List<Printer>> Function() listPrinters;
@@ -359,7 +356,6 @@ class DesktopLabelServices {
   final DesktopLabelPdfBuilder pdfBuilder;
   final Future<int?> Function(DesktopLabelOrder) readResume;
   final Future<void> Function(DesktopLabelOrder, int) saveResume;
-  final Future<void> Function(Uint8List) exportPdf;
   static Future<bool> _directPrint(
           Printer printer, Uint8List pdf, PdfPageFormat format) async =>
       Printing.directPrintPdf(
@@ -395,15 +391,6 @@ class DesktopLabelServices {
         }),
         flush: true);
     await pending.rename(file.path);
-  }
-
-  static Future<void> _exportPdf(Uint8List pdf) async {
-    final path = await FilePicker.platform.saveFile(
-        dialogTitle: '保存双列标签PDF（仅本机）',
-        fileName: '洁美订单标签.pdf',
-        type: FileType.custom,
-        allowedExtensions: ['pdf']);
-    if (path != null) await File(path).writeAsBytes(pdf, flush: true);
   }
 }
 
@@ -549,51 +536,6 @@ class _DesktopOrderLabelsDialogState extends State<DesktopOrderLabelsDialog> {
 
   Future<Uint8List> _fontBytes() async =>
       _font ??= await _services.fontLoader();
-  Future<void> _export(DesktopLabelBatch batch) async {
-    setState(() => _busy = true);
-    try {
-      final pdf = await _services.pdfBuilder(batch, await _fontBytes());
-      await _services.exportPdf(pdf);
-    } catch (e) {
-      if (mounted) setState(() => _notice = 'PDF导出失败：$e');
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _previewPdf(DesktopLabelBatch batch) async {
-    setState(() => _busy = true);
-    try {
-      final pdf = await buildDesktopOrderLabelPdf(batch,
-          fontBytes: await _fontBytes(), previewGroup: _page);
-      if (!mounted) return;
-      await showDialog<void>(
-          context: context,
-          builder: (c) => Dialog(
-              child: SizedBox(
-                  width: 560,
-                  height: 480,
-                  child: Column(children: [
-                    Expanded(
-                        child: PdfPreview(
-                            build: (_) async => pdf,
-                            initialPageFormat: batch.pageFormat,
-                            allowPrinting: false,
-                            allowSharing: false,
-                            canChangePageFormat: false,
-                            canChangeOrientation: false,
-                            canDebug: false)),
-                    TextButton(
-                        onPressed: () => Navigator.pop(c),
-                        child: const Text('关闭PDF预览')),
-                  ]))));
-    } catch (e) {
-      if (mounted) setState(() => _notice = 'PDF预览失败：$e');
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
   Future<void> _send(DesktopLabelBatch batch) async {
     final printer = _printer;
     if (printer == null || _busy || _loading) return;
@@ -797,26 +739,26 @@ class _DesktopOrderLabelsDialogState extends State<DesktopOrderLabelsDialog> {
                         .titleMedium
                         ?.copyWith(fontWeight: FontWeight.w600)),
                 Row(mainAxisSize: MainAxisSize.min, children: [
-                  TextButton.icon(
+                  IconButton(
                       key: const ValueKey('label-edit'),
+                      tooltip: '编辑标签',
+                      isSelected: _editing,
+                      iconSize: 19,
                       onPressed: enabled && !_editing
                           ? () => setState(() => _editing = true)
                           : null,
-                      icon: const Icon(Icons.edit_outlined, size: 18),
-                      label: const Text('编辑')),
-                  TextButton.icon(
+                      icon: const Icon(Icons.edit_outlined)),
+                  IconButton(
                       key: const ValueKey('label-lock'),
+                      tooltip: '锁定标签',
+                      isSelected: !_editing,
+                      iconSize: 19,
                       onPressed: _editing
                           ? () => setState(() => _editing = false)
                           : null,
-                      icon: const Icon(Icons.lock_outline, size: 18),
-                      label: const Text('锁定')),
-                  const SizedBox(width: 4),
-                  Text(_editing ? '编辑中' : '已锁定',
-                      style: Theme.of(context)
-                          .textTheme
-                          .bodySmall
-                          ?.copyWith(color: colors.onSurfaceVariant)),
+                      icon: Icon(_editing
+                          ? Icons.lock_open_rounded
+                          : Icons.lock_outline_rounded)),
                 ])
               ]),
           const SizedBox(height: 20),
@@ -960,15 +902,6 @@ class _DesktopOrderLabelsDialogState extends State<DesktopOrderLabelsDialog> {
                               spacing: 10,
                               runSpacing: 8,
                               children: [
-                                OutlinedButton(
-                                    onPressed:
-                                        ready ? () => _previewPdf(batch) : null,
-                                    child: const Text('预览 PDF')),
-                                OutlinedButton(
-                                    key: const ValueKey('label-export'),
-                                    onPressed:
-                                        ready ? () => _export(batch) : null,
-                                    child: const Text('导出 PDF')),
                                 FilledButton(
                                     key: const ValueKey('label-send'),
                                     onPressed: ready && _printer != null

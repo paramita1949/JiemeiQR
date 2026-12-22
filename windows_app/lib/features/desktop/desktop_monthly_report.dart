@@ -165,7 +165,6 @@ class _MonthlyDateStrip extends StatefulWidget {
 
 class _MonthlyDateStripState extends State<_MonthlyDateStrip> {
   late final ScrollController controller;
-  bool detached = false;
   @override
   void initState() {
     super.initState();
@@ -173,9 +172,6 @@ class _MonthlyDateStripState extends State<_MonthlyDateStrip> {
     widget.group.controllers.add(controller);
     controller.addListener(() {
       widget.group.update(controller);
-      final next = widget.independent &&
-          (controller.offset - widget.group.offset).abs() > 1;
-      if (next != detached && mounted) setState(() => detached = next);
     });
   }
 
@@ -193,19 +189,18 @@ class _MonthlyDateStripState extends State<_MonthlyDateStrip> {
         scrollDirection: Axis.horizontal,
         child: Row(children: [
           for (var i = 0; i < widget.children.length; i++)
-            SizedBox(
+            Container(
+                key: ValueKey('monthly-column-separator-$i'),
                 width: widget.width,
-                child: Stack(children: [
-                  widget.children[i],
-                  if (detached)
-                    Positioned(
-                        top: 0,
-                        left: 0,
-                        right: 0,
-                        child: Text('${widget.month}.${i + 1}',
-                            textAlign: TextAlign.center,
-                            style: Theme.of(context).textTheme.bodySmall)),
-                ]))
+                decoration: BoxDecoration(
+                    border: Border(
+                        right: BorderSide(
+                            color: Theme.of(context)
+                                .colorScheme
+                                .outlineVariant
+                                .withValues(alpha: .6),
+                            width: .5))),
+                child: Center(heightFactor: 1, child: widget.children[i]))
         ]));
     return ScrollConfiguration(
         behavior: ScrollConfiguration.of(context)
@@ -462,14 +457,36 @@ class _DesktopMonthlyReportState extends State<DesktopMonthlyReport> {
         ? Column(children: [
             Row(children: [
               Expanded(child: identity),
-              SizedBox(width: totalWidth, child: total)
+              Container(
+                  width: totalWidth,
+                  decoration: BoxDecoration(
+                      border: Border(
+                          left: BorderSide(
+                              color:
+                                  Theme.of(context).colorScheme.outlineVariant,
+                              width: .5))),
+                  child: total)
             ]),
             dates
           ])
         : Row(children: [
-            SizedBox(width: identityWidth, child: identity),
+            Container(
+                width: identityWidth,
+                decoration: BoxDecoration(
+                    border: Border(
+                        right: BorderSide(
+                            color: Theme.of(context).colorScheme.outlineVariant,
+                            width: .5))),
+                child: identity),
             Expanded(child: dates),
-            SizedBox(width: totalWidth, child: total)
+            Container(
+                width: totalWidth,
+                decoration: BoxDecoration(
+                    border: Border(
+                        left: BorderSide(
+                            color: Theme.of(context).colorScheme.outlineVariant,
+                            width: .5))),
+                child: total)
           ]);
     Widget quantity(MonthlyQuantity value,
             {bool emptyDash = false, Key? key}) =>
@@ -477,7 +494,7 @@ class _DesktopMonthlyReportState extends State<DesktopMonthlyReport> {
             padding: const EdgeInsets.symmetric(horizontal: 6),
             child: Text(
                 emptyDash && value.boxes == 0 && value.pieces == 0
-                    ? '—'
+                    ? ''
                     : value.cell,
                 key: key,
                 textAlign: TextAlign.center));

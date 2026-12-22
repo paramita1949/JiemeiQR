@@ -194,8 +194,7 @@ void main() {
       double scale = 1,
       Future<bool> Function(Printer, Uint8List, PdfPageFormat)? printPdf,
       Future<void> Function(DesktopLabelOrder, int)? save,
-      Future<int?> Function(DesktopLabelOrder)? read,
-      Future<void> Function(Uint8List)? exportPdf}) async {
+      Future<int?> Function(DesktopLabelOrder)? read}) async {
     t.view.physicalSize = Size(width, height);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.resetPhysicalSize);
@@ -223,8 +222,7 @@ void main() {
                     pdfBuilder: (batch, font) async =>
                         Uint8List.fromList([37, 80, 68, 70]),
                     readResume: read ?? (_) async => null,
-                    saveResume: save ?? (_, __) async {},
-                    exportPdf: exportPdf ?? (_) async {})))));
+                    saveResume: save ?? (_, __) async {})))));
     await t.pumpAndSettle();
   }
 
@@ -278,8 +276,8 @@ void main() {
             .controller!
             .text,
         '5');
-    await reveal(t, 'label-export');
-    expect(t.getRect(find.byKey(const ValueKey('label-export'))).bottom,
+    await reveal(t, 'label-send');
+    expect(t.getRect(find.byKey(const ValueKey('label-send'))).bottom,
         lessThanOrEqualTo(600));
     expect(t.takeException(), isNull);
   });
@@ -341,40 +339,23 @@ void main() {
     expect(attempts, 2);
   });
 
-  testWidgets('resume restored; export never advances or prints; limit guards',
+  testWidgets(
+      'resume restored; no PDF controls and invalid input disables print',
       (t) async {
-    var exports = 0;
-    await mount(t,
-        read: (_) async => 201,
-        exportPdf: (_) async {
-          exports++;
-        });
+    await mount(t, read: (_) async => 201);
     expect(
         t
             .widget<TextField>(find.byKey(const ValueKey('label-start')))
             .controller!
             .text,
         '201');
-    await reveal(t, 'label-export');
-    await t.tap(find.byKey(const ValueKey('label-export')));
-    await t.pumpAndSettle();
-    expect(exports, 1);
-    expect(
-        t
-            .widget<TextField>(find.byKey(const ValueKey('label-start')))
-            .controller!
-            .text,
-        '201');
+    expect(find.byKey(const ValueKey('label-export')), findsNothing);
+    expect(find.text('预览 PDF'), findsNothing);
     await t.enterText(find.byKey(const ValueKey('label-groups')), '0');
     await t.pumpAndSettle();
     expect(
         t
             .widget<FilledButton>(find.byKey(const ValueKey('label-send')))
-            .onPressed,
-        isNull);
-    expect(
-        t
-            .widget<OutlinedButton>(find.byKey(const ValueKey('label-export')))
             .onPressed,
         isNull);
   });

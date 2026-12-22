@@ -126,7 +126,7 @@ void main() {
         } else {
           expect(settings.top, greaterThanOrEqualTo(preview.bottom));
         }
-        expect(t.getRect(key('label-export')).bottom,
+        expect(t.getRect(key('label-send')).bottom,
             lessThanOrEqualTo(t.view.physicalSize.height));
         expect(t.takeException(), isNull);
         print(

@@ -1,6 +1,7 @@
 import 'package:qrscan_windows/shared/widgets/desktop_notice.dart';
 import 'package:drift/drift.dart' hide Column;
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:qrscan_windows/data/app_database.dart';
 import 'package:qrscan_windows/data/daos/stock_dao.dart';
@@ -97,28 +98,18 @@ class _DesktopOutboundTable extends StatefulWidget {
 
 class _DesktopOutboundTableState extends State<_DesktopOutboundTable> {
   final _horizontal = ScrollController();
+  String? _hovered;
   static const _fields = [
     'date',
     'waybill',
     'merchant',
     'code',
-    'name',
     'batch',
     'dateBatch',
     'boxes',
     'actions'
   ];
-  static const _labels = [
-    '出库日期',
-    '运单号',
-    '商家',
-    '产品码',
-    '品名',
-    '批号',
-    '日期批号',
-    '箱数',
-    '操作'
-  ];
+  static const _labels = ['出库日期', '运单号', '商家', '产品码', '批号', '日期批号', '箱数', '操作'];
   @override
   void dispose() {
     _horizontal.dispose();
@@ -130,18 +121,19 @@ class _DesktopOutboundTableState extends State<_DesktopOutboundTable> {
         r.waybill,
         r.merchant,
         r.productCode,
-        r.product,
         r.actualBatch,
         r.dateBatch,
         '${r.boxes}',
         ''
       ];
-
+  String _group(DesktopOutboundRow r) => r.orderId == null
+      ? 'missing-${r.batchId}-${desktopDate(r.date)}'
+      : r.waybill;
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final style = theme.textTheme.bodyMedium!;
-    final heading = style.copyWith(fontWeight: FontWeight.w600);
+    final theme = Theme.of(context), colors = theme.colorScheme;
+    final style = theme.textTheme.bodyMedium!,
+        heading = style.copyWith(fontWeight: FontWeight.w600);
     final codeStyle = style.copyWith(
         fontFamily: 'Consolas', fontSize: 16, fontWeight: FontWeight.w600);
     final scaler = MediaQuery.textScalerOf(context);
@@ -159,35 +151,23 @@ class _DesktopOutboundTableState extends State<_DesktopOutboundTable> {
 
     final values = widget.rows.map(_values).toList();
     final widths = <double>[];
-    const minimums = [
-      104.0,
-      120.0,
-      140.0,
-      100.0,
-      160.0,
-      112.0,
-      104.0,
-      64.0,
-      116.0
-    ];
+    const minimums = [104.0, 120.0, 140.0, 100.0, 112.0, 104.0, 64.0, 128.0];
     for (var column = 0; column < _fields.length; column++) {
       var width = math.max(
-          minimums[column], measure(_labels[column], heading).width + 20);
+          minimums[column], measure(_labels[column], heading).width + 24);
       for (final row in values) {
-        final textStyle = column == 3 || column == 5 || column == 6
-            ? codeStyle.copyWith(fontWeight: FontWeight.w700)
-            : style;
-        var content =
-            measure(row[column].isEmpty ? '—' : row[column], textStyle).width +
-                20;
-        if (column == 2 || column == 4) {
-          content = math.min(content, 220 * scaler.scale(1));
-        }
+        var content = measure(
+                    row[column],
+                    column == 3 || column == 4 || column == 5
+                        ? codeStyle.copyWith(fontWeight: FontWeight.w700)
+                        : style)
+                .width +
+            24;
+        if (column == 2) content = math.min(content, 220 * scaler.scale(1));
         width = math.max(width, content);
       }
       widths.add(width.ceilToDouble());
     }
-    final tableWidth = widths.fold<double>(0, (sum, width) => sum + width);
     final rowHeight = math.max(
         48.0,
         math.max(measure('国Ag', style).height,
@@ -195,165 +175,218 @@ class _DesktopOutboundTableState extends State<_DesktopOutboundTable> {
             16);
     final days = <String, List<(DesktopOutboundRow, int)>>{};
     for (var i = 0; i < widget.rows.length; i++) {
-      final row = widget.rows[i];
-      (days[desktopDate(row.date)] ??= []).add((row, i));
+      (days[desktopDate(widget.rows[i].date)] ??= []).add((widget.rows[i], i));
     }
     final items = <(String?, DesktopOutboundRow?, int, int)>[];
     for (final day in days.entries) {
-      items.add((
-        day.key,
-        null,
-        -1,
-        day.value.fold<int>(0, (sum, row) => sum + row.$1.boxes)
-      ));
+      if (days.length > 1) {
+        items.add((
+          day.key,
+          null,
+          -1,
+          day.value.fold<int>(0, (n, r) => n + r.$1.boxes)
+        ));
+      }
       for (final row in day.value) {
         items.add((null, row.$1, row.$2, 0));
       }
     }
-    Widget cell(int column, Widget child, {int? index}) => SizedBox(
-        key: ValueKey(index == null
-            ? 'calendar-header-${_fields[column]}'
-            : 'calendar-cell-${_fields[column]}-$index'),
-        width: widths[column],
-        child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10), child: child));
-    Widget textCell(int column, String value) => Tooltip(
-        message: value.isEmpty ? '—' : value,
-        child: Text(value.isEmpty ? '—' : value,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: column == 7 ? TextAlign.right : TextAlign.left,
-            style: column == 3 || column == 6 ? codeStyle : style));
-    return LayoutBuilder(
-        builder: (context, constraints) => Scrollbar(
-            controller: _horizontal,
-            thumbVisibility: true,
-            notificationPredicate: (notification) =>
-                notification.metrics.axis == Axis.horizontal,
-            child: SingleChildScrollView(
-                key: const PageStorageKey('calendar-horizontal-scroll'),
+    final activeRows = widget.rows
+        .where((r) => _hovered != null
+            ? _group(r) == _hovered
+            : widget.selected != null && r.orderId == widget.selected)
+        .toList();
+    final activeBoxes = activeRows.fold<int>(0, (n, r) => n + r.boxes);
+    return LayoutBuilder(builder: (context, constraints) {
+      final baseWidth = widths.fold<double>(0, (n, w) => n + w);
+      if (baseWidth < constraints.maxWidth) {
+        final extra = ((constraints.maxWidth - baseWidth) / widths.length)
+            .clamp(0.0, 32.0);
+        for (var i = 0; i < widths.length; i++) {
+          widths[i] += extra;
+        }
+      }
+      final tableWidth = widths.fold<double>(0, (n, w) => n + w);
+      Widget cell(int column, Widget child, {int? index}) => Container(
+          key: ValueKey(index == null
+              ? 'calendar-header-${_fields[column]}'
+              : 'calendar-cell-${_fields[column]}-$index'),
+          width: widths[column],
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(
+              border: Border(
+                  right: BorderSide(
+                      color: colors.outlineVariant.withValues(alpha: .6),
+                      width: .5))),
+          child: child);
+      Widget textCell(int column, String value) => Tooltip(
+          message: value,
+          child: Text(value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: column == 3 || column == 5 ? codeStyle : style));
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Expanded(
+            child: Scrollbar(
                 controller: _horizontal,
-                scrollDirection: Axis.horizontal,
-                child: SizedBox(
-                    key: const ValueKey('calendar-table'),
-                    width: math.max(tableWidth, constraints.maxWidth),
-                    height: constraints.maxHeight,
-                    child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Container(
-                              color: theme.colorScheme.surfaceContainerLow,
-                              padding: const EdgeInsets.symmetric(vertical: 10),
-                              child: Row(children: [
-                                for (var i = 0; i < _fields.length; i++)
-                                  cell(
-                                      i,
-                                      Text(_labels[i],
-                                          maxLines: 1,
-                                          style: heading,
-                                          textAlign: i == 7
-                                              ? TextAlign.right
-                                              : TextAlign.left))
-                              ])),
-                          Expanded(
-                              child: widget.rows.isEmpty
-                                  ? const Center(
-                                      child: Text('此时间范围没有出库，调整时间或搜索历史'))
-                                  : ListView.builder(
-                                      key: const PageStorageKey(
-                                          'desktop-outbound-rows'),
-                                      itemCount: items.length,
-                                      itemBuilder: (context, index) {
-                                        final (day, row, originalIndex, boxes) =
-                                            items[index];
-                                        if (day != null) {
-                                          return Container(
-                                              key:
-                                                  ValueKey('calendar-day-$day'),
-                                              color: theme.colorScheme
-                                                  .surfaceContainerLow,
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                      horizontal: 10,
+                thumbVisibility: true,
+                notificationPredicate: (n) => n.metrics.axis == Axis.horizontal,
+                child: SingleChildScrollView(
+                    key: const PageStorageKey('calendar-horizontal-scroll'),
+                    controller: _horizontal,
+                    scrollDirection: Axis.horizontal,
+                    child: SizedBox(
+                        key: const ValueKey('calendar-table'),
+                        width: tableWidth,
+                        height: constraints.maxHeight - 40 * scaler.scale(1),
+                        child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Container(
+                                  height: rowHeight,
+                                  color: colors.surfaceContainerLow,
+                                  child: Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        for (var i = 0; i < _fields.length; i++)
+                                          cell(
+                                              i,
+                                              Text(_labels[i],
+                                                  maxLines: 1,
+                                                  style: heading,
+                                                  textAlign: TextAlign.center))
+                                      ])),
+                              Expanded(
+                                  child: widget.rows.isEmpty
+                                      ? const Center(
+                                          child: Text('此时间范围没有出库，调整时间或搜索历史'))
+                                      : ListView.builder(
+                                          key: const PageStorageKey(
+                                              'desktop-outbound-rows'),
+                                          itemCount: items.length,
+                                          itemBuilder: (context, index) {
+                                            final (
+                                              day,
+                                              row,
+                                              originalIndex,
+                                              boxes
+                                            ) = items[index];
+                                            if (day != null) {
+                                              return Container(
+                                                  key: ValueKey(
+                                                      'calendar-day-$day'),
+                                                  color: colors
+                                                      .surfaceContainerLow,
+                                                  padding: const EdgeInsets
+                                                      .symmetric(
+                                                      horizontal: 12,
                                                       vertical: 8),
-                                              child: Text('$day · 出库 $boxes 箱',
-                                                  style: heading));
-                                        }
-                                        final r = row!;
-                                        final rowValues = _values(r);
-                                        return Material(
-                                            color: widget.selected != null &&
-                                                    widget.selected == r.orderId
-                                                ? theme.colorScheme
-                                                    .primaryContainer
-                                                : originalIndex.isEven
-                                                    ? theme.colorScheme.surface
-                                                    : theme.colorScheme
-                                                        .surfaceContainerLowest,
-                                            child: InkWell(
-                                                key: ValueKey(
-                                                    'desktop-outbound-${r.orderId}-$originalIndex'),
-                                                onTap: r.orderId == null
-                                                    ? null
-                                                    : () => widget
-                                                        .onSelect(r.orderId!),
-                                                child: Container(
-                                                    height: rowHeight,
-                                                    decoration: BoxDecoration(
-                                                        border: Border(
-                                                            bottom: BorderSide(
-                                                                color: theme
-                                                                    .colorScheme
-                                                                    .outlineVariant,
-                                                                width: .5))),
-                                                    child: Row(children: [
-                                                      for (var i = 0;
-                                                          i < _fields.length;
-                                                          i++)
-                                                        cell(
-                                                            i,
-                                                            i == 8
-                                                                ? Row(
-                                                                    children: [
-                                                                        IconButton(
-                                                                            tooltip:
-                                                                                '关联批号库存',
-                                                                            onPressed: () =>
-                                                                                widget.onOpenBatch(r.batchId),
-                                                                            icon: const Icon(Icons.inventory_2_outlined, size: 18)),
-                                                                        if (widget.onOpenOrder !=
-                                                                                null &&
-                                                                            r.orderId !=
-                                                                                null)
-                                                                          IconButton(
-                                                                              tooltip: '进入订单工作区',
-                                                                              onPressed: () => widget.onOpenOrder!(r.orderId!),
-                                                                              icon: const Icon(Icons.open_in_full, size: 18))
-                                                                      ])
-                                                                : i == 5 &&
-                                                                        r.actualBatch
-                                                                            .isNotEmpty
-                                                                    ? BatchCodeText(
-                                                                        database:
-                                                                            widget
-                                                                                .database,
-                                                                        productCode: r
-                                                                            .productCode,
-                                                                        dateBatch: r
-                                                                            .dateBatch,
-                                                                        batch: r
-                                                                            .actualBatch,
-                                                                        style:
-                                                                            codeStyle)
-                                                                    : textCell(
-                                                                        i,
-                                                                        rowValues[
-                                                                            i]),
-                                                            index:
-                                                                originalIndex)
-                                                    ]))));
-                                      }))
-                        ])))));
+                                                  child: Text(
+                                                      '$day · 出库 $boxes 箱',
+                                                      style: heading));
+                                            }
+                                            final r = row!,
+                                                rowValues = _values(r),
+                                                group = _group(r);
+                                            final hovered = _hovered == group;
+                                            final yellow = theme.brightness ==
+                                                    Brightness.dark
+                                                ? const Color(0xFF514321)
+                                                : const Color(0xFFFFF4C2);
+                                            return MouseRegion(
+                                                onEnter: (_) => setState(
+                                                    () => _hovered = group),
+                                                onExit: (_) {
+                                                  if (_hovered == group) {
+                                                    setState(
+                                                        () => _hovered = null);
+                                                  }
+                                                },
+                                                child: Material(
+                                                    key: ValueKey(
+                                                        'calendar-row-surface-$originalIndex'),
+                                                    color: hovered
+                                                        ? yellow
+                                                        : widget.selected != null &&
+                                                                widget.selected ==
+                                                                    r.orderId
+                                                            ? colors
+                                                                .primaryContainer
+                                                            : originalIndex
+                                                                    .isEven
+                                                                ? colors.surface
+                                                                : colors
+                                                                    .surfaceContainerLowest,
+                                                    child: InkWell(
+                                                        key: ValueKey(
+                                                            'desktop-outbound-${r.orderId}-$originalIndex'),
+                                                        hoverColor:
+                                                            Colors.transparent,
+                                                        onTap: r.orderId == null
+                                                            ? null
+                                                            : () =>
+                                                                widget.onSelect(
+                                                                    r.orderId!),
+                                                        child: Container(
+                                                            height: rowHeight,
+                                                            decoration: BoxDecoration(
+                                                                border: Border(
+                                                                    bottom: BorderSide(
+                                                                        color: colors
+                                                                            .outlineVariant,
+                                                                        width:
+                                                                            .5))),
+                                                            child: Row(
+                                                                crossAxisAlignment:
+                                                                    CrossAxisAlignment
+                                                                        .stretch,
+                                                                children: [
+                                                                  for (var i =
+                                                                          0;
+                                                                      i <
+                                                                          _fields
+                                                                              .length;
+                                                                      i++)
+                                                                    if (i == 3)
+                                                                      Tooltip(
+                                                                          message: r
+                                                                              .product,
+                                                                          child: cell(
+                                                                              i,
+                                                                              Text(r.productCode, maxLines: 1, style: codeStyle, textAlign: TextAlign.center),
+                                                                              index: originalIndex))
+                                                                    else
+                                                                      cell(
+                                                                          i,
+                                                                          i == 7
+                                                                              ? Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                                                                                  IconButton(tooltip: '关联批号库存', onPressed: () => widget.onOpenBatch(r.batchId), icon: const Icon(Icons.inventory_2_outlined, size: 18)),
+                                                                                  if (widget.onOpenOrder != null && r.orderId != null) IconButton(tooltip: '进入订单工作区', onPressed: () => widget.onOpenOrder!(r.orderId!), icon: const Icon(Icons.open_in_full, size: 18))
+                                                                                ])
+                                                                              : i == 4 && r.actualBatch.isNotEmpty
+                                                                                  ? BatchCodeText(database: widget.database, productCode: r.productCode, dateBatch: r.dateBatch, batch: r.actualBatch, style: codeStyle)
+                                                                                  : textCell(i, rowValues[i]),
+                                                                          index: originalIndex)
+                                                                ])))));
+                                          }))
+                            ]))))),
+        SizedBox(
+            height: 40 * scaler.scale(1),
+            child: Align(
+                alignment: Alignment.centerLeft,
+                child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: Text(
+                        activeRows.isEmpty
+                            ? ''
+                            : '运单 ${activeRows.first.waybill} · ${activeRows.length} 行 · 合计 $activeBoxes 箱',
+                        key: const ValueKey('calendar-order-summary'),
+                        style: heading)))),
+      ]);
+    });
   }
 }
 
@@ -561,49 +594,208 @@ class _DesktopOutboundCalendarState extends State<DesktopOutboundCalendar> {
                                                 .textTheme
                                                 .bodySmall)),
                                   ]));
-                              if (selected == null || !wide) return list;
-                              final detail = Card(
-                                  margin: EdgeInsets.zero,
-                                  child: Column(children: [
-                                    Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                            horizontal: 12),
-                                        child: Row(children: [
-                                          const Expanded(child: Text('关联运单')),
-                                          IconButton(
-                                              tooltip: '进入订单工作区',
-                                              onPressed: () =>
-                                                  widget.onOpenOrder(selected),
-                                              icon: const Icon(
-                                                  Icons.open_in_full)),
-                                          IconButton(
-                                              tooltip: '关闭关联详情',
-                                              onPressed: () => setState(() => widget
-                                                      .task
-                                                      .calendarSelectedOrderId =
-                                                  null),
-                                              icon: const Icon(Icons.close))
-                                        ])),
-                                    Expanded(
-                                        child: DesktopOrderDetail(
-                                            database: widget.database,
-                                            task: widget.task,
-                                            orderId: selected,
-                                            onOpenBatch: widget.onOpenBatch,
-                                            onFinished: (_) =>
-                                                setState(_load))),
-                                  ]));
-                              return LayoutBuilder(
-                                  builder: (context, area) => area.maxWidth >=
-                                          1000
-                                      ? Row(children: [
-                                          Expanded(child: list),
-                                          const SizedBox(width: 12),
-                                          SizedBox(width: 480, child: detail)
-                                        ])
-                                      : detail);
+                              return Stack(fit: StackFit.expand, children: [
+                                list,
+                                if (selected != null)
+                                  _CalendarFloatingPanel(
+                                      onClose: () => setState(() => widget
+                                          .task.calendarSelectedOrderId = null),
+                                      onOpen: () =>
+                                          widget.onOpenOrder(selected),
+                                      child: DesktopOrderDetail(
+                                          database: widget.database,
+                                          task: widget.task,
+                                          orderId: selected,
+                                          onOpenBatch: widget.onOpenBatch,
+                                          onFinished: (_) => setState(_load))),
+                              ]);
                             })),
                   ])),
             ]));
+      });
+}
+
+/// A movable, resizable layer; it never participates in the table's width budget.
+class _CalendarFloatingPanel extends StatefulWidget {
+  const _CalendarFloatingPanel(
+      {required this.child, required this.onClose, required this.onOpen});
+  final Widget child;
+  final VoidCallback onClose, onOpen;
+  @override
+  State<_CalendarFloatingPanel> createState() => _CalendarFloatingPanelState();
+}
+
+class _CalendarFloatingPanelState extends State<_CalendarFloatingPanel> {
+  Rect? rect;
+  Rect? origin;
+  Offset? pointer;
+  @override
+  Widget build(BuildContext context) =>
+      LayoutBuilder(builder: (context, bounds) {
+        final maxWidth = math.max(1.0, bounds.maxWidth - 24),
+            maxHeight = math.max(1.0, bounds.maxHeight - 24);
+        final minWidth = math.min(560.0, maxWidth);
+        final initialWidth = math.min(820.0, maxWidth);
+        var current = rect ??
+            Rect.fromLTWH(bounds.maxWidth - initialWidth - 12, 12, initialWidth,
+                maxHeight);
+        final w = current.width.clamp(minWidth, maxWidth),
+            h = current.height
+                .clamp(math.min(240.0, maxHeight), maxHeight)
+                .toDouble();
+        current = Rect.fromLTWH(
+            current.left.clamp(12, bounds.maxWidth - w - 12),
+            current.top.clamp(12, bounds.maxHeight - h - 12),
+            w,
+            h);
+        void begin(DragStartDetails d) {
+          origin = current;
+          pointer = d.globalPosition;
+        }
+
+        void update(DragUpdateDetails d, String mode) {
+          final base = origin!, delta = d.globalPosition - pointer!;
+          Rect next;
+          if (mode == 'move') {
+            next = base.shift(delta);
+          } else if (mode == 'left') {
+            final left =
+                (base.left + delta.dx).clamp(12.0, base.right - minWidth);
+            next = Rect.fromLTRB(left, base.top, base.right, base.bottom);
+          } else {
+            final right = (base.right + delta.dx)
+                .clamp(base.left + minWidth, bounds.maxWidth - 12);
+            next = Rect.fromLTRB(base.left, base.top, right, base.bottom);
+          }
+          setState(() => rect = next);
+        }
+
+        Widget handle(String side) => Positioned(
+            top: 46,
+            bottom: 0,
+            left: side == 'left' ? 0 : null,
+            right: side == 'right' ? 0 : null,
+            width: 10,
+            child: MouseRegion(
+                cursor: SystemMouseCursors.resizeLeftRight,
+                child: GestureDetector(
+                    key: ValueKey('calendar-panel-resize-$side'),
+                    behavior: HitTestBehavior.opaque,
+                    dragStartBehavior: DragStartBehavior.down,
+                    onPanStart: begin,
+                    onPanUpdate: (d) => update(d, side),
+                    child: Center(
+                        child: Container(
+                            width: 3,
+                            height: 32,
+                            decoration: BoxDecoration(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .outlineVariant,
+                                borderRadius: BorderRadius.circular(2)))))));
+        return Stack(children: [
+          Positioned.fromRect(
+              rect: current,
+              child: Material(
+                  key: const ValueKey('calendar-floating-panel'),
+                  elevation: 6,
+                  shadowColor: Colors.black26,
+                  color: Theme.of(context).colorScheme.surface,
+                  clipBehavior: Clip.antiAlias,
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                      side: BorderSide(
+                          color: Theme.of(context).colorScheme.outlineVariant)),
+                  child: Focus(
+                      autofocus: true,
+                      onKeyEvent: (node, event) {
+                        if (event is KeyDownEvent &&
+                            event.logicalKey == LogicalKeyboardKey.escape) {
+                          widget.onClose();
+                          return KeyEventResult.handled;
+                        }
+                        return KeyEventResult.ignored;
+                      },
+                      child: Stack(children: [
+                        Column(children: [
+                          GestureDetector(
+                              key: const ValueKey('calendar-panel-drag'),
+                              behavior: HitTestBehavior.opaque,
+                              dragStartBehavior: DragStartBehavior.down,
+                              onPanStart: begin,
+                              onPanUpdate: (d) => update(d, 'move'),
+                              child: MouseRegion(
+                                  cursor: SystemMouseCursors.move,
+                                  child: Container(
+                                      height: 48,
+                                      padding: const EdgeInsets.only(
+                                          left: 16, right: 8),
+                                      decoration: BoxDecoration(
+                                          border: Border(
+                                              bottom: BorderSide(
+                                                  color: Theme.of(context)
+                                                      .colorScheme
+                                                      .outlineVariant))),
+                                      child: Row(children: [
+                                        const Icon(Icons.receipt_long_outlined,
+                                            size: 18),
+                                        const SizedBox(width: 10),
+                                        const Expanded(
+                                            child: Text('关联运单',
+                                                style: TextStyle(
+                                                    fontWeight:
+                                                        FontWeight.w600))),
+                                        IconButton(
+                                            tooltip: '展开或收窄关联面板',
+                                            onPressed: () {
+                                              final target = current.width <
+                                                      maxWidth - 1
+                                                  ? maxWidth
+                                                  : math.min(820.0, maxWidth);
+                                              setState(() => rect =
+                                                  Rect.fromLTWH(
+                                                      (current.right - target)
+                                                          .clamp(
+                                                              12,
+                                                              bounds.maxWidth -
+                                                                  target -
+                                                                  12),
+                                                      current.top,
+                                                      target,
+                                                      current.height));
+                                            },
+                                            icon: const Icon(
+                                                Icons.swap_horiz_rounded,
+                                                size: 18)),
+                                        IconButton(
+                                            tooltip: '进入订单工作区',
+                                            onPressed: widget.onOpen,
+                                            icon: const Icon(Icons.open_in_full,
+                                                size: 18)),
+                                        IconButton(
+                                            tooltip: '关闭关联详情',
+                                            onPressed: widget.onClose,
+                                            icon: const Icon(Icons.close,
+                                                size: 18))
+                                      ])))),
+                          Expanded(
+                              child: LayoutBuilder(
+                                  builder: (context, area) =>
+                                      SingleChildScrollView(
+                                          key:
+                                              const ValueKey(
+                                                  'calendar-panel-scroll'),
+                                          child: SizedBox(
+                                              height: math.max(
+                                                  area.maxHeight,
+                                                  MediaQuery.textScalerOf(
+                                                          context)
+                                                      .scale(660)),
+                                              child: widget.child)))),
+                        ]),
+                        handle('left'),
+                        handle('right')
+                      ]))))
+        ]);
       });
 }

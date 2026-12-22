@@ -14,13 +14,12 @@ const columns = [
   'waybill',
   'merchant',
   'code',
-  'name',
   'batch',
   'dateBatch',
   'boxes',
   'actions'
 ];
-const labels = ['出库日期', '运单号', '商家', '产品码', '品名', '批号', '日期批号', '箱数', '操作'];
+const labels = ['出库日期', '运单号', '商家', '产品码', '批号', '日期批号', '箱数', '操作'];
 void main() {
   setUpAll(loadCaptureFonts);
   late AppDatabase db;
@@ -103,7 +102,7 @@ void main() {
     await t.pumpAndSettle();
   }
 
-  testWidgets('nine independent columns', (t) async {
+  testWidgets('eight independent columns', (t) async {
     await mount(t);
     for (var i = 0; i < columns.length; i++) {
       final header = find.byKey(ValueKey('calendar-header-${columns[i]}'));
@@ -119,7 +118,7 @@ void main() {
     expect(find.text('2026-12-22 · 出库 12 箱'), findsOneWidget);
     expect(find.text('2026-12-21 · 出库 4 箱'), findsOneWidget);
     print(
-        'CALENDAR columns=9 headerBodyAligned=true dailyBoxes=12,4 totalBoxes=16');
+        'CALENDAR columns=8 headerBodyAligned=true dailyBoxes=12,4 totalBoxes=16');
     await captureDesktopUi(t, 'calendar-columns-1920');
     await end(t);
   });
@@ -250,7 +249,6 @@ void main() {
       'waybill',
       'merchant',
       'code',
-      'name',
       'batch',
       'dateBatch',
       'boxes'
@@ -258,10 +256,9 @@ void main() {
       await t.tap(find.byKey(ValueKey('calendar-cell-$field-0')));
       await t.pumpAndSettle();
       expect(task.calendarSelectedOrderId, order);
-      final detailCard = find
-          .ancestor(of: find.text('关联运单'), matching: find.byType(Card))
-          .first;
-      expect(t.getSize(detailCard).width, 480);
+      final panel = find.byKey(const ValueKey('calendar-floating-panel'));
+      expect(t.getSize(panel).width, greaterThanOrEqualTo(560));
+      expect(t.getSize(panel).width, lessThanOrEqualTo(900));
       await t.tap(find.byTooltip('关闭关联详情'));
       await t.pumpAndSettle();
     }
