@@ -220,23 +220,23 @@ void main() {
         t.widget<DesktopOrderDetail>(find.byType(DesktopOrderDetail)).orderId);
     await close(t);
   });
-  testWidgets('header扫码枪新增编辑删除选择清除与取消', (t) async {
+  testWidgets('header扫码枪面板内新增编辑删除选择清除与取消', (t) async {
     final id = await fixture();
     await mount(
         t, DesktopOrderDetail(database: db, orderId: id, onFinished: (_) {}));
     Future<void> open() async {
       await t.tap(find.byKey(const ValueKey('desktop-scanner-menu')));
       await t.pumpAndSettle();
-      await t.tap(find.text('管理扫码枪'));
-      await t.pumpAndSettle();
     }
 
     await open();
-    await t.tap(find.byKey(const ValueKey('desktop-scanner-option-1号')));
-    await t.tap(find.byKey(const ValueKey('desktop-scanner-use')));
+    await t.tap(find.text('1号'));
     await t.pumpAndSettle();
     expect((await OrderDao(db).orderDetail(id)).order.scannerGun, '1号');
     await open();
+    await t.tap(find.text('管理扫码枪'));
+    await t.pumpAndSettle();
+    expect(find.byType(Dialog), findsNothing);
     await t.tap(find.byTooltip('新增扫码枪'));
     await t.pumpAndSettle();
     await t.enterText(
@@ -249,12 +249,16 @@ void main() {
         find.byKey(const ValueKey('desktop-scanner-label')), '仓库B');
     await t.tap(find.text('保存名称'));
     await t.pumpAndSettle();
-    await t.tap(find.byKey(const ValueKey('desktop-scanner-use')));
-    await t.pumpAndSettle();
-    expect((await OrderDao(db).orderDetail(id)).order.scannerGun, '仓库B');
     expect(await OrderDao(db).scannerGunOptions(), contains('仓库B'));
     expect(await OrderDao(db).scannerGunOptions(), isNot(contains('仓库A')));
+    await t.tap(find.text('完成管理'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('仓库B'));
+    await t.pumpAndSettle();
+    expect((await OrderDao(db).orderDetail(id)).order.scannerGun, '仓库B');
     await open();
+    await t.tap(find.text('管理扫码枪'));
+    await t.pumpAndSettle();
     await t.tap(find.byTooltip('删除扫码枪 仓库B'));
     await t.pumpAndSettle();
     await t.tap(find.text('取消').last);
@@ -264,19 +268,15 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('确认删除'));
     await t.pumpAndSettle();
-    await t.tap(find.byKey(const ValueKey('desktop-scanner-use')));
-    await t.pumpAndSettle();
     expect((await OrderDao(db).orderDetail(id)).order.scannerGun, isNull);
     expect(await OrderDao(db).scannerGunOptions(), isNot(contains('仓库B')));
-    await open();
-    await t.tap(find.byKey(const ValueKey('desktop-scanner-option-3号')));
-    await t.tap(find.text('取消'));
+    await t.tap(find.byTooltip('关闭扫码枪面板'));
     await t.pumpAndSettle();
-    expect((await OrderDao(db).orderDetail(id)).order.scannerGun, isNull);
     await open();
-    await t.tap(find.byKey(const ValueKey('desktop-scanner-option-3号')));
-    await t.tap(find.byKey(const ValueKey('desktop-scanner-clear')));
-    await t.tap(find.byKey(const ValueKey('desktop-scanner-use')));
+    await t.tap(find.text('3号'));
+    await t.pumpAndSettle();
+    await open();
+    await t.tap(find.text('清除选择'));
     await t.pumpAndSettle();
     expect((await OrderDao(db).orderDetail(id)).order.scannerGun, isNull);
     await close(t);

@@ -86,12 +86,14 @@ class _DesktopOutboundTable extends StatefulWidget {
       required this.selected,
       required this.onSelect,
       required this.onOpenBatch,
-      required this.onOpenOrder});
+      required this.onOpenOrder,
+      required this.onHover});
   final AppDatabase database;
   final List<DesktopOutboundRow> rows;
   final int? selected;
   final ValueChanged<int> onSelect, onOpenBatch;
   final ValueChanged<int>? onOpenOrder;
+  final ValueChanged<String?> onHover;
   @override
   State<_DesktopOutboundTable> createState() => _DesktopOutboundTableState();
 }
@@ -191,12 +193,6 @@ class _DesktopOutboundTableState extends State<_DesktopOutboundTable> {
         items.add((null, row.$1, row.$2, 0));
       }
     }
-    final activeRows = widget.rows
-        .where((r) => _hovered != null
-            ? _group(r) == _hovered
-            : widget.selected != null && r.orderId == widget.selected)
-        .toList();
-    final activeBoxes = activeRows.fold<int>(0, (n, r) => n + r.boxes);
     return LayoutBuilder(builder: (context, constraints) {
       final baseWidth = widths.fold<double>(0, (n, w) => n + w);
       if (baseWidth < constraints.maxWidth) {
@@ -240,7 +236,7 @@ class _DesktopOutboundTableState extends State<_DesktopOutboundTable> {
                     child: SizedBox(
                         key: const ValueKey('calendar-table'),
                         width: tableWidth,
-                        height: constraints.maxHeight - 40 * scaler.scale(1),
+                        height: constraints.maxHeight,
                         child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
@@ -297,12 +293,16 @@ class _DesktopOutboundTableState extends State<_DesktopOutboundTable> {
                                                 ? const Color(0xFF514321)
                                                 : const Color(0xFFFFF4C2);
                                             return MouseRegion(
-                                                onEnter: (_) => setState(
-                                                    () => _hovered = group),
+                                                onEnter: (_) {
+                                                  setState(
+                                                      () => _hovered = group);
+                                                  widget.onHover(group);
+                                                },
                                                 onExit: (_) {
                                                   if (_hovered == group) {
                                                     setState(
                                                         () => _hovered = null);
+                                                    widget.onHover(null);
                                                   }
                                                 },
                                                 child: Material(
@@ -310,7 +310,8 @@ class _DesktopOutboundTableState extends State<_DesktopOutboundTable> {
                                                         'calendar-row-surface-$originalIndex'),
                                                     color: hovered
                                                         ? yellow
-                                                        : widget.selected != null &&
+                                                        : widget.selected !=
+                                                                    null &&
                                                                 widget.selected ==
                                                                     r.orderId
                                                             ? colors
@@ -373,18 +374,6 @@ class _DesktopOutboundTableState extends State<_DesktopOutboundTable> {
                                                                 ])))));
                                           }))
                             ]))))),
-        SizedBox(
-            height: 40 * scaler.scale(1),
-            child: Align(
-                alignment: Alignment.centerLeft,
-                child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: Text(
-                        activeRows.isEmpty
-                            ? ''
-                            : '运单 ${activeRows.first.waybill} · ${activeRows.length} 行 · 合计 $activeBoxes 箱',
-                        key: const ValueKey('calendar-order-summary'),
-                        style: heading)))),
       ]);
     });
   }
@@ -409,6 +398,7 @@ class _DesktopOutboundCalendarState extends State<DesktopOutboundCalendar> {
   late Future<(List<DesktopOutboundRow>, int)> _future;
   final _search = TextEditingController();
   bool _history = false;
+  String? _hoverWaybill;
   DateTimeRange get _range =>
       widget.task.dateRange ??
       DateTimeRange(
@@ -551,6 +541,34 @@ class _DesktopOutboundCalendarState extends State<DesktopOutboundCalendar> {
                                           Expanded(
                                               child: Text(
                                                   "${_history ? '全部历史' : desktopRangeText(_range)} · 出库 ${rows.fold<int>(0, (n, r) => n + r.boxes)} 箱")),
+                                          Flexible(
+                                              child: Align(
+                                                  alignment:
+                                                      Alignment.centerRight,
+                                                  child: Builder(
+                                                      builder: (context) {
+                                                    final group = rows
+                                                        .where((r) =>
+                                                            _hoverWaybill !=
+                                                                    null
+                                                                ? r.waybill ==
+                                                                    _hoverWaybill
+                                                                : selected !=
+                                                                        null &&
+                                                                    r.orderId ==
+                                                                        selected)
+                                                        .toList();
+                                                    return Text(
+                                                        group.isEmpty
+                                                            ? ''
+                                                            : '运单 ${group.first.waybill} · ${group.length} 行 · 合计 ${group.fold<int>(0, (n, row) => n + row.boxes)} 箱',
+                                                        key: const ValueKey(
+                                                            'calendar-order-summary'),
+                                                        style: Theme.of(context)
+                                                            .textTheme
+                                                            .labelLarge);
+                                                  }))),
+                                          const SizedBox(width: 12),
                                           IconButton(
                                               tooltip: '复制出库日报',
                                               onPressed: () async {
@@ -578,6 +596,8 @@ class _DesktopOutboundCalendarState extends State<DesktopOutboundCalendar> {
                                             database: widget.database,
                                             rows: rows,
                                             selected: selected,
+                                            onHover: (value) => setState(
+                                                () => _hoverWaybill = value),
                                             onSelect: (id) => setState(() =>
                                                 widget.task
                                                         .calendarSelectedOrderId =

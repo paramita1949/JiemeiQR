@@ -6,6 +6,27 @@ import 'package:qrscan_windows/data/app_database.dart';
 import 'package:qrscan_windows/data/daos/order_dao.dart';
 import 'desktop_order_components.dart';
 
+List<double> desktopLineWidths(BuildContext context, OrderDetail detail) {
+  final lines = detail.lines;
+  const titles = ['产品码', '品名', '批号', '日期批号', '件数', '箱数', '扫码', '拣货', '操作'];
+  final values = <Iterable<String>>[
+    lines.map((l) => l.product.code),
+    lines.map((l) => l.product.name),
+    lines.map((l) => l.batch.actualBatch),
+    lines.map((l) => l.batch.dateBatch),
+    lines.map((l) => '${l.item.boxes * l.item.piecesPerBox}'),
+    lines.map((l) => '${l.item.boxes}'),
+    ['TS'],
+    ['拣货'],
+    ['操作']
+  ];
+  return [
+    for (var i = 0; i < titles.length; i++)
+      desktopOrderColumnWidth(context, [titles[i], ...values[i]],
+          minimum: i >= 4 ? 72 : 100, maximum: i == 1 ? 240 : double.infinity)
+  ];
+}
+
 class DesktopLineTable extends StatelessWidget {
   const DesktopLineTable(
       {super.key,
@@ -29,22 +50,7 @@ class DesktopLineTable extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final lines = detail.lines;
     const titles = ['产品码', '品名', '批号', '日期批号', '件数', '箱数', '扫码', '拣货', '操作'];
-    final values = <Iterable<String>>[
-      lines.map((l) => l.product.code),
-      lines.map((l) => l.product.name),
-      lines.map((l) => l.batch.actualBatch),
-      lines.map((l) => l.batch.dateBatch),
-      lines.map((l) => '${l.item.boxes * l.item.piecesPerBox}'),
-      lines.map((l) => '${l.item.boxes}'),
-      ['TS'],
-      ['拣货'],
-      ['操作']
-    ];
-    final widths = [
-      for (var i = 0; i < titles.length; i++)
-        desktopOrderColumnWidth(context, [titles[i], ...values[i]],
-            minimum: i >= 4 ? 72 : 100, maximum: i == 1 ? 240 : double.infinity)
-    ];
+    final widths = desktopLineWidths(context, detail);
     Widget cell(int i, Widget child, {int? itemId}) => Container(
         key: ValueKey(itemId == null
             ? 'order-line-header-$i'

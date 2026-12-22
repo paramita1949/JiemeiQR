@@ -221,20 +221,62 @@ class DesktopScannerDropdown extends StatefulWidget {
 
 class _DesktopScannerDropdownState extends State<DesktopScannerDropdown> {
   late Future<List<String>> options;
+  final menu = MenuController();
+  bool managing = false, busy = false;
+  String? editing, deleting, error;
+  String draft = '';
   @override
   void initState() {
     super.initState();
     options = OrderDao(widget.database).scannerGunOptions();
   }
 
-  Future<void> manage() async {
-    final value = await showDesktopScannerManager(
-        context, widget.database, widget.selected);
-    if (!mounted) return;
-    setState(() {
-      options = OrderDao(widget.database).scannerGunOptions();
-    });
-    if (value != null) widget.onChanged(value);
+  Future<void> save(List<String> values) async {
+    final name = draft.trim(), old = editing;
+    if (name.isEmpty ||
+        name == '__scanner_gun_defaults_initialized__' ||
+        values.contains(name) && name != old) {
+      setState(() => error = '名称为空、重复或不可使用');
+      return;
+    }
+    setState(() => busy = true);
+    try {
+      final dao = OrderDao(widget.database);
+      await widget.database.transaction(() async {
+        await dao.addScannerGunOption(name);
+        if (old != null && old.isNotEmpty && old != name) {
+          await dao.deleteScannerGunOption(old);
+        }
+      });
+      if (!mounted) return;
+      setState(() {
+        options = dao.scannerGunOptions();
+        editing = null;
+        error = null;
+      });
+      if (old == widget.selected) widget.onChanged(name);
+    } catch (_) {
+      if (mounted) setState(() => error = '保存失败，输入已保留');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> remove(String name) async {
+    setState(() => busy = true);
+    try {
+      await OrderDao(widget.database).deleteScannerGunOption(name);
+      if (!mounted) return;
+      setState(() {
+        options = OrderDao(widget.database).scannerGunOptions();
+        deleting = null;
+      });
+      if (widget.selected == name) widget.onChanged('');
+    } catch (_) {
+      if (mounted) setState(() => error = '删除失败，请重试');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
   }
 
   @override
@@ -244,60 +286,228 @@ class _DesktopScannerDropdownState extends State<DesktopScannerDropdown> {
         final values = <String>{
           ...?snapshot.data,
           if (widget.selected.isNotEmpty) widget.selected
-        };
+        }.toList();
+        final colors = Theme.of(context).colorScheme;
         return MenuAnchor(
-          style: MenuStyle(
-              shape: WidgetStatePropertyAll(RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12)))),
-          menuChildren: [
-            if (snapshot.hasError)
-              MenuItemButton(
-                  onPressed: () => setState(() =>
-                      options = OrderDao(widget.database).scannerGunOptions()),
-                  child: const Text('读取失败，重试')),
-            for (final value in values)
-              MenuItemButton(
-                  leadingIcon: Icon(
-                      widget.selected == value
-                          ? Icons.check_circle_outline
-                          : Icons.qr_code_scanner,
-                      size: 18),
-                  onPressed:
-                      widget.enabled ? () => widget.onChanged(value) : null,
-                  child: Text(value)),
-            MenuItemButton(
-                onPressed: widget.enabled ? () => widget.onChanged('') : null,
-                child: const Text('清除选择')),
-            const Divider(height: 1),
-            MenuItemButton(
-                leadingIcon: const Icon(Icons.tune_rounded, size: 18),
-                onPressed: widget.enabled ? manage : null,
-                child: const Text('管理扫码枪')),
-          ],
-          builder: (context, controller, child) => TextButton.icon(
-              key: const ValueKey('desktop-scanner-menu'),
-              style: TextButton.styleFrom(
-                  minimumSize: const Size(0, 40),
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  backgroundColor:
-                      Theme.of(context).colorScheme.surfaceContainerLow,
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10))),
-              onPressed: widget.enabled &&
-                      snapshot.connectionState != ConnectionState.waiting
-                  ? () =>
-                      controller.isOpen ? controller.close() : controller.open()
-                  : null,
-              icon: const Icon(Icons.qr_code_scanner, size: 18),
-              label: Row(mainAxisSize: MainAxisSize.min, children: [
-                ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 200),
-                    child: Text(
-                        widget.selected.isEmpty ? '扫码枪' : widget.selected,
-                        overflow: TextOverflow.ellipsis)),
-                const SizedBox(width: 6),
-                const Icon(Icons.expand_more, size: 16)
-              ])),
-        );
+            controller: menu,
+            style: MenuStyle(
+                shape: WidgetStatePropertyAll(RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12)))),
+            menuChildren: [
+              SizedBox(
+                  width: math.min(360, MediaQuery.sizeOf(context).width - 40),
+                  child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                        Row(children: [
+                          const Expanded(
+                              child: Text('扫码枪',
+                                  style:
+                                      TextStyle(fontWeight: FontWeight.w600))),
+                          if (managing)
+                            IconButton(
+                                tooltip: '新增扫码枪',
+                                onPressed: busy
+                                    ? null
+                                    : () => setState(() {
+                                          editing = '';
+                                          draft = '';
+                                          error = null;
+                                        }),
+                                icon: const Icon(Icons.add, size: 18)),
+                          IconButton(
+                              tooltip: '关闭扫码枪面板',
+                              onPressed: menu.close,
+                              icon: const Icon(Icons.close, size: 18))
+                        ]),
+                        if (snapshot.hasError)
+                          TextButton(
+                              onPressed: () => setState(() => options =
+                                  OrderDao(widget.database)
+                                      .scannerGunOptions()),
+                              child: const Text('读取失败，重试')),
+                        if (editing != null)
+                          Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                  color: colors.surfaceContainerLow,
+                                  borderRadius: BorderRadius.circular(10)),
+                              child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    TextFormField(
+                                        key: const ValueKey(
+                                            'desktop-scanner-label'),
+                                        initialValue: draft,
+                                        autofocus: true,
+                                        decoration: const InputDecoration(
+                                            labelText: '扫码枪名称'),
+                                        onChanged: (v) => draft = v,
+                                        onFieldSubmitted: (_) => save(values)),
+                                    Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.end,
+                                        children: [
+                                          TextButton(
+                                              onPressed: busy
+                                                  ? null
+                                                  : () => setState(
+                                                      () => editing = null),
+                                              child: const Text('取消')),
+                                          TextButton(
+                                              onPressed: busy
+                                                  ? null
+                                                  : () => save(values),
+                                              child: const Text('保存名称'))
+                                        ])
+                                  ])),
+                        if (error != null)
+                          Text(error!, style: TextStyle(color: colors.error)),
+                        ConstrainedBox(
+                            constraints: BoxConstraints(
+                                maxHeight: math.min(320,
+                                    MediaQuery.sizeOf(context).height * .4)),
+                            child: SingleChildScrollView(
+                                primary: false,
+                                child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      for (final value in values)
+                                        Column(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Row(
+                                                children: [
+                                                  Expanded(
+                                                      child: TextButton.icon(
+                                                          key: ValueKey(
+                                                              'desktop-scanner-option-$value'),
+                                                          onPressed: busy
+                                                              ? null
+                                                              : () {
+                                                                  widget
+                                                                      .onChanged(
+                                                                          value);
+                                                                  menu.close();
+                                                                },
+                                                          style: TextButton.styleFrom(
+                                                              alignment: Alignment
+                                                                  .centerLeft,
+                                                              foregroundColor:
+                                                                  widget.selected ==
+                                                                          value
+                                                                      ? colors
+                                                                          .primary
+                                                                      : colors
+                                                                          .onSurface),
+                                                          icon: Icon(
+                                                              widget.selected ==
+                                                                      value
+                                                                  ? Icons
+                                                                      .check_circle_outline
+                                                                  : Icons
+                                                                      .qr_code_scanner,
+                                                              size: 18),
+                                                          label: Text(value))),
+                                                  if (managing) ...[
+                                                    IconButton(
+                                                        tooltip: '编辑扫码枪 $value',
+                                                        onPressed: busy
+                                                            ? null
+                                                            : () =>
+                                                                setState(() {
+                                                                  editing =
+                                                                      value;
+                                                                  draft = value;
+                                                                  error = null;
+                                                                }),
+                                                        icon: const Icon(
+                                                            Icons.edit_outlined,
+                                                            size: 17)),
+                                                    IconButton(
+                                                        tooltip: '删除扫码枪 $value',
+                                                        onPressed: busy
+                                                            ? null
+                                                            : () => setState(
+                                                                () => deleting =
+                                                                    value),
+                                                        icon: const Icon(
+                                                            Icons
+                                                                .delete_outline,
+                                                            size: 17))
+                                                  ]
+                                                ],
+                                              ),
+                                              if (deleting == value)
+                                                Row(children: [
+                                                  const Expanded(
+                                                      child: Text('仅移除可选项')),
+                                                  TextButton(
+                                                      onPressed: busy
+                                                          ? null
+                                                          : () => setState(() =>
+                                                              deleting = null),
+                                                      child: const Text('取消')),
+                                                  TextButton(
+                                                      onPressed: busy
+                                                          ? null
+                                                          : () => remove(value),
+                                                      style:
+                                                          TextButton.styleFrom(
+                                                              foregroundColor:
+                                                                  colors.error),
+                                                      child: const Text('确认删除'))
+                                                ]),
+                                            ])
+                                    ]))),
+                        const Divider(height: 16),
+                        Row(children: [
+                          TextButton(
+                              onPressed: busy
+                                  ? null
+                                  : () {
+                                      widget.onChanged('');
+                                      menu.close();
+                                    },
+                              child: const Text('清除选择')),
+                          const Spacer(),
+                          TextButton(
+                              onPressed: busy
+                                  ? null
+                                  : () => setState(() {
+                                        managing = !managing;
+                                        editing = null;
+                                        deleting = null;
+                                      }),
+                              child: Text(managing ? '完成管理' : '管理扫码枪'))
+                        ]),
+                      ])))
+            ],
+            builder: (context, controller, child) => TextButton.icon(
+                key: const ValueKey('desktop-scanner-menu'),
+                style: TextButton.styleFrom(
+                    minimumSize: const Size(0, 40),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    backgroundColor: colors.surfaceContainerLow,
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10))),
+                onPressed: widget.enabled &&
+                        snapshot.connectionState != ConnectionState.waiting
+                    ? () {
+                        controller.isOpen
+                            ? controller.close()
+                            : controller.open();
+                      }
+                    : null,
+                icon: const Icon(Icons.qr_code_scanner, size: 18),
+                label: Row(mainAxisSize: MainAxisSize.min, children: [
+                  ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 200),
+                      child: Text(
+                          widget.selected.isEmpty ? '扫码枪' : widget.selected,
+                          overflow: TextOverflow.ellipsis)),
+                  const SizedBox(width: 6),
+                  const Icon(Icons.expand_more, size: 16)
+                ])));
       });
 }

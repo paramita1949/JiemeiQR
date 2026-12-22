@@ -161,34 +161,28 @@ class _DesktopOrderHeaderEditorState extends State<DesktopOrderHeaderEditor> {
                   }),
             ]),
             const SizedBox(height: 8),
-            Row(children: [
-              Expanded(
-                  child: TextField(
-                      key: const ValueKey('desktop-header-number'),
-                      controller: _number,
-                      decoration: const InputDecoration(labelText: '运单号（手动）'))),
-              const SizedBox(width: 12),
-              Expanded(
-                  child: TextField(
-                      key: const ValueKey('desktop-header-merchant'),
-                      controller: _merchant,
-                      decoration: const InputDecoration(labelText: '商家')))
-            ]),
+            TextField(
+                key: const ValueKey('desktop-header-number'),
+                controller: _number,
+                decoration: const InputDecoration(labelText: '运单号（手动）')),
             const SizedBox(height: 12),
-            Row(children: [
-              Expanded(
-                  child: TextField(
-                      key: const ValueKey('desktop-header-date'),
-                      controller: _date,
-                      decoration:
-                          const InputDecoration(labelText: '运单日期 YYYY-MM-DD'))),
-              const SizedBox(width: 12),
-              Expanded(
-                  child: TextField(
-                      key: const ValueKey('desktop-header-note'),
-                      controller: _note,
-                      decoration: const InputDecoration(labelText: '备注')))
-            ]),
+            TextField(
+                key: const ValueKey('desktop-header-merchant'),
+                controller: _merchant,
+                decoration: const InputDecoration(labelText: '商家')),
+            const SizedBox(height: 12),
+            TextField(
+                key: const ValueKey('desktop-header-date'),
+                controller: _date,
+                decoration:
+                    const InputDecoration(labelText: '运单日期 YYYY-MM-DD')),
+            const SizedBox(height: 12),
+            TextField(
+                key: const ValueKey('desktop-header-note'),
+                controller: _note,
+                minLines: 2,
+                maxLines: 4,
+                decoration: const InputDecoration(labelText: '备注')),
             if (_error != null)
               Padding(
                   padding: const EdgeInsets.only(top: 8),

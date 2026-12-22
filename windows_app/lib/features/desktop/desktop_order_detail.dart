@@ -148,90 +148,137 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
               ])) ??
       false;
   @override
-  Widget build(BuildContext context) =>
-      FutureBuilder<(OrderDetail, List<InventoryDetailRow>)>(
-          future: _future,
-          builder: (context, s) {
-            if (s.hasError) {
-              return Center(
-                  child: TextButton.icon(
-                      onPressed: _reload,
-                      icon: const Icon(Icons.refresh),
-                      label: const Text('运单读取失败，点击重试')));
-            }
-            if (!s.hasData) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            final (detail, stocks) = s.data!;
-            if (_addingItem || _editingItemId != null) {
-              final line = detail.lines
-                  .where((l) => l.item.id == _editingItemId)
-                  .firstOrNull;
-              if (_addingItem || line != null) {
-                return DesktopItemEditor(
-                    key: ValueKey(
-                        'item-editor-${widget.orderId}-${_editingItemId?.toString() ?? 'new'}'),
-                    database: widget.database,
-                    detail: detail,
-                    line: line,
-                    task: widget.task,
-                    onOpenInventory: widget.onOpenBatch,
-                    onSaved: () {
-                      setState(() {
-                        _addingItem = false;
-                        _editingItemId = null;
-                      });
-                      _reload();
-                    },
-                    onCancel: () => setState(() {
-                          _addingItem = false;
-                          _editingItemId = null;
-                        }));
-              }
-            }
-            final selected =
-                stocks.where((r) => r.batch.id == _batchId).firstOrNull;
-            return LayoutBuilder(builder: (context, c) {
-              final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
-              final wide = c.maxWidth - 24 >= 920 * scale;
-              // Text scaling and header drafts change the natural header height.
-              // Short panels scroll the card instead of starving the table's
-              // fixed header inside an Expanded with almost no remaining height.
-              final scrollCard = c.maxWidth < 500 ||
-                  c.maxHeight < MediaQuery.textScalerOf(context).scale(520) ||
-                  _editingHeader;
-              final content = _content(detail,
-                  compactStock: null,
-                  tight: false,
-                  dense: c.maxHeight < 560,
-                  tableHeight:
-                      scrollCard ? math.max(240, c.maxHeight / 2) : null);
-              return Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Expanded(
-                            child: scrollCard
-                                ? SingleChildScrollView(
-                                    key: const ValueKey(
-                                        'desktop-order-content-scroll'),
-                                    primary: false,
-                                    child: content)
-                                : content),
-                        if (wide && selected != null) ...[
-                          const SizedBox(width: 16),
-                          SizedBox(
-                              width: math.min(400, 320 * scale),
+  Widget build(BuildContext context) => FutureBuilder<
+          (OrderDetail, List<InventoryDetailRow>)>(
+      future: _future,
+      builder: (context, s) {
+        if (s.hasError) {
+          return Center(
+              child: TextButton.icon(
+                  onPressed: _reload,
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('运单读取失败，点击重试')));
+        }
+        if (!s.hasData) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        final (detail, stocks) = s.data!;
+        if (_addingItem || _editingItemId != null) {
+          final line = detail.lines
+              .where((l) => l.item.id == _editingItemId)
+              .firstOrNull;
+          if (_addingItem || line != null) {
+            return DesktopItemEditor(
+                key: ValueKey(
+                    'item-editor-${widget.orderId}-${_editingItemId?.toString() ?? 'new'}'),
+                database: widget.database,
+                detail: detail,
+                line: line,
+                task: widget.task,
+                onOpenInventory: widget.onOpenBatch,
+                onSaved: () {
+                  setState(() {
+                    _addingItem = false;
+                    _editingItemId = null;
+                  });
+                  _reload();
+                },
+                onCancel: () => setState(() {
+                      _addingItem = false;
+                      _editingItemId = null;
+                    }));
+          }
+        }
+        final selected =
+            stocks.where((r) => r.batch.id == _batchId).firstOrNull;
+        return LayoutBuilder(builder: (context, c) {
+          final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+          final sideWidth = math.min(400.0, 320 * scale);
+          final tableWidth = desktopLineWidths(context, detail)
+              .fold<double>(0, (sum, value) => sum + value);
+          final wide = c.maxWidth - 24 >= tableWidth + sideWidth + 16;
+          // Text scaling and header drafts change the natural header height.
+          // Short panels scroll the card instead of starving the table's
+          // fixed header inside an Expanded with almost no remaining height.
+          final scrollCard = c.maxWidth < 500 ||
+              c.maxHeight < MediaQuery.textScalerOf(context).scale(520);
+          final content = _content(detail,
+              compactStock: null,
+              tight: false,
+              dense: c.maxHeight < 560,
+              tableHeight: scrollCard ? math.max(240, c.maxHeight / 2) : null);
+          return Padding(
+              padding: const EdgeInsets.all(12),
+              child: Stack(children: [
+                Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Expanded(
+                      child: scrollCard
+                          ? SingleChildScrollView(
+                              key: const ValueKey(
+                                  'desktop-order-content-scroll'),
+                              primary: false,
+                              child: content)
+                          : content),
+                  if (wide && selected != null) ...[
+                    const SizedBox(width: 16),
+                    SizedBox(
+                        width: sideWidth,
+                        child: SingleChildScrollView(
+                            primary: false,
+                            key: const ValueKey('desktop-stock-panel'),
+                            child: Align(
+                                alignment: Alignment.topCenter,
+                                child: _stock(selected))))
+                  ],
+                ]),
+                if (!wide && selected != null && !_editingHeader)
+                  Positioned(
+                      top: math.min(156 * scale, c.maxHeight / 3),
+                      bottom: 0,
+                      right: 0,
+                      width: math.min(400, c.maxWidth - 24),
+                      child: Material(
+                          key: const ValueKey('desktop-stock-panel'),
+                          elevation: 6,
+                          borderRadius: BorderRadius.circular(14),
+                          clipBehavior: Clip.antiAlias,
+                          child: SingleChildScrollView(
+                              primary: false, child: _stock(selected)))),
+                if (_editingHeader)
+                  Align(
+                      alignment: Alignment.topRight,
+                      child: SizedBox(
+                          width: math
+                              .min(c.maxWidth - 24, 520 * scale)
+                              .clamp(1.0, 560.0),
+                          child: Material(
+                              key: const ValueKey('desktop-order-editor-layer'),
+                              elevation: 6,
+                              color: Theme.of(context).colorScheme.surface,
+                              shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                  side: BorderSide(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .outlineVariant)),
+                              clipBehavior: Clip.antiAlias,
                               child: SingleChildScrollView(
-                                  key: const ValueKey('desktop-stock-panel'),
-                                  child: Align(
-                                      alignment: Alignment.topCenter,
-                                      child: _stock(selected))))
-                        ],
-                      ]));
-            });
-          });
+                                  primary: false,
+                                  child: DesktopOrderHeaderEditor(
+                                      key: ValueKey(
+                                          'desktop-order-header-${detail.order.id}'),
+                                      database: widget.database,
+                                      order: detail.order,
+                                      task: widget.task,
+                                      onSaved: () {
+                                        setState(() => _editingHeader = false);
+                                        _reload();
+                                      },
+                                      onCancel: () => setState(
+                                          () => _editingHeader = false)))))),
+              ]));
+        });
+      });
   Widget _headerEditButton() => IconButton(
       tooltip: '编辑订单',
       onPressed: _busy ? null : () => setState(() => _editingHeader = true),
@@ -302,11 +349,6 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
         busy: _busy,
         onSelect: (id) {
           setState(() => _batchId = id);
-          final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
-          final box = context.findRenderObject() as RenderBox?;
-          if (box != null && box.size.width - 24 < 920 * scale) {
-            _showBatch(id);
-          }
         },
         onPicked: (l, v) => _run(
             () => OrderDao(widget.database)
@@ -323,149 +365,129 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
                 tableHeight == null ? MainAxisSize.max : MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (_editingHeader)
-                DesktopOrderHeaderEditor(
-                    key: ValueKey('desktop-order-header-${o.id}'),
-                    database: widget.database,
-                    order: o,
-                    task: widget.task,
-                    onSaved: () {
-                      setState(() => _editingHeader = false);
-                      _reload();
-                    },
-                    onCancel: () => setState(() => _editingHeader = false))
-              else
-                Padding(
-                    padding: EdgeInsets.symmetric(
-                        horizontal: 16, vertical: dense ? 6 : 8),
-                    child: LayoutBuilder(
-                        builder: (context, bounds) => Row(
-                                key: const ValueKey(
-                                    'desktop-order-header-inline'),
-                                crossAxisAlignment: CrossAxisAlignment.center,
-                                children: [
-                                  Expanded(
-                                      child: Column(
+              Padding(
+                  padding: EdgeInsets.symmetric(
+                      horizontal: 16, vertical: dense ? 6 : 8),
+                  child: LayoutBuilder(
+                      builder: (context, bounds) => Row(
+                              key:
+                                  const ValueKey('desktop-order-header-inline'),
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                Expanded(
+                                    child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                      Text(o.merchantName,
+                                          key: const ValueKey(
+                                              'desktop-merchant-title'),
+                                          style: const TextStyle(
+                                              fontSize: 28,
+                                              fontWeight: FontWeight.w700),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis),
+                                      const SizedBox(height: 4),
+                                      Wrap(
+                                          spacing: 12,
+                                          runSpacing: 4,
                                           crossAxisAlignment:
-                                              CrossAxisAlignment.start,
+                                              WrapCrossAlignment.center,
                                           children: [
-                                        Text(o.merchantName,
-                                            key: const ValueKey(
-                                                'desktop-merchant-title'),
-                                            style: const TextStyle(
-                                                fontSize: 28,
-                                                fontWeight: FontWeight.w700),
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis),
-                                        const SizedBox(height: 4),
-                                        Wrap(
-                                            spacing: 12,
-                                            runSpacing: 4,
-                                            crossAxisAlignment:
-                                                WrapCrossAlignment.center,
-                                            children: [
-                                              Text(o.waybillNo,
-                                                  maxLines: 1,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                  key: const ValueKey(
-                                                      'desktop-order-waybill'),
-                                                  style: const TextStyle(
-                                                      fontSize: 20,
-                                                      fontWeight:
-                                                          FontWeight.w700,
-                                                      fontFamily: 'Consolas')),
-                                              Text(_date(o.orderDate),
-                                                  style: Theme.of(context)
-                                                      .textTheme
-                                                      .bodySmall),
-                                              DesktopStatusBadge(
-                                                  status: o.status)
-                                            ])
-                                      ])),
-                                  const SizedBox(width: 12),
-                                  ConstrainedBox(
-                                      constraints: BoxConstraints(
-                                          maxWidth:
-                                              bounds.maxWidth < 500 ? 96 : 240),
-                                      child: Wrap(children: [
-                                        _headerEditButton(),
-                                        IconButton(
-                                            tooltip: '打印订单标签',
-                                            onPressed: _busy
-                                                ? null
-                                                : () => showDesktopOrderLabels(
-                                                    context, d),
-                                            icon: const Icon(
-                                                Icons.print_outlined,
-                                                size: 20)),
-                                        IconButton(
-                                            tooltip: '扫码定位产品',
-                                            onPressed: _busy ? null : _scanLine,
-                                            icon: const Icon(
-                                                Icons.qr_code_scanner,
-                                                size: 20)),
-                                        IconButton(
-                                            tooltip: '删除订单',
-                                            onPressed: _busy
-                                                ? null
-                                                : () async {
-                                                    if (await _confirm(
-                                                            '删除订单',
-                                                            '确认删除当前运单及其明细？相关出库流水将按原规则撤销。',
-                                                            '删除') &&
-                                                        mounted) {
-                                                      await _run(() async {
-                                                        await OrderDao(
-                                                                widget.database)
-                                                            .deleteOrder(
-                                                                widget.orderId);
-                                                        if (mounted) {
-                                                          widget
-                                                              .onFinished(true);
-                                                        }
-                                                      }, refresh: false);
-                                                    }
-                                                  },
-                                            icon: const Icon(
-                                                Icons.delete_outline,
-                                                size: 18)),
-                                        IconButton(
-                                            tooltip: '刷新当前运单',
-                                            onPressed: _busy ? null : _reload,
-                                            icon: const Icon(Icons.refresh,
-                                                size: 18)),
-                                      ]))
-                                ]))),
+                                            Text(o.waybillNo,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                key: const ValueKey(
+                                                    'desktop-order-waybill'),
+                                                style: const TextStyle(
+                                                    fontSize: 20,
+                                                    fontWeight: FontWeight.w700,
+                                                    fontFamily: 'Consolas')),
+                                            Text(_date(o.orderDate),
+                                                style: Theme.of(context)
+                                                    .textTheme
+                                                    .bodySmall),
+                                            DesktopStatusBadge(status: o.status)
+                                          ])
+                                    ])),
+                                const SizedBox(width: 12),
+                                ConstrainedBox(
+                                    constraints: BoxConstraints(
+                                        maxWidth:
+                                            bounds.maxWidth < 500 ? 96 : 240),
+                                    child: Wrap(children: [
+                                      _headerEditButton(),
+                                      IconButton(
+                                          tooltip: '打印订单标签',
+                                          onPressed: _busy
+                                              ? null
+                                              : () => showDesktopOrderLabels(
+                                                  context, d),
+                                          icon: const Icon(Icons.print_outlined,
+                                              size: 20)),
+                                      IconButton(
+                                          tooltip: '扫码定位产品',
+                                          onPressed: _busy ? null : _scanLine,
+                                          icon: const Icon(
+                                              Icons.qr_code_scanner,
+                                              size: 20)),
+                                      IconButton(
+                                          tooltip: '删除订单',
+                                          onPressed: _busy
+                                              ? null
+                                              : () async {
+                                                  if (await _confirm(
+                                                          '删除订单',
+                                                          '确认删除当前运单及其明细？相关出库流水将按原规则撤销。',
+                                                          '删除') &&
+                                                      mounted) {
+                                                    await _run(() async {
+                                                      await OrderDao(
+                                                              widget.database)
+                                                          .deleteOrder(
+                                                              widget.orderId);
+                                                      if (mounted) {
+                                                        widget.onFinished(true);
+                                                      }
+                                                    }, refresh: false);
+                                                  }
+                                                },
+                                          icon: const Icon(Icons.delete_outline,
+                                              size: 18)),
+                                      IconButton(
+                                          tooltip: '刷新当前运单',
+                                          onPressed: _busy ? null : _reload,
+                                          icon: const Icon(Icons.refresh,
+                                              size: 18)),
+                                    ]))
+                              ]))),
               const Divider(height: 1),
-              if (!_editingHeader)
-                Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
-                    child: Wrap(spacing: 16, runSpacing: 6, children: [
-                      if (o.remark?.trim().isNotEmpty == true)
-                        Text(o.remark!,
-                            style: Theme.of(context).textTheme.bodySmall),
-                      FilterChip(
-                          key: const ValueKey('desktop-order-urgent'),
-                          label: Text('紧急',
-                              style: TextStyle(
-                                  color:
-                                      o.isUrgent ? Colors.red.shade700 : null,
-                                  fontWeight: FontWeight.w600)),
-                          selected: o.isUrgent,
-                          showCheckmark: false,
-                          onSelected: _busy
-                              ? null
-                              : (value) => _run(() => OrderDao(widget.database)
-                                  .setUrgent(o.id, value))),
-                      DesktopScannerDropdown(
-                          key: const ValueKey('desktop-order-scanner'),
-                          database: widget.database,
-                          selected: o.scannerGun ?? '',
-                          enabled: !_busy,
-                          onChanged: _selectScanner),
-                    ])),
-              if (!_editingHeader) _orderFlow(d, tight: tight),
+              Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+                  child: Wrap(spacing: 16, runSpacing: 6, children: [
+                    if (o.remark?.trim().isNotEmpty == true)
+                      Text(o.remark!,
+                          style: Theme.of(context).textTheme.bodySmall),
+                    FilterChip(
+                        key: const ValueKey('desktop-order-urgent'),
+                        label: Text('紧急',
+                            style: TextStyle(
+                                color: o.isUrgent ? Colors.red.shade700 : null,
+                                fontWeight: FontWeight.w600)),
+                        selected: o.isUrgent,
+                        showCheckmark: false,
+                        onSelected: _busy
+                            ? null
+                            : (value) => _run(() => OrderDao(widget.database)
+                                .setUrgent(o.id, value))),
+                    DesktopScannerDropdown(
+                        key: const ValueKey('desktop-order-scanner'),
+                        database: widget.database,
+                        selected: o.scannerGun ?? '',
+                        enabled: !_busy,
+                        onChanged: _selectScanner),
+                  ])),
+              _orderFlow(d, tight: tight),
               if (compactStock != null) compactStock,
               if (_notice != null && !tight)
                 Padding(
@@ -617,46 +639,35 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
         ]);
     return Padding(
         key: const ValueKey('desktop-order-flow'),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-        child: LayoutBuilder(builder: (context, limits) {
-          final steps = DesktopTaskSteps(
-              labels: const ['待拣货', '已拣货', '已出库'],
-              current: status.index,
-              complete: status == OrderStatus.done);
-          return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                DesktopPickingProgress(detail: d),
-                const SizedBox(height: 8),
-                if (limits.maxWidth >= 800)
-                  Row(children: [
-                    steps,
-                    const SizedBox(width: 16),
-                    Expanded(child: actions)
-                  ])
-                else
-                  actions
-              ]);
-        }));
-  }
-
-  Future<void> _showBatch(int id) async {
-    final (_, stocks) = await _future;
-    if (!mounted) return;
-    final row = stocks.where((r) => r.batch.id == id).firstOrNull;
-    if (row == null) return;
-    await showDialog<void>(
-        context: context,
-        builder: (context) => Dialog(
-            child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 400),
-                child: SingleChildScrollView(
-                    child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  _stock(row),
-                  TextButton(
-                      onPressed: () => Navigator.pop(context),
-                      child: const Text('关闭'))
-                ])))));
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        child: Container(
+            key: const ValueKey('desktop-order-flow-compact'),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(12)),
+            child: LayoutBuilder(builder: (context, limits) {
+              final progress = ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 640),
+                  child: DesktopPickingProgress(detail: d));
+              return limits.maxWidth >= 900
+                  ? Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                          Flexible(child: progress),
+                          const SizedBox(width: 16),
+                          actions
+                        ])
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                          Align(
+                              alignment: Alignment.centerLeft, child: progress),
+                          const SizedBox(height: 4),
+                          Align(
+                              alignment: Alignment.centerRight, child: actions)
+                        ]);
+            })));
   }
 
   Widget _stock(InventoryDetailRow? r) => Card(
@@ -762,46 +773,49 @@ Future<int?> showDesktopOrderEditor(BuildContext context, AppDatabase db,
                   content: SizedBox(
                       width: 440,
                       child: SingleChildScrollView(
+                          primary: false,
                           child: Column(
                               mainAxisSize: MainAxisSize.min,
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                            TextField(
-                                controller: number,
-                                autofocus: true,
-                                decoration: const InputDecoration(
-                                    labelText: '运单号（手动）')),
-                            const SizedBox(height: 12),
-                            TextField(
-                                controller: merchant,
-                                decoration:
-                                    const InputDecoration(labelText: '商家')),
-                            const SizedBox(height: 12),
-                            DesktopDateControl(
-                                value: DateTimeRange(
-                                    start: desktopDay(date),
-                                    end: desktopDay(date)),
-                                label: '运单日期',
-                                onChanged: (r) {
-                                  if (r != null) local(() => date = r.start);
-                                }),
-                            const SizedBox(height: 12),
-                            TextField(
-                                controller: note,
-                                maxLines: 2,
-                                decoration:
-                                    const InputDecoration(labelText: '备注')),
-                            if (error != null)
-                              Padding(
-                                  padding: const EdgeInsets.only(top: 12),
-                                  child: Semantics(
-                                      liveRegion: true,
-                                      child: Text(error!,
-                                          style: TextStyle(
-                                              color: Theme.of(context)
-                                                  .colorScheme
-                                                  .error)))),
-                          ]))),
+                                TextField(
+                                    controller: number,
+                                    autofocus: true,
+                                    decoration: const InputDecoration(
+                                        labelText: '运单号（手动）')),
+                                const SizedBox(height: 12),
+                                TextField(
+                                    controller: merchant,
+                                    decoration:
+                                        const InputDecoration(labelText: '商家')),
+                                const SizedBox(height: 12),
+                                DesktopDateControl(
+                                    value: DateTimeRange(
+                                        start: desktopDay(date),
+                                        end: desktopDay(date)),
+                                    label: '运单日期',
+                                    onChanged: (r) {
+                                      if (r != null) {
+                                        local(() => date = r.start);
+                                      }
+                                    }),
+                                const SizedBox(height: 12),
+                                TextField(
+                                    controller: note,
+                                    maxLines: 2,
+                                    decoration:
+                                        const InputDecoration(labelText: '备注')),
+                                if (error != null)
+                                  Padding(
+                                      padding: const EdgeInsets.only(top: 12),
+                                      child: Semantics(
+                                          liveRegion: true,
+                                          child: Text(error!,
+                                              style: TextStyle(
+                                                  color: Theme.of(context)
+                                                      .colorScheme
+                                                      .error)))),
+                              ]))),
                   actions: [
                     TextButton(
                         onPressed: saving ? null : () => Navigator.pop(context),

@@ -127,7 +127,7 @@ void main() {
               of: find.byKey(const ValueKey('desktop-stock-batch')),
               matching: find.text('FBBZZEZ')),
           findsOneWidget);
-      if (width >= 1024) {
+      if (width >= 1366) {
         final panel =
             t.getRect(find.byKey(const ValueKey('desktop-stock-panel')));
         expect(panel.width, lessThanOrEqualTo(400));

@@ -600,14 +600,22 @@ class _DesktopOrderLabelsDialogState extends State<DesktopOrderLabelsDialog> {
           Row(children: [
             Icon(icon, size: 18, color: colors.primary),
             const SizedBox(width: 8),
-            Text(title, style: Theme.of(context).textTheme.titleSmall)
+            Expanded(
+                child:
+                    Text(title, style: Theme.of(context).textTheme.titleSmall)),
+            if (title == '打印范围')
+              IconButton(
+                  tooltip: '关闭',
+                  onPressed:
+                      _busy ? null : () => Navigator.of(context).maybePop(),
+                  icon: const Icon(Icons.close, size: 18))
           ]),
           const SizedBox(height: 14),
           ...children
         ]);
     final settings = Container(
         key: const ValueKey('label-studio-settings'),
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
             color: colors.surfaceContainerLow,
             borderRadius: BorderRadius.circular(18),
@@ -657,7 +665,7 @@ class _DesktopOrderLabelsDialogState extends State<DesktopOrderLabelsDialog> {
                         }
                       : null),
           ]),
-          const Divider(height: 32),
+          const Divider(height: 24),
           section(Icons.layers_outlined, '布局方案', [
             DropdownButtonFormField<String>(
                 key: ValueKey('label-layout-${_layout.name}'),
@@ -687,7 +695,7 @@ class _DesktopOrderLabelsDialogState extends State<DesktopOrderLabelsDialog> {
                   child: const Text('另存方案'))
             ]),
           ]),
-          const Divider(height: 32),
+          const Divider(height: 24),
           section(Icons.print_outlined, '打印设备', [
             DropdownButtonFormField<Printer>(
                 key: const ValueKey('label-printers'),
@@ -720,9 +728,9 @@ class _DesktopOrderLabelsDialogState extends State<DesktopOrderLabelsDialog> {
         ]));
     final canvas = Container(
         key: const ValueKey('label-studio-preview'),
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-            color: colors.surfaceContainerLowest,
+            color: colors.surfaceContainerLow,
             borderRadius: BorderRadius.circular(18),
             border: Border.all(color: colors.outlineVariant)),
         child:
@@ -733,7 +741,7 @@ class _DesktopOrderLabelsDialogState extends State<DesktopOrderLabelsDialog> {
               spacing: 12,
               runSpacing: 8,
               children: [
-                Text('标签预览',
+                Text('双列订单标签',
                     style: Theme.of(context)
                         .textTheme
                         .titleMedium
@@ -761,9 +769,12 @@ class _DesktopOrderLabelsDialogState extends State<DesktopOrderLabelsDialog> {
                           : Icons.lock_outline_rounded)),
                 ])
               ]),
-          const SizedBox(height: 20),
+          Text(
+              '箱数 ${_order.boxes} · 标签数 ${_order.boxes} · 总组数 ${_order.totalGroups}',
+              style: Theme.of(context).textTheme.bodySmall),
+          const SizedBox(height: 12),
           Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
               decoration: BoxDecoration(
                   color: colors.surfaceContainerLow,
                   borderRadius: BorderRadius.circular(14)),
@@ -815,53 +826,19 @@ class _DesktopOrderLabelsDialogState extends State<DesktopOrderLabelsDialog> {
                 RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
             child: ConstrainedBox(
                 key: const ValueKey('order-label-panel'),
-                constraints:
-                    const BoxConstraints(maxWidth: 1120, maxHeight: 880),
+                constraints: BoxConstraints(
+                    maxWidth: 1120, maxHeight: math.min(780, 650 * scale)),
                 child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Padding(
-                          padding: const EdgeInsets.fromLTRB(24, 20, 16, 16),
-                          child: Row(children: [
-                            Container(
-                                padding: const EdgeInsets.all(10),
-                                decoration: BoxDecoration(
-                                    color: colors.primaryContainer,
-                                    borderRadius: BorderRadius.circular(12)),
-                                child: Icon(Icons.local_offer_outlined,
-                                    color: colors.onPrimaryContainer)),
-                            const SizedBox(width: 14),
-                            Expanded(
-                                child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                  Text('双列订单标签',
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .titleLarge
-                                          ?.copyWith(
-                                              fontWeight: FontWeight.w700)),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                      '箱数 ${_order.boxes} · 标签数 ${_order.boxes} · 总组数 ${_order.totalGroups}',
-                                      style:
-                                          Theme.of(context).textTheme.bodySmall)
-                                ])),
-                            IconButton(
-                                tooltip: '关闭',
-                                onPressed: _busy
-                                    ? null
-                                    : () => Navigator.of(context).maybePop(),
-                                icon: const Icon(Icons.close))
-                          ])),
+                      const SizedBox(height: 8),
                       const Divider(height: 1),
                       Expanded(child: LayoutBuilder(builder: (context, bounds) {
                         final wide = bounds.maxWidth - 40 >= 900 * scale;
                         return SingleChildScrollView(
                             key: const ValueKey('label-studio-scroll'),
-                            padding: const EdgeInsets.all(20),
+                            padding: const EdgeInsets.all(16),
                             child: wide
                                 ? Row(
                                     crossAxisAlignment:
