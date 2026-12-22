@@ -39,7 +39,9 @@ class DesktopGeometry {
     canvasWidth = canvasWidth.clamp(width, maximumWidth).toDouble();
     final min = minimum(type);
     final w = rect.width.clamp(min.width, canvasWidth).toDouble();
-    final h = rect.height.clamp(min.height, 2000).toDouble();
+    final h = rect.height
+        .clamp(min.height, type == 'monthly-report' ? maxHeight : 2000)
+        .toDouble();
     return Rect.fromLTWH(rect.left.clamp(0, canvasWidth - w).toDouble(),
         rect.top.clamp(0, maxHeight - h).toDouble(), w, h);
   }

@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:convert';
+import 'desktop_preferences.dart';
 import 'desktop_stocktake.dart';
 import 'inventory_export.dart';
 import 'package:qrscan_windows/shared/widgets/desktop_notice.dart';
@@ -141,8 +144,10 @@ class DesktopInventory extends StatefulWidget {
       this.task,
       this.onOpenOrders,
       this.onEditBase,
-      this.onExport});
+      this.onExport,
+      this.layoutStore});
   final Future<void> Function(List<int> bytes, String name)? onExport;
+  final DesktopPreferenceStore? layoutStore;
   final AppDatabase database;
   final DesktopTaskContext? task;
   final ValueChanged<int>? onOpenOrders, onEditBase;
@@ -151,6 +156,74 @@ class DesktopInventory extends StatefulWidget {
 }
 
 class _DesktopInventoryState extends State<DesktopInventory> {
+  late final DesktopPreferenceStore _layoutStore =
+      widget.layoutStore ?? FileDesktopPreferenceStore();
+  bool _layoutLoaded = false;
+  String? _layoutJson;
+  Future<void> _layoutWrites = Future.value();
+  Map<String, Object> _layoutDocument() => {
+        'columns': _columns.map((c) => c.name).toList(),
+        'collapsed': _collapsed.map((c) => c.name).toList(),
+        'widths': {for (final e in _columnWidths.entries) e.key.name: e.value},
+        'expandedDays': _expandedDays.toList(),
+        'initialPieces': _initialPieces,
+      };
+  Future<void> _restoreLayout() async {
+    try {
+      final text = await _layoutStore.read('inventory_layout');
+      if (!mounted) return;
+      if (text != null) {
+        final data = jsonDecode(text) as Map<String, dynamic>;
+        final names = (data['columns'] as List?) ?? [];
+        final columns = names
+            .map((name) => _InventoryColumn.values
+                .where((c) => c.name == name)
+                .firstOrNull)
+            .whereType<_InventoryColumn>()
+            .toSet()
+            .toList();
+        _columns
+          ..clear()
+          ..addAll(columns)
+          ..addAll(_InventoryColumn.values.where((c) => !columns.contains(c)));
+        _collapsed.addAll(_InventoryColumn.values.where(
+            (c) => ((data['collapsed'] as List?) ?? []).contains(c.name)));
+        final widths = (data['widths'] as Map?) ?? {};
+        for (final c in _InventoryColumn.values) {
+          final width = widths[c.name];
+          if (width is num && width.isFinite && width >= 64) {
+            _columnWidths[c] = width.toDouble();
+          }
+        }
+        _expandedDays.addAll(
+            ((data['expandedDays'] as List?) ?? []).whereType<String>());
+        _initialPieces = data['initialPieces'] == true;
+      }
+      _layoutJson = jsonEncode(_layoutDocument());
+    } catch (_) {
+      if (mounted) _error = '库存布局读取失败，已使用默认布局';
+    }
+    if (mounted) {
+      _layoutLoaded = true;
+      super.setState(() {});
+    }
+  }
+
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    if (!_layoutLoaded) return;
+    final json = jsonEncode(_layoutDocument());
+    if (json == _layoutJson) return;
+    _layoutJson = json;
+    _layoutWrites = _layoutWrites
+        .then((_) => _layoutStore.write('inventory_layout', json))
+        .catchError((Object e) {
+      _layoutJson = null;
+      if (mounted) super.setState(() => _error = '库存布局保存失败，请重试');
+    });
+  }
+
   late Future<List<InventoryDetailRow>> _rows;
   final _search = TextEditingController();
   String _query = '', _filter = '有库存';
@@ -267,6 +340,7 @@ class _DesktopInventoryState extends State<DesktopInventory> {
     _selected =
         widget.task?.linkedBatchId ?? widget.task?.inventorySelectedBatch;
     _load();
+    unawaited(_restoreLayout());
   }
 
   bool get _historical =>

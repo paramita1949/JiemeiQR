@@ -193,7 +193,8 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
                 stocks.where((r) => r.batch.id == _batchId).firstOrNull ??
                     stocks.firstOrNull;
             return LayoutBuilder(builder: (context, c) {
-              final wide = c.maxWidth >= 1000 && c.maxHeight >= 620;
+              final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+              final wide = c.maxWidth >= 1280 * scale && c.maxHeight >= 620;
               // Text scaling and header drafts change the natural header height.
               // Short panels scroll the card instead of starving the table's
               // fixed header inside an Expanded with almost no remaining height.
@@ -201,9 +202,7 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
                   c.maxHeight < MediaQuery.textScalerOf(context).scale(520) ||
                   _editingHeader;
               final content = _content(detail,
-                  compactStock: wide || c.maxHeight < 380
-                      ? null
-                      : _compactStock(selected),
+                  compactStock: wide ? null : _compactStock(selected),
                   tight: false,
                   dense: c.maxHeight < 560,
                   tableHeight:
@@ -237,10 +236,7 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
       onPressed: _busy ? null : () => setState(() => _editingHeader = true),
       icon: const Icon(Icons.edit_outlined, size: 20));
 
-  Future<void> _selectScanner(OrderDetail detail) async {
-    final selected = await showDesktopScannerManager(
-        context, widget.database, detail.order.scannerGun ?? '');
-    if (!mounted || selected == null) return;
+  Future<void> _selectScanner(String selected) async {
     await _run(() async {
       final dao = OrderDao(widget.database);
       final current = (await dao.orderDetail(widget.orderId)).order;
@@ -443,19 +439,23 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
                             style: Theme.of(context).textTheme.bodySmall),
                       FilterChip(
                           key: const ValueKey('desktop-order-urgent'),
-                          label: const Text('紧急'),
+                          label: Text('紧急',
+                              style: TextStyle(
+                                  color:
+                                      o.isUrgent ? Colors.red.shade700 : null,
+                                  fontWeight: FontWeight.w600)),
                           selected: o.isUrgent,
                           showCheckmark: false,
                           onSelected: _busy
                               ? null
                               : (value) => _run(() => OrderDao(widget.database)
                                   .setUrgent(o.id, value))),
-                      ActionChip(
+                      DesktopScannerDropdown(
                           key: const ValueKey('desktop-order-scanner'),
-                          label: Text(o.scannerGun?.trim().isNotEmpty == true
-                              ? '扫码枪：${o.scannerGun}'
-                              : '选择扫码枪'),
-                          onPressed: _busy ? null : () => _selectScanner(d)),
+                          database: widget.database,
+                          selected: o.scannerGun ?? '',
+                          enabled: !_busy,
+                          onChanged: _selectScanner),
                     ])),
               if (!_editingHeader) _orderFlow(d, tight: tight),
               if (compactStock != null) compactStock,

@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'dart:math' as math;
 import 'package:drift/drift.dart' hide Column;
 import 'package:flutter/material.dart';
@@ -148,23 +149,35 @@ class _MonthlyDateStrip extends StatefulWidget {
       {required this.group,
       required this.children,
       required this.width,
-      this.scrollbar = false});
+      this.scrollbar = false,
+      this.independent = false,
+      this.month = 1});
   final _MonthlyScrollGroup group;
   final List<Widget> children;
   final double width;
   final bool scrollbar;
+  final bool independent;
+  final int month;
   @override
   State<_MonthlyDateStrip> createState() => _MonthlyDateStripState();
 }
 
 class _MonthlyDateStripState extends State<_MonthlyDateStrip> {
   late final ScrollController controller;
+  bool detached = false;
   @override
   void initState() {
     super.initState();
     controller = ScrollController(initialScrollOffset: widget.group.offset);
     widget.group.controllers.add(controller);
-    controller.addListener(() => widget.group.update(controller));
+    controller.addListener(() {
+      if (!widget.independent) {
+        widget.group.update(controller);
+      }
+      final next = widget.independent &&
+          (controller.offset - widget.group.offset).abs() > 1;
+      if (next != detached && mounted) setState(() => detached = next);
+    });
   }
 
   @override
@@ -180,14 +193,36 @@ class _MonthlyDateStripState extends State<_MonthlyDateStrip> {
         controller: controller,
         scrollDirection: Axis.horizontal,
         child: Row(children: [
-          for (final child in widget.children)
-            SizedBox(width: widget.width, child: child)
+          for (var i = 0; i < widget.children.length; i++)
+            SizedBox(
+                width: widget.width,
+                child: Stack(children: [
+                  widget.children[i],
+                  if (detached)
+                    Positioned(
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        child: Text('${widget.month}.${i + 1}',
+                            textAlign: TextAlign.center,
+                            style: Theme.of(context).textTheme.bodySmall)),
+                ]))
         ]));
     return ScrollConfiguration(
-        behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+        behavior: ScrollConfiguration.of(context)
+            .copyWith(scrollbars: false, dragDevices: {
+          PointerDeviceKind.mouse,
+          PointerDeviceKind.touch,
+          PointerDeviceKind.trackpad,
+          PointerDeviceKind.stylus
+        }),
         child: widget.scrollbar
             ? Scrollbar(
-                controller: controller, thumbVisibility: true, child: child)
+                controller: controller,
+                thumbVisibility: true,
+                trackVisibility: true,
+                scrollbarOrientation: ScrollbarOrientation.bottom,
+                child: child)
             : child);
   }
 }
@@ -362,11 +397,14 @@ class _DesktopMonthlyReportState extends State<DesktopMonthlyReport> {
         totals[day.key] = (totals[day.key] ?? MonthlyQuantity.zero) + day.value;
       }
     }
-    Widget strip(List<Widget> children, {bool scrollbar = false}) =>
+    Widget strip(List<Widget> children,
+            {bool scrollbar = false, bool independent = false}) =>
         _MonthlyDateStrip(
             group: group,
             width: dayWidth,
             scrollbar: scrollbar,
+            independent: independent,
+            month: month.month,
             children: children);
     Widget split(Widget identity, Widget dates, Widget total) => compact
         ? Column(children: [
@@ -390,13 +428,28 @@ class _DesktopMonthlyReportState extends State<DesktopMonthlyReport> {
                     ? '—'
                     : value.cell,
                 key: key,
-                textAlign: TextAlign.right));
+                textAlign: TextAlign.center));
+    Widget identityColumns(Widget code, Widget batch, {Widget? arrow}) =>
+        Row(children: [
+          Expanded(
+              flex: 5,
+              child: Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: Row(children: [
+                    arrow ?? const SizedBox(width: 18),
+                    const SizedBox(width: 6),
+                    Expanded(child: code)
+                  ]))),
+          Expanded(
+              flex: 7,
+              child: Padding(padding: const EdgeInsets.all(8), child: batch)),
+        ]);
     final result = Column(children: [
       DecoratedBox(
           decoration: BoxDecoration(
               color: Theme.of(context).colorScheme.surfaceContainerHighest),
           child: split(
-              const Padding(padding: EdgeInsets.all(8), child: Text('产品 / 批号')),
+              identityColumns(const Text('产品码'), const Text('批号 / 日期')),
               strip([
                 for (var day = 1; day <= count; day++)
                   Padding(
@@ -407,7 +460,18 @@ class _DesktopMonthlyReportState extends State<DesktopMonthlyReport> {
               ]),
               const Padding(
                   padding: EdgeInsets.all(8),
-                  child: Text('月合计\n箱 / 件', textAlign: TextAlign.right)))),
+                  child: Text('月合计\n箱 / 件', textAlign: TextAlign.center)))),
+      split(
+          const Padding(padding: EdgeInsets.all(8), child: Text('每日合计')),
+          strip([
+            for (var day = 1; day <= count; day++)
+              SizedBox(
+                  height: height,
+                  child: Center(
+                      child: quantity(totals[day] ?? MonthlyQuantity.zero,
+                          key: ValueKey('monthly-day-total-$day'))))
+          ], scrollbar: true),
+          quantity(rows.fold(MonthlyQuantity.zero, (a, b) => a + b.total))),
       Expanded(
           child: rows.isEmpty
               ? const Center(child: Text('本月无出库记录'))
@@ -424,51 +488,25 @@ class _DesktopMonthlyReportState extends State<DesktopMonthlyReport> {
                         onTap: () => toggle(row.batchId, null),
                         child: SizedBox(
                             height: height,
-                            child: Padding(
-                                padding: const EdgeInsets.all(8),
-                                child: Row(children: [
-                                  Icon(
-                                      open
-                                          ? Icons.expand_less
-                                          : Icons.expand_more,
-                                      size: 18),
-                                  const SizedBox(width: 6),
-                                  Expanded(
-                                      child: Tooltip(
-                                          message: '${row.code} ${row.name}',
-                                          child: Column(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
-                                              mainAxisAlignment:
-                                                  MainAxisAlignment.center,
-                                              children: [
-                                                Text(row.code),
-                                                Text(row.name,
-                                                    maxLines: 1,
-                                                    overflow:
-                                                        TextOverflow.ellipsis)
-                                              ]))),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                      child: Tooltip(
-                                          message:
-                                              '${row.batch} / ${row.dateBatch}',
-                                          child: Column(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
-                                              mainAxisAlignment:
-                                                  MainAxisAlignment.center,
-                                              children: [
-                                                Text(row.batch,
-                                                    maxLines: 2,
-                                                    overflow:
-                                                        TextOverflow.ellipsis),
-                                                Text(row.dateBatch,
-                                                    maxLines: 1,
-                                                    overflow:
-                                                        TextOverflow.ellipsis)
-                                              ]))),
-                                ]))));
+                            child: identityColumns(
+                                Tooltip(
+                                    message: row.name, child: Text(row.code)),
+                                Tooltip(
+                                    message: '${row.batch} / ${row.dateBatch}',
+                                    child: Column(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(row.batch, maxLines: 2),
+                                          Text(row.dateBatch, maxLines: 1)
+                                        ])),
+                                arrow: Icon(
+                                    open
+                                        ? Icons.expand_less
+                                        : Icons.expand_more,
+                                    size: 18))));
                     return Column(key: ValueKey('monthly-row-$id'), children: [
                       Material(
                           color: open
@@ -488,7 +526,7 @@ class _DesktopMonthlyReportState extends State<DesktopMonthlyReport> {
                                                   row.days[d] ??
                                                       MonthlyQuantity.zero,
                                                   emptyDash: true))))
-                              ]),
+                              ], independent: true, scrollbar: true),
                               InkWell(
                                   key: ValueKey('monthly-row-total-$id'),
                                   onTap: () => toggle(row.batchId, null),
@@ -500,19 +538,6 @@ class _DesktopMonthlyReportState extends State<DesktopMonthlyReport> {
                       const Divider(height: 1),
                     ]);
                   })),
-      split(
-          const Padding(padding: EdgeInsets.all(8), child: Text('每日合计')),
-          strip([
-            for (var day = 1; day <= count; day++)
-              SizedBox(
-                  height: height,
-                  child: Center(
-                      child: quantity(totals[day] ?? MonthlyQuantity.zero,
-                          key: ValueKey('monthly-day-total-$day'))))
-          ], scrollbar: true),
-          const Padding(
-              padding: EdgeInsets.all(8),
-              child: Text('箱数 / 件数', textAlign: TextAlign.right))),
     ]);
     final minimumHeight = (compact ? 440 : 300) * scale;
     if (bounds.maxHeight < minimumHeight) {

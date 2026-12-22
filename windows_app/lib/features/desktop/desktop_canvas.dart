@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:qrscan_windows/shared/widgets/desktop_notice.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
@@ -80,6 +81,41 @@ class _DesktopCanvasState extends State<DesktopCanvas> {
   Rect? _startRect;
   Offset? _startPointer;
   String? _dragId;
+  Timer? _edgeTimer;
+  Offset? _lastPointer;
+  bool _resizing = false;
+  double _dragScroll = 0;
+  final _viewportKey = GlobalKey();
+  void _stopEdgeScroll() {
+    _edgeTimer?.cancel();
+    _edgeTimer = null;
+  }
+
+  void _edgeScroll() {
+    if (!mounted ||
+        _lastPointer == null ||
+        !_vertical.hasClients ||
+        _dragId == null) {
+      return;
+    }
+    final box = _viewportKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null) return;
+    final y = box.globalToLocal(_lastPointer!).dy;
+    final step = y > box.size.height - 48
+        ? 18.0
+        : y < 48
+            ? -18.0
+            : 0.0;
+    if (step == 0) return;
+    final before = _vertical.offset;
+    _vertical
+        .jumpTo((before + step).clamp(0, _vertical.position.maxScrollExtent));
+    _dragScroll += _vertical.offset - before;
+    final c =
+        widget.workspace.widgets.where((c) => c.id == _dragId).firstOrNull;
+    if (c != null) _update(c, _lastPointer!, resizing: _resizing);
+  }
+
   final _content = <String, (String, Object?, Widget)>{};
   @override
   void didUpdateWidget(DesktopCanvas old) {
@@ -111,6 +147,7 @@ class _DesktopCanvasState extends State<DesktopCanvas> {
 
   @override
   void dispose() {
+    _stopEdgeScroll();
     _focus.dispose();
     _vertical.dispose();
     super.dispose();
@@ -182,8 +219,10 @@ class _DesktopCanvasState extends State<DesktopCanvas> {
                             ? width
                             : DesktopGeometry.width);
                         _widthFactor = width / w.canvasWidth;
-                        final height = w.canvasHeight;
+                        final height =
+                            w.canvasHeight + (_dragId == null ? 0 : 480);
                         return ColoredBox(
+                            key: _viewportKey,
                             color: colors.surfaceContainerLow,
                             child: SingleChildScrollView(
                               controller: _vertical,
@@ -497,6 +536,11 @@ class _DesktopCanvasState extends State<DesktopCanvas> {
               icon: Icon(icon, size: 16)));
   void _begin(DesktopWidgetConfig c, Offset pointer) {
     _focus.requestFocus();
+    _dragScroll = 0;
+    _lastPointer = pointer;
+    _stopEdgeScroll();
+    _edgeTimer =
+        Timer.periodic(const Duration(milliseconds: 40), (_) => _edgeScroll());
     setState(() {
       _selected = c.id;
       widget.workspace.selectedComponentId = c.id;
@@ -510,7 +554,10 @@ class _DesktopCanvasState extends State<DesktopCanvas> {
 
   void _update(DesktopWidgetConfig c, Offset pointer, {bool resizing = false}) {
     if (_startPointer == null || _dragId != c.id) return;
-    final delta = _logical(pointer - _startPointer!), r = _startRect!;
+    _lastPointer = pointer;
+    _resizing = resizing;
+    final delta = _logical(pointer - _startPointer!) + Offset(0, _dragScroll),
+        r = _startRect!;
     final raw = resizing
         ? Rect.fromLTWH(r.left, r.top, r.width + delta.dx, r.height + delta.dy)
         : r.shift(delta);
@@ -532,6 +579,7 @@ class _DesktopCanvasState extends State<DesktopCanvas> {
   }
 
   void _end() {
+    _stopEdgeScroll();
     final before = _before, id = _dragId;
     if (before == null || id == null) return;
     final w = widget.workspace,
@@ -555,6 +603,7 @@ class _DesktopCanvasState extends State<DesktopCanvas> {
   }
 
   void _cancel() {
+    _stopEdgeScroll();
     if (_before != null) widget.workspace.restoreGesture(_before!);
     if (mounted) {
       setState(() {

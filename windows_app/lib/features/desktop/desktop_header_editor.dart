@@ -139,7 +139,9 @@ class _DesktopOrderHeaderEditorState extends State<DesktopOrderHeaderEditor> {
             Wrap(spacing: 8, runSpacing: 4, children: [
               FilterChip(
                   key: const ValueKey('desktop-header-urgent'),
-                  label: const Text('紧急'),
+                  label: Text('紧急',
+                      style: TextStyle(
+                          color: _urgent ? Colors.red.shade700 : null)),
                   selected: _urgent,
                   showCheckmark: false,
                   onSelected: _saving
@@ -148,19 +150,15 @@ class _DesktopOrderHeaderEditorState extends State<DesktopOrderHeaderEditor> {
                           setState(() => _urgent = v);
                           _remember();
                         }),
-              ActionChip(
+              DesktopScannerDropdown(
                   key: const ValueKey('desktop-header-scanner'),
-                  label: Text(_scanner.isEmpty ? '选择扫码枪' : '扫码枪：$_scanner'),
-                  onPressed: _saving
-                      ? null
-                      : () async {
-                          final value = await showDesktopScannerManager(
-                              context, widget.database, _scanner);
-                          if (mounted && value != null) {
-                            setState(() => _scanner = value);
-                            _remember();
-                          }
-                        })
+                  database: widget.database,
+                  selected: _scanner,
+                  enabled: !_saving,
+                  onChanged: (value) {
+                    setState(() => _scanner = value);
+                    _remember();
+                  }),
             ]),
             const SizedBox(height: 8),
             Row(children: [

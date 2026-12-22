@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'desktop_preferences_test.dart' show MemoryDesktopStore;
 import 'dart:typed_data';
 
 import 'package:drift/native.dart';
@@ -68,8 +69,7 @@ void main() {
     expect(batch.groupAt(0), (1, 2));
     expect(batch.groupAt(99), (199, 200));
     expect(batch.nextNumber, 201);
-    expect(() => DesktopLabelBatch(order: order, groups: 500),
-        throwsArgumentError);
+    expect(DesktopLabelBatch(order: order, groups: 500).labelCount, 1000);
   });
 
   test('odd last right is blank; batch continuation does not duplicate', () {
@@ -209,6 +209,7 @@ void main() {
             body: DesktopOrderLabelsDialog(
                 detail: fixture(boxes),
                 services: DesktopLabelServices(
+                    layoutStore: MemoryDesktopStore(),
                     listPrinters: () async => [
                           const Printer(
                               url: 'test://never-real',
@@ -237,9 +238,6 @@ void main() {
     await t.tap(find.byKey(const ValueKey('label-printers')));
     await t.pumpAndSettle();
     await t.tap(find.text('测试打印机').last);
-    await t.pumpAndSettle();
-    await reveal(t, 'label-confirm-settings');
-    await t.tap(find.byKey(const ValueKey('label-confirm-settings')));
     await t.pumpAndSettle();
   }
 
@@ -286,7 +284,8 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('before confirmation blocked; cancel second dialog never prints',
+  testWidgets(
+      'selecting printer never prints; print is a single explicit action',
       (t) async {
     var calls = 0;
     await mount(t, printPdf: (_, __, ___) async {
@@ -296,18 +295,14 @@ void main() {
     final send = find.byKey(const ValueKey('label-send'));
     expect(t.widget<FilledButton>(send).onPressed, isNull);
     await prepare(t);
+    expect(calls, 0);
+    expect(find.byKey(const ValueKey('label-gap')), findsNothing);
+    expect(find.byKey(const ValueKey('label-confirm-settings')), findsNothing);
     await reveal(t, 'label-send');
     await t.tap(send);
-    // The pending confirmation deliberately keeps an animated busy indicator.
-    await t.pump(const Duration(milliseconds: 350));
-    expect(find.text('再次确认发送'), findsOneWidget);
-    expect(calls, 0);
-    await t.tap(find.text('取消发送'));
     await t.pumpAndSettle();
-    expect(calls, 0);
-    await t.enterText(find.byKey(const ValueKey('label-gap')), '2');
-    await t.pumpAndSettle();
-    expect(t.widget<FilledButton>(send).onPressed, isNull);
+    expect(calls, 1);
+    expect(find.text('再次确认发送'), findsNothing);
   });
 
   testWidgets('failed print retries unchanged; only success persists next',
@@ -325,8 +320,6 @@ void main() {
     for (var attempt = 0; attempt < 2; attempt++) {
       await reveal(t, 'label-send');
       await t.tap(find.byKey(const ValueKey('label-send')));
-      await t.pump(const Duration(milliseconds: 350));
-      await t.tap(find.text('确认发送到打印机'));
       await t.pumpAndSettle();
       if (attempt == 0) {
         expect(saved, isEmpty);
@@ -372,7 +365,7 @@ void main() {
             .controller!
             .text,
         '201');
-    await t.enterText(find.byKey(const ValueKey('label-groups')), '101');
+    await t.enterText(find.byKey(const ValueKey('label-groups')), '0');
     await t.pumpAndSettle();
     expect(
         t

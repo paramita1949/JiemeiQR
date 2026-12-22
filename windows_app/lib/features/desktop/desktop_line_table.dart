@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:qrscan_windows/shared/widgets/batch_identity.dart';
@@ -65,9 +66,8 @@ class DesktopLineTable extends StatelessWidget {
         container: true,
         label: '商品明细表格',
         child: LayoutBuilder(
-            builder: (context, bounds) => SingleChildScrollView(
-                key: const ValueKey('desktop-line-horizontal'),
-                scrollDirection: Axis.horizontal,
+            builder: (context, bounds) => _LineScrollView(
+                key: const ValueKey('desktop-line-scroll-container'),
                 child: SizedBox(
                     width: widths.fold<double>(0, (n, w) => n + w),
                     height: bounds.maxHeight,
@@ -187,4 +187,40 @@ class DesktopLineTable extends StatelessWidget {
                                   }))
                     ])))));
   }
+}
+
+class _LineScrollView extends StatefulWidget {
+  const _LineScrollView({super.key, required this.child});
+  final Widget child;
+  @override
+  State<_LineScrollView> createState() => _LineScrollViewState();
+}
+
+class _LineScrollViewState extends State<_LineScrollView> {
+  final controller = ScrollController();
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ScrollConfiguration(
+      behavior: ScrollConfiguration.of(context).copyWith(
+          scrollbars: false,
+          dragDevices: {
+            PointerDeviceKind.mouse,
+            PointerDeviceKind.touch,
+            PointerDeviceKind.trackpad
+          }),
+      child: Scrollbar(
+          controller: controller,
+          thumbVisibility: true,
+          trackVisibility: true,
+          scrollbarOrientation: ScrollbarOrientation.bottom,
+          child: SingleChildScrollView(
+              key: const ValueKey('desktop-line-horizontal'),
+              controller: controller,
+              scrollDirection: Axis.horizontal,
+              child: widget.child)));
 }

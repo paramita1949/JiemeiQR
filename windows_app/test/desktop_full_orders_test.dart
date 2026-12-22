@@ -227,7 +227,7 @@ void main() {
     await mount(
         t, DesktopOrderDetail(database: db, orderId: id, onFinished: (_) {}));
     Future<void> open() async {
-      await t.tap(find.byKey(const ValueKey('desktop-order-scanner')));
+      await t.tap(find.byTooltip('管理扫码枪'));
       await t.pumpAndSettle();
     }
 
@@ -300,10 +300,11 @@ void main() {
     await t.enterText(
         find.byKey(const ValueKey('desktop-header-note')), '保留备注');
     await t.tap(find.byKey(const ValueKey('desktop-header-urgent')));
-    await t.tap(find.byKey(const ValueKey('desktop-header-scanner')));
+    await t.tap(find.descendant(
+        of: find.byKey(const ValueKey('desktop-header-scanner')),
+        matching: find.byType(DropdownButtonFormField<String>)));
     await t.pumpAndSettle();
-    await t.tap(find.byKey(const ValueKey('desktop-scanner-option-4号')));
-    await t.tap(find.byKey(const ValueKey('desktop-scanner-use')));
+    await t.tap(find.text('4号').last);
     await t.pumpAndSettle();
     expect((task.drafts['order-header-$id'] as Map)['scanner'], '4号');
     await t.tap(find.widgetWithText(FilledButton, '保存'));

@@ -202,3 +202,76 @@ class _ScannerManagerState extends State<_ScannerManager> {
                         ])
                   ]))));
 }
+
+/// Inline order selection. Management remains separate from selecting a gun.
+class DesktopScannerDropdown extends StatefulWidget {
+  const DesktopScannerDropdown(
+      {super.key,
+      required this.database,
+      required this.selected,
+      required this.onChanged,
+      this.enabled = true});
+  final AppDatabase database;
+  final String selected;
+  final ValueChanged<String> onChanged;
+  final bool enabled;
+  @override
+  State<DesktopScannerDropdown> createState() => _DesktopScannerDropdownState();
+}
+
+class _DesktopScannerDropdownState extends State<DesktopScannerDropdown> {
+  late Future<List<String>> options;
+  @override
+  void initState() {
+    super.initState();
+    options = OrderDao(widget.database).scannerGunOptions();
+  }
+
+  Future<void> manage() async {
+    final value = await showDesktopScannerManager(
+        context, widget.database, widget.selected);
+    if (!mounted) return;
+    setState(() {
+      options = OrderDao(widget.database).scannerGunOptions();
+    });
+    if (value != null) widget.onChanged(value);
+  }
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+      width: 230,
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Expanded(
+            child: FutureBuilder<List<String>>(
+                future: options,
+                builder: (context, snapshot) {
+                  final values = <String>{
+                    '',
+                    ...?snapshot.data,
+                    if (widget.selected.isNotEmpty) widget.selected
+                  };
+                  return DropdownButtonFormField<String>(
+                      key: ValueKey(widget.selected),
+                      initialValue: widget.selected,
+                      isExpanded: true,
+                      decoration: InputDecoration(
+                          labelText: '扫码枪',
+                          isDense: true,
+                          errorText: snapshot.hasError ? '读取失败' : null),
+                      items: [
+                        for (final v in values)
+                          DropdownMenuItem(
+                              value: v,
+                              child: Text(v.isEmpty ? '未选择' : v,
+                                  overflow: TextOverflow.ellipsis))
+                      ],
+                      onChanged: widget.enabled && snapshot.hasData
+                          ? (v) => widget.onChanged(v ?? '')
+                          : null);
+                })),
+        IconButton(
+            tooltip: '管理扫码枪',
+            onPressed: widget.enabled ? manage : null,
+            icon: const Icon(Icons.settings_outlined, size: 18)),
+      ]));
+}

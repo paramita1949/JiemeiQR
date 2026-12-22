@@ -1202,8 +1202,7 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
                                             fontSize: 17,
                                             fontWeight: FontWeight.w600))),
                                 if (row.urgent)
-                                  Icon(Icons.priority_high,
-                                      size: 18, color: colors.error)
+                                  Text('紧急', style: TextStyle(color: Colors.red.shade700, fontWeight: FontWeight.w600)),
                               ]),
                               const SizedBox(height: 6),
                               Text('创建 ${_createdText(row.createdAt)}',

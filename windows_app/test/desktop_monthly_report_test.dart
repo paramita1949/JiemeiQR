@@ -230,13 +230,16 @@ void main() {
   for (final scale in [1.0, 1.25, 1.5]) {
     testWidgets('minimum saved card text $scale', (t) async {
       final (_, batch) = await mount(t, width: 352, height: 392, scale: scale);
+      await t.ensureVisible(find.byKey(ValueKey('monthly-identity-$batch')));
+      await t.pumpAndSettle();
       await t.tap(find.byKey(ValueKey('monthly-identity-$batch')));
       await t.pumpAndSettle();
       expect(t.takeException(), isNull);
       await unmount(t);
     });
   }
-  testWidgets('horizontal synchronization and month resets', (t) async {
+  testWidgets('independent row dates and global scrollbar synchronization',
+      (t) async {
     final (_, batch) = await mount(t);
     final identity = find.byKey(ValueKey('monthly-identity-$batch'));
     final before = t.getRect(identity);
@@ -249,14 +252,20 @@ void main() {
     await t.drag(cell, const Offset(-320, 0));
     await t.pumpAndSettle();
     final delta = t.getTopLeft(header).dx - hx;
-    expect(delta, lessThan(-100));
-    expect(t.getTopLeft(cell).dx - cx, closeTo(delta, 1));
-    expect(t.getTopLeft(footer).dx - fx, closeTo(delta, 1));
+    expect(delta, closeTo(0, 1));
+    expect(t.getTopLeft(cell).dx - cx, lessThan(-100));
+    expect(t.getTopLeft(footer).dx - fx, closeTo(0, 1));
+    expect(t.getTopLeft(footer).dy, lessThan(t.getTopLeft(identity).dy));
+    await t.drag(footer, const Offset(-320, 0));
+    await t.pumpAndSettle();
+    expect(t.getTopLeft(header).dx - hx, lessThan(-100));
+    expect(
+        t.getTopLeft(footer).dx - fx, closeTo(t.getTopLeft(header).dx - hx, 1));
     expect(t.getRect(identity), before);
-    print('HORIZONTAL_SYNC=true;PINNED_IDENTITY=true;DELTA=$delta');
+    print('ROW_INDEPENDENT=true;GLOBAL_SYNC=true;PINNED_IDENTITY=true');
     await t.tap(identity);
     await t.pumpAndSettle();
-    expect(t.getTopLeft(header).dx - hx, closeTo(delta, 1));
+    expect(t.getTopLeft(header).dx - hx, lessThan(-100));
     await t.tap(find.byKey(const ValueKey('monthly-next')));
     await t.pumpAndSettle();
     expect(find.text('本月无出库记录'), findsOneWidget);

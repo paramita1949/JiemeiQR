@@ -10,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
+import 'desktop_preferences.dart';
 import 'package:qrscan_windows/data/daos/order_dao.dart';
 
 /// Entry point for the order worker. Opening it never sends a print job.
@@ -23,19 +24,87 @@ class DesktopLabelOrder {
       {required this.id,
       required this.merchant,
       required this.waybill,
-      required this.boxes});
-  factory DesktopLabelOrder.fromDetail(OrderDetail detail) => DesktopLabelOrder(
-      id: detail.order.id,
-      merchant: detail.order.merchantName,
-      waybill: detail.order.waybillNo,
-      boxes: detail.lines.fold(0, (sum, line) => sum + line.item.boxes));
+      required this.boxes,
+      this.productCode});
+  factory DesktopLabelOrder.fromDetail(OrderDetail detail,
+          {String? productCode}) =>
+      DesktopLabelOrder(
+          id: detail.order.id,
+          merchant: detail.order.merchantName,
+          waybill: detail.order.waybillNo,
+          productCode: productCode,
+          boxes: detail.lines
+              .where((line) =>
+                  productCode == null || line.product.code == productCode)
+              .fold(0, (sum, line) => sum + line.item.boxes));
   final int id;
   final String merchant, waybill;
+  final String? productCode;
   final int boxes;
   int get totalGroups => (boxes + 1) ~/ 2;
   String get fingerprint => sha256
-      .convert(utf8.encode(jsonEncode([id, merchant, waybill, boxes])))
+      .convert(utf8.encode(jsonEncode([
+        id,
+        merchant,
+        waybill,
+        boxes,
+        if (productCode != null) productCode
+      ])))
       .toString();
+}
+
+/// Normalized physical label rectangles, shared by preview and PDF.
+class DesktopLabelLayout {
+  DesktopLabelLayout({required this.name, required Map<String, Rect> elements})
+      : elements = Map.unmodifiable(elements);
+  final String name;
+  final Map<String, Rect> elements;
+  static DesktopLabelLayout get defaults =>
+      DesktopLabelLayout(name: '默认方案', elements: const {
+        'warehouse': Rect.fromLTWH(.04, .04, .92, .17),
+        'merchant': Rect.fromLTWH(.04, .24, .92, .40),
+        'brand': Rect.fromLTWH(.10, .68, .28, .14),
+        'waybill': Rect.fromLTWH(.40, .68, .50, .14),
+        'product': Rect.fromLTWH(.02, .84, .30, .12),
+        'number': Rect.fromLTWH(.34, .84, .32, .12),
+      });
+  DesktopLabelLayout move(String id, Offset delta) {
+    final old = elements[id]!;
+    final next = Rect.fromLTWH(
+        (old.left + delta.dx).clamp(.01, .99 - old.width),
+        (old.top + delta.dy).clamp(.01, .99 - old.height),
+        old.width,
+        old.height);
+    return DesktopLabelLayout(name: name, elements: {...elements, id: next});
+  }
+
+  Map<String, Object> toJson() => {
+        'name': name,
+        'elements': {
+          for (final e in elements.entries)
+            e.key: [e.value.left, e.value.top, e.value.width, e.value.height]
+        }
+      };
+  factory DesktopLabelLayout.fromJson(Map<String, dynamic> data) {
+    final elements = Map<String, Rect>.of(defaults.elements);
+    for (final e in (data['elements'] as Map<String, dynamic>).entries) {
+      if (!elements.containsKey(e.key)) continue;
+      final v = (e.value as List).cast<num>();
+      if (v.length != 4 ||
+          v.any((n) => !n.isFinite) ||
+          v[0] < 0 ||
+          v[1] < 0 ||
+          v[2] <= 0 ||
+          v[3] <= 0 ||
+          v[0] + v[2] > 1 ||
+          v[1] + v[3] > 1) {
+        throw const FormatException('方案位置无效');
+      }
+      elements[e.key] = Rect.fromLTWH(
+          v[0].toDouble(), v[1].toDouble(), v[2].toDouble(), v[3].toDouble());
+    }
+    return DesktopLabelLayout(name: data['name'] as String, elements: elements);
+  }
 }
 
 /// Positions are order-box ordinals even when printed numbering is hidden.
@@ -46,20 +115,23 @@ class DesktopLabelBatch {
       this.groups = 1,
       this.startNumber = 1,
       this.continuousNumbering = true,
-      this.gapMm = 0}) {
+      this.showProductCode = false,
+      DesktopLabelLayout? layout,
+      this.gapMm = 0})
+      : layout = layout ?? DesktopLabelLayout.defaults {
     if (order.boxes <= 0 ||
         startNumber < 1 ||
         startNumber > order.boxes ||
         groups < 1 ||
-        groups > maxGroups ||
         groups > (order.boxes - startNumber + 2) ~/ 2 ||
         !gapMm.isFinite ||
         gapMm < 0 ||
         gapMm > 10) {
-      throw ArgumentError('起始编号须在订单箱数内，本次1–100组且不超过剩余组数，间距0–10mm');
+      throw ArgumentError('请输入有效组数及起始编号，不超过所选范围的剩余箱数');
     }
   }
-  static const maxGroups = 100;
+  final DesktopLabelLayout layout;
+  final bool showProductCode;
   final DesktopLabelOrder order;
   final int groups, startNumber;
   final bool continuousNumbering;
@@ -154,60 +226,44 @@ Future<Uint8List> buildDesktopOrderLabelPdf(DesktopLabelBatch batch,
     return lines;
   }
 
-  const contentWidth = 37 * PdfPageFormat.mm;
-  final waybillLines = wrap(batch.order.waybill, 7, contentWidth - 32 - 3 - .2);
-  final middleHeight = 27 * PdfPageFormat.mm -
-      metrics.emptyLineHeight * 9 -
-      math.max(metrics.emptyLineHeight * 8,
-          metrics.emptyLineHeight * 7 * waybillLines.length) -
-      (batch.continuousNumbering ? metrics.emptyLineHeight * 7 : 0) -
-      2;
-  double? merchantSize;
-  List<String> merchantLines = [];
-  for (final size in [11.0, 10.0, 9.0, 8.0]) {
-    final lines = wrap(batch.order.merchant, size, contentWidth - .2);
-    if (metrics.emptyLineHeight * size * lines.length <= middleHeight) {
-      merchantSize = size;
-      merchantLines = lines;
-      break;
-    }
-  }
-  if (merchantSize == null) {
-    throw StateError('商家和运单号在40×30mm内无法完整可读，请核对订单；未生成或发送标签');
-  }
   pw.Widget label(int? number) {
-    const width = 40 * PdfPageFormat.mm;
+    const width = 40 * PdfPageFormat.mm, height = 30 * PdfPageFormat.mm;
     if (number == null) return pw.SizedBox(width: width);
-    return pw.Container(
+    final texts = desktopLabelTexts(batch, number);
+    return pw.SizedBox(
         width: width,
-        height: 30 * PdfPageFormat.mm,
-        padding: const pw.EdgeInsets.all(1.5 * PdfPageFormat.mm),
-        child: pw.Column(
-            crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-            children: [
-              pw.Text('浙江洁美花露水库',
-                  textAlign: pw.TextAlign.center,
-                  style: const pw.TextStyle(fontSize: 9)),
-              pw.Expanded(
-                  child: pw.Center(
-                      child: pw.Text(merchantLines.join('\n'),
-                          softWrap: false,
-                          textAlign: pw.TextAlign.center,
-                          style: pw.TextStyle(fontSize: merchantSize)))),
-              pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.end, children: [
-                pw.Text('宁波洁美', style: const pw.TextStyle(fontSize: 8)),
-                pw.SizedBox(width: 3),
-                pw.Expanded(
-                    child: pw.Text(waybillLines.join('\n'),
-                        softWrap: false,
-                        textAlign: pw.TextAlign.right,
-                        style: const pw.TextStyle(fontSize: 7))),
-              ]),
-              if (batch.continuousNumbering)
-                pw.Text('$number',
-                    textAlign: pw.TextAlign.center,
-                    style: const pw.TextStyle(fontSize: 7)),
-            ]));
+        height: height,
+        child: pw.Stack(children: [
+          for (final e in texts.entries)
+            (() {
+              final r = desktopLabelRect(batch, e.key);
+              final w = r.width * width, h = r.height * height;
+              var size = e.key == 'merchant'
+                  ? 11.0
+                  : e.key == 'warehouse'
+                      ? 9.0
+                      : 7.0;
+              List<String> lines = [];
+              for (; size >= 6; size -= .25) {
+                lines = wrap(e.value, size, w - .4);
+                if (metrics.emptyLineHeight * size * lines.length <= h - .4) {
+                  break;
+                }
+              }
+              if (size < 6) throw StateError('标签内容过长，请调整方案或核对订单');
+              return pw.Positioned(
+                  left: r.left * width,
+                  top: r.top * height,
+                  child: pw.SizedBox(
+                      width: w,
+                      height: h,
+                      child: pw.Center(
+                          child: pw.Text(lines.join('\n'),
+                              softWrap: false,
+                              textAlign: pw.TextAlign.center,
+                              style: pw.TextStyle(fontSize: size)))));
+            })(),
+        ]));
   }
 
   final first = previewGroup ?? 0;
@@ -240,7 +296,8 @@ class DesktopLabelServices {
       DesktopLabelPdfBuilder? pdfBuilder,
       Future<int?> Function(DesktopLabelOrder)? readResume,
       Future<void> Function(DesktopLabelOrder, int)? saveResume,
-      Future<void> Function(Uint8List)? exportPdf})
+      Future<void> Function(Uint8List)? exportPdf,
+      DesktopPreferenceStore? layoutStore})
       : listPrinters = listPrinters ?? Printing.listPrinters,
         printPdf = printPdf ?? _directPrint,
         fontLoader = fontLoader ?? loadDesktopLabelFont,
@@ -249,7 +306,9 @@ class DesktopLabelServices {
                 buildDesktopOrderLabelPdf(batch, fontBytes: font)),
         readResume = readResume ?? _readResume,
         saveResume = saveResume ?? _saveResume,
-        exportPdf = exportPdf ?? _exportPdf;
+        exportPdf = exportPdf ?? _exportPdf,
+        layoutStore = layoutStore ?? FileDesktopPreferenceStore();
+  final DesktopPreferenceStore layoutStore;
   final Future<List<Printer>> Function() listPrinters;
   final DesktopLabelPrint printPdf;
   final Future<Uint8List> Function() fontLoader;
@@ -269,7 +328,8 @@ class DesktopLabelServices {
     final root = await getApplicationSupportDirectory();
     final dir = Directory('${root.path}/order_label_progress');
     await dir.create(recursive: true);
-    return File('${dir.path}/${order.id}.json');
+    return File(
+        '${dir.path}/${order.id}${order.productCode == null ? "" : "-${order.productCode}"}.json');
   }
 
   static Future<int?> _readResume(DesktopLabelOrder order) async {
@@ -314,14 +374,19 @@ class DesktopOrderLabelsDialog extends StatefulWidget {
 }
 
 class _DesktopOrderLabelsDialogState extends State<DesktopOrderLabelsDialog> {
-  late final _order = DesktopLabelOrder.fromDetail(widget.detail);
+  DesktopLabelOrder get _order =>
+      DesktopLabelOrder.fromDetail(widget.detail, productCode: _product);
+  String? _product;
+  bool _showProduct = false;
+  DesktopLabelLayout _layout = DesktopLabelLayout.defaults;
+  final _schemes = <DesktopLabelLayout>[];
+  DesktopLabelBatch? _lastPreview;
   late final _services = widget.services ?? DesktopLabelServices();
   final _groups = TextEditingController(text: '1');
   final _start = TextEditingController(text: '1');
-  final _gap = TextEditingController(text: '0');
   List<Printer> _printers = [];
   Printer? _printer;
-  bool _numbering = true, _confirmed = false, _busy = false, _loading = true;
+  bool _numbering = true, _busy = false, _loading = true;
   int _page = 0;
   String? _notice;
   Uint8List? _font;
@@ -343,6 +408,15 @@ class _DesktopOrderLabelsDialogState extends State<DesktopOrderLabelsDialog> {
       error = '接续记录读取失败，请核对起始编号：$e';
     }
     try {
+      final text = await _services.layoutStore.read('order_label_layouts');
+      if (text != null) {
+        _schemes.addAll((jsonDecode(text) as List).map(
+            (e) => DesktopLabelLayout.fromJson(e as Map<String, dynamic>)));
+      }
+    } catch (_) {
+      error = '布局方案读取失败';
+    }
+    try {
       final printers = await _services.listPrinters();
       if (mounted) _printers = printers.where((p) => p.isAvailable).toList();
     } catch (e) {
@@ -362,7 +436,8 @@ class _DesktopOrderLabelsDialogState extends State<DesktopOrderLabelsDialog> {
           order: _order,
           groups: int.tryParse(_groups.text) ?? 0,
           startNumber: int.tryParse(_start.text) ?? 0,
-          gapMm: double.tryParse(_gap.text) ?? double.nan,
+          layout: _layout,
+          showProductCode: _showProduct && _product != null,
           continuousNumbering: _numbering);
     } on ArgumentError {
       return null;
@@ -370,9 +445,61 @@ class _DesktopOrderLabelsDialogState extends State<DesktopOrderLabelsDialog> {
   }
 
   void _changed() => setState(() {
-        _confirmed = false;
         _page = 0;
       });
+  Future<void> _selectProduct(String value) async {
+    setState(() {
+      _product = value.isEmpty ? null : value;
+      _start.text = '1';
+      _groups.text = '1';
+      _page = 0;
+      _lastPreview = null;
+      _notice = null;
+      _loading = true;
+    });
+    try {
+      final next = await _services.readResume(_order);
+      if (mounted && next != null && next >= 1 && next <= _order.boxes + 1) {
+        _start.text = '$next';
+      }
+    } catch (_) {
+      if (mounted) _notice = '接续记录读取失败';
+    }
+    if (mounted) setState(() => _loading = false);
+  }
+
+  Future<void> _saveScheme({bool asNew = false}) async {
+    setState(() => _busy = true);
+    final name = asNew || _layout.name == '默认方案'
+        ? '方案${_schemes.length + 1}'
+        : _layout.name;
+    final saved = DesktopLabelLayout(name: name, elements: _layout.elements);
+    final schemes = List<DesktopLabelLayout>.of(_schemes);
+    final i = schemes.indexWhere((e) => e.name == name);
+    if (i < 0) {
+      schemes.add(saved);
+    } else {
+      schemes[i] = saved;
+    }
+    try {
+      await _services.layoutStore.write('order_label_layouts',
+          jsonEncode(schemes.map((e) => e.toJson()).toList()));
+      if (mounted) {
+        setState(() {
+          _schemes
+            ..clear()
+            ..addAll(schemes);
+          _layout = saved;
+          _notice = '方案已保存';
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _notice = '方案保存失败，请重试');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<Uint8List> _fontBytes() async =>
       _font ??= await _services.fontLoader();
   Future<void> _export(DesktopLabelBatch batch) async {
@@ -422,31 +549,9 @@ class _DesktopOrderLabelsDialogState extends State<DesktopOrderLabelsDialog> {
 
   Future<void> _send(DesktopLabelBatch batch) async {
     final printer = _printer;
-    if (!_confirmed || printer == null || _busy || _loading) return;
+    if (printer == null || _busy || _loading) return;
     setState(() => _busy = true);
     try {
-      final yes = await showDialog<bool>(
-          context: context,
-          barrierDismissible: false,
-          builder: (c) => AlertDialog(
-                  title: const Text('再次确认发送'),
-                  content: SingleChildScrollView(
-                      child: Text(
-                          '打印机：${printer.name}\n纸张：${80 + batch.gapMm} × 30mm\n'
-                          '单标签：40 × 30mm，双列间距：${batch.gapMm}mm\n'
-                          '本次：${batch.groups}组 / ${batch.labelCount}张\n'
-                          '箱编号：${batch.startNumber}–${batch.nextNumber - 1}\n'
-                          '连续编号：${batch.continuousNumbering ? '显示' : '不显示'}\n'
-                          '请确认驱动纸张与走纸方向。成功返回仅代表打印接口接收，实际出纸仍需核对。')),
-                  actions: [
-                    TextButton(
-                        onPressed: () => Navigator.pop(c, false),
-                        child: const Text('取消发送')),
-                    FilledButton(
-                        onPressed: () => Navigator.pop(c, true),
-                        child: const Text('确认发送到打印机'))
-                  ]));
-      if (yes != true || !mounted) return;
       final pdf = await _services.pdfBuilder(batch, await _fontBytes());
       if (!mounted) return;
       final ok = await _services.printPdf(printer, pdf, batch.pageFormat);
@@ -455,7 +560,7 @@ class _DesktopOrderLabelsDialogState extends State<DesktopOrderLabelsDialog> {
       // retrying an already submitted job (which would duplicate labels).
       var message = '已发送${batch.groups}组，接续编号 ${batch.nextNumber}；请核对实际出纸';
       try {
-        await _services.saveResume(_order, batch.nextNumber);
+        await _services.saveResume(batch.order, batch.nextNumber);
       } catch (e) {
         message += '；接续保存失败，请记下编号：$e';
       }
@@ -464,7 +569,6 @@ class _DesktopOrderLabelsDialogState extends State<DesktopOrderLabelsDialog> {
           _start.text = '${batch.nextNumber}';
           final remaining = (_order.boxes - batch.nextNumber + 2) ~/ 2;
           _groups.text = '${math.max(1, math.min(batch.groups, remaining))}';
-          _confirmed = false;
           _page = 0;
           _notice = message;
         });
@@ -480,7 +584,6 @@ class _DesktopOrderLabelsDialogState extends State<DesktopOrderLabelsDialog> {
   void dispose() {
     _groups.dispose();
     _start.dispose();
-    _gap.dispose();
     super.dispose();
   }
 
@@ -488,6 +591,10 @@ class _DesktopOrderLabelsDialogState extends State<DesktopOrderLabelsDialog> {
   Widget build(BuildContext context) {
     final batch = _batch;
     final ready = batch != null && !_busy && !_loading;
+    if (batch != null) _lastPreview = batch;
+    final preview = batch ?? _lastPreview;
+    final products =
+        widget.detail.lines.map((l) => l.product.code).toSet().toList()..sort();
     final fieldWidth = math.min(MediaQuery.sizeOf(context).width - 72,
         MediaQuery.textScalerOf(context).scale(152));
     Widget field(TextEditingController controller, String key, String label) =>
@@ -518,17 +625,34 @@ class _DesktopOrderLabelsDialogState extends State<DesktopOrderLabelsDialog> {
                               style: TextStyle(
                                   fontSize: 20, fontWeight: FontWeight.bold)),
                           const SizedBox(height: 12),
+                          DropdownButtonFormField<String>(
+                              key: ValueKey(
+                                  'label-product-${_product ?? "all"}'),
+                              initialValue: _product ?? '',
+                              isExpanded: true,
+                              decoration:
+                                  const InputDecoration(labelText: '产品'),
+                              items: [
+                                const DropdownMenuItem(
+                                    value: '', child: Text('全部')),
+                                for (final p in products)
+                                  DropdownMenuItem(value: p, child: Text(p))
+                              ],
+                              onChanged: _busy || _loading
+                                  ? null
+                                  : (v) => _selectProduct(v ?? '')),
+                          const SizedBox(height: 8),
                           Text(
                               '箱数 ${_order.boxes} · 标签数 ${_order.boxes} · 总组数 ${_order.totalGroups}'),
                           const SizedBox(height: 12),
                           Wrap(spacing: 12, runSpacing: 12, children: [
-                            field(_groups, 'label-groups', '本次组数（1–100）'),
+                            field(_groups, 'label-groups', '本次组数'),
                             field(_start, 'label-start', '起始编号（箱）'),
-                            field(_gap, 'label-gap', '双列间距 mm'),
                           ]),
                           SwitchListTile(
                               contentPadding: EdgeInsets.zero,
-                              title: const Text('底部连续编号'),
+                              key: const ValueKey('label-numbering'),
+                              title: const Text('数字编号'),
                               value: _numbering,
                               onChanged: _busy
                                   ? null
@@ -536,12 +660,61 @@ class _DesktopOrderLabelsDialogState extends State<DesktopOrderLabelsDialog> {
                                       _numbering = v;
                                       _changed();
                                     }),
+                          if (_product != null)
+                            SwitchListTile(
+                                key: const ValueKey('label-show-product'),
+                                contentPadding: EdgeInsets.zero,
+                                title: const Text('编号前显示产品码'),
+                                value: _showProduct,
+                                onChanged: _busy
+                                    ? null
+                                    : (v) {
+                                        _showProduct = v;
+                                        _changed();
+                                      }),
+                          DropdownButtonFormField<String>(
+                              key: ValueKey('label-layout-${_layout.name}'),
+                              initialValue: _layout.name,
+                              isExpanded: true,
+                              decoration:
+                                  const InputDecoration(labelText: '布局方案'),
+                              items: [
+                                const DropdownMenuItem(
+                                    value: '默认方案', child: Text('默认方案')),
+                                for (final scheme in _schemes)
+                                  DropdownMenuItem(
+                                      value: scheme.name,
+                                      child: Text(scheme.name))
+                              ],
+                              onChanged: _busy
+                                  ? null
+                                  : (name) => setState(() => _layout = name ==
+                                          '默认方案'
+                                      ? DesktopLabelLayout.defaults
+                                      : _schemes
+                                          .firstWhere((e) => e.name == name))),
+                          Wrap(spacing: 8, children: [
+                            TextButton(
+                                key: const ValueKey('label-save-layout'),
+                                onPressed: _busy ? null : _saveScheme,
+                                child: const Text('保存方案')),
+                            TextButton(
+                                onPressed: _busy
+                                    ? null
+                                    : () => _saveScheme(asNew: true),
+                                child: const Text('另存方案'))
+                          ]),
                           if (batch == null)
-                            const Text('请输入有效参数；不能超过剩余组数或每批100组。'),
-                          if (batch != null) ...[
+                            const Text('请输入有效组数、起始编号，不超过剩余箱数。'),
+                          if (preview != null)
                             DesktopLabelPreview(
-                                batch: batch,
-                                group: math.min(_page, batch.groups - 1)),
+                                batch: preview,
+                                group: math.min(_page, preview.groups - 1),
+                                onMove: _busy
+                                    ? null
+                                    : (id, delta) => setState(() =>
+                                        _layout = _layout.move(id, delta))),
+                          if (batch != null) ...[
                             Wrap(
                                 alignment: WrapAlignment.center,
                                 crossAxisAlignment: WrapCrossAlignment.center,
@@ -571,8 +744,8 @@ class _DesktopOrderLabelsDialogState extends State<DesktopOrderLabelsDialog> {
                               key: const ValueKey('label-printers'),
                               initialValue: _printer,
                               isExpanded: true,
-                              decoration: const InputDecoration(
-                                  labelText: '选择打印机（不会自动发送）'),
+                              decoration:
+                                  const InputDecoration(labelText: '选择打印机'),
                               items: [
                                 for (final p in _printers)
                                   DropdownMenuItem(
@@ -584,7 +757,6 @@ class _DesktopOrderLabelsDialogState extends State<DesktopOrderLabelsDialog> {
                                   ? null
                                   : (p) => setState(() {
                                         _printer = p;
-                                        _confirmed = false;
                                       })),
                           if (!_loading && _printers.isEmpty)
                             TextButton(
@@ -597,15 +769,6 @@ class _DesktopOrderLabelsDialogState extends State<DesktopOrderLabelsDialog> {
                                 child: const Text('重新读取打印机')),
                           if (batch != null)
                             Text('纸张 ${80 + batch.gapMm} × 30mm；每张40 × 30mm'),
-                          OutlinedButton(
-                              key: const ValueKey('label-confirm-settings'),
-                              onPressed: ready && _printer != null
-                                  ? () => setState(() => _confirmed = true)
-                                  : null,
-                              child: Text(_confirmed
-                                  ? '已确认打印机、纸张、间距和本次组数'
-                                  : '确认打印机、纸张、间距和本次组数')),
-                          const Text('设备及走纸尚需实机验收。先少量试打，核对驱动纸张和出纸后再续打。'),
                           if (_notice != null)
                             Padding(
                                 padding:
@@ -628,65 +791,141 @@ class _DesktopOrderLabelsDialogState extends State<DesktopOrderLabelsDialog> {
                                 OutlinedButton(
                                     onPressed:
                                         ready ? () => _previewPdf(batch) : null,
-                                    child: const Text('预览当前组PDF')),
+                                    child: const Text('预览 PDF')),
                                 OutlinedButton(
                                     key: const ValueKey('label-export'),
                                     onPressed:
                                         ready ? () => _export(batch) : null,
-                                    child: const Text('导出本次PDF')),
+                                    child: const Text('导出 PDF')),
                                 FilledButton(
                                     key: const ValueKey('label-send'),
-                                    onPressed:
-                                        ready && _confirmed && _printer != null
-                                            ? () => _send(batch)
-                                            : null,
-                                    child: const Text('发送前再次确认')),
+                                    onPressed: ready && _printer != null
+                                        ? () => _send(batch)
+                                        : null,
+                                    child: const Text('打印')),
                               ]),
                         ])))));
   }
 }
 
-/// One group only, retaining normal text scaling and complete Chinese names.
+Map<String, String> desktopLabelTexts(DesktopLabelBatch batch, int number) => {
+      'warehouse': '浙江洁美花露水库',
+      'merchant': batch.order.merchant,
+      'brand': '宁波洁美',
+      'waybill': batch.order.waybill,
+      if (batch.showProductCode && batch.order.productCode != null)
+        'product': batch.order.productCode!,
+      if (batch.continuousNumbering) 'number': '$number',
+    };
+Rect desktopLabelRect(DesktopLabelBatch batch, String key) {
+  final r = batch.layout.elements[key]!;
+  return r;
+}
+
+/// One editable group; no allocation of the full print batch for preview.
 class DesktopLabelPreview extends StatelessWidget {
   const DesktopLabelPreview(
-      {super.key, required this.batch, required this.group});
+      {super.key, required this.batch, required this.group, this.onMove});
   final DesktopLabelBatch batch;
   final int group;
+  final void Function(String, Offset)? onMove;
   @override
   Widget build(BuildContext context) {
     final pair = batch.groupAt(group);
-    Widget label(int? number) => Expanded(
+    Widget label(int? number, int side) => Expanded(
         child: number == null
             ? const SizedBox.shrink()
-            : Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                    border: Border.all(color: Theme.of(context).dividerColor)),
-                child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  const Text('浙江洁美花露水库', textAlign: TextAlign.center),
-                  const SizedBox(height: 12),
-                  Text(batch.order.merchant,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                          fontSize: 18, fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 12),
-                  Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                    const Flexible(child: Text('宁波洁美')),
-                    const SizedBox(width: 6),
-                    Expanded(
-                        child: Text(batch.order.waybill,
-                            textAlign: TextAlign.right)),
-                  ]),
-                  if (batch.continuousNumbering) Text('$number'),
-                ])));
+            : LayoutBuilder(builder: (context, bounds) {
+                final width = bounds.maxWidth, height = width * .75;
+                return Container(
+                    height: height,
+                    decoration: BoxDecoration(
+                        border:
+                            Border.all(color: Theme.of(context).dividerColor)),
+                    child: Stack(children: [
+                      for (final e in desktopLabelTexts(batch, number).entries)
+                        (() {
+                          final r = desktopLabelRect(batch, e.key);
+                          return Positioned(
+                              left: r.left * width,
+                              top: r.top * height,
+                              width: r.width * width,
+                              height: r.height * height,
+                              child: MouseRegion(
+                                  cursor: onMove == null
+                                      ? SystemMouseCursors.basic
+                                      : SystemMouseCursors.move,
+                                  child: GestureDetector(
+                                      key: ValueKey(
+                                          'label-element-$side-${e.key}'),
+                                      behavior: HitTestBehavior.opaque,
+                                      onPanUpdate: onMove == null
+                                          ? null
+                                          : (d) => onMove!(
+                                              e.key,
+                                              Offset(d.delta.dx / width,
+                                                  d.delta.dy / height)),
+                                      child:
+                                          LayoutBuilder(builder: (context, b) {
+                                        var size = (e.key == 'merchant'
+                                                ? 11.0
+                                                : e.key == 'warehouse'
+                                                    ? 9.0
+                                                    : 7.0) *
+                                            width /
+                                            (40 * PdfPageFormat.mm);
+                                        final scaler =
+                                            MediaQuery.textScalerOf(context);
+                                        for (; size > 4; size -= .25) {
+                                          final painter = TextPainter(
+                                              text: TextSpan(
+                                                  text: e.value,
+                                                  style: DefaultTextStyle.of(
+                                                          context)
+                                                      .style
+                                                      .copyWith(
+                                                          fontSize: size,
+                                                          height: 1,
+                                                          fontWeight: e.key ==
+                                                                  'merchant'
+                                                              ? FontWeight.bold
+                                                              : FontWeight
+                                                                  .normal)),
+                                              textDirection: TextDirection.ltr,
+                                              textScaler: scaler)
+                                            ..layout(maxWidth: b.maxWidth);
+                                          final fits =
+                                              painter.height <= b.maxHeight;
+                                          painter.dispose();
+                                          if (fits) break;
+                                        }
+                                        return Center(
+                                            child: Text(e.value,
+                                                textAlign: TextAlign.center,
+                                                style:
+                                                    DefaultTextStyle.of(context)
+                                                        .style
+                                                        .copyWith(
+                                                            fontSize: size,
+                                                            height: 1,
+                                                            fontWeight: e.key ==
+                                                                    'merchant'
+                                                                ? FontWeight
+                                                                    .bold
+                                                                : FontWeight
+                                                                    .normal)));
+                                      }))));
+                        })()
+                    ]));
+              }));
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      const Text('内容预览（非屏幕实物尺寸；PDF为40×30mm）'),
+      const Text('标签预览 · 拖动文字调整位置'),
       const SizedBox(height: 8),
       Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        label(pair.$1),
-        SizedBox(width: 8 + batch.gapMm),
-        label(pair.$2)
-      ]),
+        label(pair.$1, 0),
+        const SizedBox(width: 8),
+        label(pair.$2, 1)
+      ])
     ]);
   }
 }
