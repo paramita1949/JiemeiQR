@@ -13,26 +13,26 @@ permissions:
 jobs:
   delete-android-run:
     if: >-
-      [{{ github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.name == 'JIEMEI Android CI & Release' &&
-      (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch') }}
+      ${{ github.event.workflow_run.conclusion == 'success' && }}
+      ${{ github.event.workflow_run.name == 'JIEMEI Android CI & Release' && }}
+      ${{ (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     steps:
       - name: Delete transferred Android build run
         env:
-          GH_TOKEN: [{{ github.token }}
-          RUN_ID: [{{ github.event.workflow_run.id }}
-        run: gh api --method DELETE "repos/[$GITHUB_REPOSITORY/actions/runs/[$RUN_ID"
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID"
 
   delete-windows-run:
     if: >-
-      [{{ github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.name == 'JIEMEI Windows CI' &&
-      github.event.workflow_run.event == 'push' }}
+      ${{ github.event.workflow_run.conclusion == 'success' && }}
+      ${{ github.event.workflow_run.name == 'JIEMEI Windows CI' && }}
+      ${{ github.event.workflow_run.event == 'push' }}
     runs-on: ubuntu-latest
     steps:
       - name: Delete transferred Windows build run
         env:
-          GH_TOKEN: [{{ github.token }}
-          RUN_ID: [{{ github.event.workflow_run.id }}
-        run: gh api --method DELETE "repos/[$GITHUB_REPOSITORY/actions/runs/[$RUN_ID"
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID"
