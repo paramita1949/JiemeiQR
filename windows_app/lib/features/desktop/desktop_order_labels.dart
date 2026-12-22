@@ -836,28 +836,37 @@ class _DesktopOrderLabelsDialogState extends State<DesktopOrderLabelsDialog> {
                       const Divider(height: 1),
                       Expanded(child: LayoutBuilder(builder: (context, bounds) {
                         final wide = bounds.maxWidth - 40 >= 900 * scale;
-                        return SingleChildScrollView(
-                            key: const ValueKey('label-studio-scroll'),
-                            padding: const EdgeInsets.all(16),
-                            child: wide
-                                ? Row(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                        Expanded(child: canvas),
-                                        const SizedBox(width: 20),
-                                        SizedBox(
-                                            width: math.min(400, 288 * scale),
-                                            child: settings)
-                                      ])
-                                : Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    children: [
-                                        canvas,
-                                        const SizedBox(height: 16),
-                                        settings
-                                      ]));
+                        // Canvas drags must not compete with the workspace's
+                        // vertical drag recognizer when settings overflow.
+                        // Wheel, trackpad and scrollbar scrolling stay enabled.
+                        return ScrollConfiguration(
+                            behavior: _editing
+                                ? ScrollConfiguration.of(context)
+                                    .copyWith(dragDevices: const {})
+                                : ScrollConfiguration.of(context),
+                            child: SingleChildScrollView(
+                                key: const ValueKey('label-studio-scroll'),
+                                padding: const EdgeInsets.all(16),
+                                child: wide
+                                    ? Row(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                            Expanded(child: canvas),
+                                            const SizedBox(width: 20),
+                                            SizedBox(
+                                                width:
+                                                    math.min(400, 288 * scale),
+                                                child: settings)
+                                          ])
+                                    : Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.stretch,
+                                        children: [
+                                            canvas,
+                                            const SizedBox(height: 16),
+                                            settings
+                                          ])));
                       })),
                       if (_notice != null)
                         Padding(

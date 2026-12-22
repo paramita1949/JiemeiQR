@@ -2,6 +2,7 @@
 import 'dart:typed_data';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qrscan_windows/data/app_database.dart';
 import 'package:qrscan_windows/data/daos/order_dao.dart';
@@ -11,11 +12,36 @@ import 'package:qrscan_windows/features/desktop/desktop_order_labels.dart';
 import 'package:qrscan_windows/features/desktop/desktop_workspaces.dart';
 import 'desktop_ui_refinement_test.dart' as fixture;
 import 'desktop_order_labels_test.dart' as labels;
+import 'desktop_label_studio_test.dart' as studio;
 import 'desktop_ui_capture.dart';
 import 'desktop_preferences_test.dart' show MemoryDesktopStore;
 
 void main() {
   setUpAll(loadCaptureFonts);
+  testWidgets('label canvas drag and wheel coexist with overflowing settings',
+      (t) async {
+    await studio.mountStudio(t, width: 1366, height: 600);
+    final scrolling = t.state<ScrollableState>(find
+        .descendant(
+            of: find.byKey(const ValueKey('label-studio-scroll')),
+            matching: find.byType(Scrollable))
+        .first);
+    expect(scrolling.position.maxScrollExtent, greaterThan(0));
+    await t.tap(find.byKey(const ValueKey('label-edit')));
+    await t.pumpAndSettle();
+    final element = find.byKey(const ValueKey('label-element-0-merchant'));
+    final before = t.getRect(element);
+    await t.drag(element, const Offset(0, 25));
+    await t.pumpAndSettle();
+    expect(t.getRect(element).top, greaterThan(before.top));
+    await t.sendEventToBinding(PointerScrollEvent(
+        position: t.getCenter(element), scrollDelta: const Offset(0, 40)));
+    await t.pumpAndSettle();
+    expect(scrolling.position.pixels, greaterThan(0));
+    expect(t.takeException(), isNull);
+    print('LABEL_OVERFLOW_DRAG=true; WHEEL_SCROLL_IN_EDIT=true');
+    await fixture.close(t);
+  });
   for (final scale in [1.0, 1.25, 1.5]) {
     testWidgets('scanner inline editor at short window scale $scale',
         (t) async {
