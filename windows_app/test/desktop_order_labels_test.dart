@@ -247,7 +247,7 @@ void main() {
         await mount(t, width: width, scale: scale);
         expect(find.text('箱数 1000 · 标签数 1000 · 总组数 500'), findsOneWidget);
         expect(t.getSize(find.byKey(const ValueKey('order-label-panel'))).width,
-            lessThanOrEqualTo(560));
+            lessThanOrEqualTo(1120));
         expect(find.byType(DesktopLabelPreview), findsOneWidget);
         expect(find.text('浙江洁美花露水库'), findsNWidgets(2));
         expect(find.text('JM202612220001'), findsNWidgets(2));

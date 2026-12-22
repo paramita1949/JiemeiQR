@@ -238,8 +238,7 @@ void main() {
       await unmount(t);
     });
   }
-  testWidgets('independent row dates and global scrollbar synchronization',
-      (t) async {
+  testWidgets('shared dates and single scrollbar synchronization', (t) async {
     final (_, batch) = await mount(t);
     final identity = find.byKey(ValueKey('monthly-identity-$batch'));
     final before = t.getRect(identity);
@@ -252,17 +251,18 @@ void main() {
     await t.drag(cell, const Offset(-320, 0));
     await t.pumpAndSettle();
     final delta = t.getTopLeft(header).dx - hx;
-    expect(delta, closeTo(0, 1));
+    expect(delta, lessThan(-100));
     expect(t.getTopLeft(cell).dx - cx, lessThan(-100));
-    expect(t.getTopLeft(footer).dx - fx, closeTo(0, 1));
+    expect(t.getTopLeft(footer).dx - fx, closeTo(delta, 1));
     expect(t.getTopLeft(footer).dy, lessThan(t.getTopLeft(identity).dy));
-    await t.drag(footer, const Offset(-320, 0));
+    await t.drag(find.byKey(const ValueKey('monthly-day-total-5')),
+        const Offset(-320, 0));
     await t.pumpAndSettle();
     expect(t.getTopLeft(header).dx - hx, lessThan(-100));
     expect(
         t.getTopLeft(footer).dx - fx, closeTo(t.getTopLeft(header).dx - hx, 1));
     expect(t.getRect(identity), before);
-    print('ROW_INDEPENDENT=true;GLOBAL_SYNC=true;PINNED_IDENTITY=true');
+    print('ROW_SYNC=true;GLOBAL_SYNC=true;PINNED_IDENTITY=true');
     await t.tap(identity);
     await t.pumpAndSettle();
     expect(t.getTopLeft(header).dx - hx, lessThan(-100));
@@ -272,7 +272,7 @@ void main() {
     await t.tap(find.byKey(const ValueKey('monthly-previous')));
     await t.pumpAndSettle();
     expect(find.byKey(ValueKey('monthly-details-$batch')), findsNothing);
-    expect(t.getTopLeft(header).dx, closeTo(hx, 1));
+    expect(t.getTopLeft(header).dx, lessThan(hx - 100));
     await unmount(t);
   });
   for (final value in [

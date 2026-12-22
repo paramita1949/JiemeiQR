@@ -48,11 +48,70 @@ class DesktopPickingProgress extends StatelessWidget {
               Text('$state · 拣货 $picked / $total 项',
                   key: const ValueKey('desktop-picking-state')),
               const SizedBox(height: 6),
-              LinearProgressIndicator(
-                  key: const ValueKey('desktop-picking-progress'),
-                  value: total == 0 ? 0 : picked / total,
-                  minHeight: 6,
-                  borderRadius: BorderRadius.circular(3))
+              if (total > 0)
+                LayoutBuilder(builder: (context, bounds) {
+                  final green = Theme.of(context).brightness == Brightness.dark
+                      ? const Color(0xFF4ADE80)
+                      : const Color(0xFF15803D);
+                  final perRow = (bounds.maxWidth / 40).floor().clamp(1, 32);
+                  return Column(
+                      key: const ValueKey('desktop-picking-progress'),
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (var start = 0; start < total; start += perRow)
+                          Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 4),
+                              child: Row(children: [
+                                for (var index = start;
+                                    index < math.min(start + perRow, total);
+                                    index++) ...[
+                                  if (index > start)
+                                    Expanded(
+                                        child: Container(
+                                            height: 3,
+                                            color: detail.lines[index - 1].item
+                                                        .isPicked &&
+                                                    detail.lines[index].item
+                                                        .isPicked
+                                                ? green
+                                                : Theme.of(context)
+                                                    .colorScheme
+                                                    .outlineVariant)),
+                                  Tooltip(
+                                      message:
+                                          '${detail.lines[index].product.code} · ${detail.lines[index].batch.actualBatch}',
+                                      child: Semantics(
+                                          label: '第${index + 1}项',
+                                          value: detail.lines[index].item.isPicked
+                                              ? '已拣货'
+                                              : '待拣货',
+                                          child: Container(
+                                              key: ValueKey(
+                                                  'desktop-picking-node-${detail.lines[index].item.id}'),
+                                              width: 28,
+                                              height: 28,
+                                              decoration: BoxDecoration(
+                                                  shape: BoxShape.circle,
+                                                  color: detail.lines[index].item.isPicked
+                                                      ? green
+                                                      : Theme.of(context)
+                                                          .colorScheme
+                                                          .surface,
+                                                  border: Border.all(
+                                                      color: detail.lines[index].item.isPicked
+                                                          ? green
+                                                          : Theme.of(context)
+                                                              .colorScheme
+                                                              .outlineVariant,
+                                                      width: 2)),
+                                              child: Center(
+                                                  child: detail.lines[index].item.isPicked
+                                                      ? Icon(Icons.check_rounded, size: 18, color: Theme.of(context).brightness == Brightness.dark ? Colors.black : Colors.white)
+                                                      : Text('${index + 1}', style: Theme.of(context).textTheme.labelSmall)))))
+                                ]
+                              ])),
+                      ]);
+                })
             ]));
   }
 }

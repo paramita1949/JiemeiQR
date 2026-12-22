@@ -188,11 +188,10 @@ void main() {
     await mount(
         t, DesktopOrderDetail(database: db, orderId: id, onFinished: (_) {}));
     expect(
-        t
-            .widget<LinearProgressIndicator>(
-                find.byKey(const ValueKey('desktop-picking-progress')))
-            .value,
-        .5);
+        find.descendant(
+            of: find.byKey(const ValueKey('desktop-picking-progress')),
+            matching: find.byIcon(Icons.check_rounded)),
+        findsOneWidget);
     expect(find.textContaining('拣货中'), findsOneWidget);
     await t.tap(find.byKey(const ValueKey('desktop-order-urgent')));
     await t.pumpAndSettle();
@@ -212,11 +211,10 @@ void main() {
             .every((l) => l.item.isPicked),
         true);
     expect(
-        t
-            .widget<LinearProgressIndicator>(
-                find.byKey(const ValueKey('desktop-picking-progress')))
-            .value,
-        1);
+        find.descendant(
+            of: find.byKey(const ValueKey('desktop-picking-progress')),
+            matching: find.byIcon(Icons.check_rounded)),
+        findsNWidgets(2));
     expect(find.text('TS'), findsOneWidget);
     expect(detail.order.id,
         t.widget<DesktopOrderDetail>(find.byType(DesktopOrderDetail)).orderId);
@@ -227,7 +225,9 @@ void main() {
     await mount(
         t, DesktopOrderDetail(database: db, orderId: id, onFinished: (_) {}));
     Future<void> open() async {
-      await t.tap(find.byTooltip('管理扫码枪'));
+      await t.tap(find.byKey(const ValueKey('desktop-scanner-menu')));
+      await t.pumpAndSettle();
+      await t.tap(find.text('管理扫码枪'));
       await t.pumpAndSettle();
     }
 
@@ -302,7 +302,7 @@ void main() {
     await t.tap(find.byKey(const ValueKey('desktop-header-urgent')));
     await t.tap(find.descendant(
         of: find.byKey(const ValueKey('desktop-header-scanner')),
-        matching: find.byType(DropdownButtonFormField<String>)));
+        matching: find.byKey(const ValueKey('desktop-scanner-menu'))));
     await t.pumpAndSettle();
     await t.tap(find.text('4号').last);
     await t.pumpAndSettle();
@@ -384,12 +384,7 @@ void main() {
     await mount(
         t, DesktopPickingProgress(detail: await OrderDao(db).orderDetail(id)));
     expect(find.textContaining('暂无明细'), findsOneWidget);
-    expect(
-        t
-            .widget<LinearProgressIndicator>(
-                find.byType(LinearProgressIndicator))
-            .value,
-        0);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
     await close(t);
   });
   testWidgets('订单编辑返回保留选中批号及草稿', (t) async {
@@ -458,11 +453,10 @@ void main() {
         expect(find.byKey(const ValueKey('desktop-order-scanner')),
             findsOneWidget);
         expect(
-            t
-                .widget<LinearProgressIndicator>(
-                    find.byKey(const ValueKey('desktop-picking-progress')))
-                .value,
-            .5);
+            find.descendant(
+                of: find.byKey(const ValueKey('desktop-picking-progress')),
+                matching: find.byIcon(Icons.check_rounded)),
+            findsOneWidget);
         final table = find.byType(DesktopLineTable);
         expect(t.getSize(table).height, greaterThanOrEqualTo(240));
         if (width < 500 || height < 780) {

@@ -9,6 +9,7 @@ import 'package:image/image.dart' as img;
 import 'package:qrscan_windows/data/app_database.dart';
 import 'package:qrscan_windows/features/desktop/desktop_inventory.dart';
 import 'package:qrscan_windows/features/desktop/desktop_order_detail.dart';
+import 'package:qrscan_windows/features/desktop/desktop_line_table.dart';
 import 'package:qrscan_windows/features/desktop/desktop_workspaces.dart';
 import 'desktop_ui_capture.dart';
 
@@ -217,10 +218,17 @@ void main() {
               body: DesktopOrderDetail(
                   database: db, orderId: orderId, onFinished: (_) {})))));
       await t.pumpAndSettle();
-      if (width < 1000) {
-        await t.tap(find.text('库存详情'));
-        await t.pumpAndSettle();
-      }
+      final line = t
+          .widget<DesktopLineTable>(find.byType(DesktopLineTable))
+          .detail
+          .lines
+          .first;
+      await t.tap(find
+          .descendant(
+              of: find.byType(DesktopLineTable),
+              matching: find.text(line.product.code))
+          .first);
+      await t.pumpAndSettle();
       final photos = find.byKey(const ValueKey('location-photos-view'));
       expect(photos, findsOneWidget);
       expect(find.text('库位图片（3）'), findsOneWidget);

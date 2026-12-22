@@ -238,40 +238,66 @@ class _DesktopScannerDropdownState extends State<DesktopScannerDropdown> {
   }
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-      width: 230,
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        Expanded(
-            child: FutureBuilder<List<String>>(
-                future: options,
-                builder: (context, snapshot) {
-                  final values = <String>{
-                    '',
-                    ...?snapshot.data,
-                    if (widget.selected.isNotEmpty) widget.selected
-                  };
-                  return DropdownButtonFormField<String>(
-                      key: ValueKey(widget.selected),
-                      initialValue: widget.selected,
-                      isExpanded: true,
-                      decoration: InputDecoration(
-                          labelText: '扫码枪',
-                          isDense: true,
-                          errorText: snapshot.hasError ? '读取失败' : null),
-                      items: [
-                        for (final v in values)
-                          DropdownMenuItem(
-                              value: v,
-                              child: Text(v.isEmpty ? '未选择' : v,
-                                  overflow: TextOverflow.ellipsis))
-                      ],
-                      onChanged: widget.enabled && snapshot.hasData
-                          ? (v) => widget.onChanged(v ?? '')
-                          : null);
-                })),
-        IconButton(
-            tooltip: '管理扫码枪',
-            onPressed: widget.enabled ? manage : null,
-            icon: const Icon(Icons.settings_outlined, size: 18)),
-      ]));
+  Widget build(BuildContext context) => FutureBuilder<List<String>>(
+      future: options,
+      builder: (context, snapshot) {
+        final values = <String>{
+          ...?snapshot.data,
+          if (widget.selected.isNotEmpty) widget.selected
+        };
+        return MenuAnchor(
+          style: MenuStyle(
+              shape: WidgetStatePropertyAll(RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12)))),
+          menuChildren: [
+            if (snapshot.hasError)
+              MenuItemButton(
+                  onPressed: () => setState(() =>
+                      options = OrderDao(widget.database).scannerGunOptions()),
+                  child: const Text('读取失败，重试')),
+            for (final value in values)
+              MenuItemButton(
+                  leadingIcon: Icon(
+                      widget.selected == value
+                          ? Icons.check_circle_outline
+                          : Icons.qr_code_scanner,
+                      size: 18),
+                  onPressed:
+                      widget.enabled ? () => widget.onChanged(value) : null,
+                  child: Text(value)),
+            MenuItemButton(
+                onPressed: widget.enabled ? () => widget.onChanged('') : null,
+                child: const Text('清除选择')),
+            const Divider(height: 1),
+            MenuItemButton(
+                leadingIcon: const Icon(Icons.tune_rounded, size: 18),
+                onPressed: widget.enabled ? manage : null,
+                child: const Text('管理扫码枪')),
+          ],
+          builder: (context, controller, child) => TextButton.icon(
+              key: const ValueKey('desktop-scanner-menu'),
+              style: TextButton.styleFrom(
+                  minimumSize: const Size(0, 40),
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  backgroundColor:
+                      Theme.of(context).colorScheme.surfaceContainerLow,
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10))),
+              onPressed: widget.enabled &&
+                      snapshot.connectionState != ConnectionState.waiting
+                  ? () =>
+                      controller.isOpen ? controller.close() : controller.open()
+                  : null,
+              icon: const Icon(Icons.qr_code_scanner, size: 18),
+              label: Row(mainAxisSize: MainAxisSize.min, children: [
+                ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 200),
+                    child: Text(
+                        widget.selected.isEmpty ? '扫码枪' : widget.selected,
+                        overflow: TextOverflow.ellipsis)),
+                const SizedBox(width: 6),
+                const Icon(Icons.expand_more, size: 16)
+              ])),
+        );
+      });
 }

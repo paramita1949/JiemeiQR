@@ -1,4 +1,5 @@
 import 'desktop_ui_capture.dart';
+import 'package:qrscan_windows/features/desktop/desktop_line_table.dart';
 // ignore_for_file: avoid_print
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -44,6 +45,9 @@ void main() {
         home: Scaffold(
             body: DesktopOrderDetail(
                 database: db, orderId: order, onFinished: (_) {})))));
+    await t.pumpAndSettle();
+    await t.tap(find.descendant(
+        of: find.byType(DesktopLineTable), matching: find.text('20148')));
     await t.pumpAndSettle();
     await captureDesktopUi(t, 'stock-identity');
     final code = find.byKey(const ValueKey('desktop-stock-product-code'));

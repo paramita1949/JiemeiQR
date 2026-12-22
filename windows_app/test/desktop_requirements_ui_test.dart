@@ -192,12 +192,14 @@ void main() {
     expect(find.text('第 1 / 500 组'), findsOneWidget);
     expect(find.byType(DesktopLabelPreview), findsOneWidget);
     expect(find.text('JM202612220001'), findsNWidgets(2));
+    await t.tap(find.byKey(const ValueKey('label-edit')));
+    await t.pumpAndSettle();
     await t
         .ensureVisible(find.byKey(const ValueKey('label-element-0-merchant')));
     final before =
         t.getRect(find.byKey(const ValueKey('label-element-0-merchant')));
     await t.drag(find.byKey(const ValueKey('label-element-0-merchant')),
-        const Offset(0, 10));
+        const Offset(0, 30));
     await t.pumpAndSettle();
     expect(
         t.getRect(find.byKey(const ValueKey('label-element-0-merchant'))).top,
@@ -226,7 +228,7 @@ void main() {
     final preview =
         t.widget<DesktopLabelPreview>(find.byType(DesktopLabelPreview));
     expect(preview.batch.layout.name, '方案1');
-    expect(preview.batch.layout.elements['merchant']!.top, greaterThan(.24));
+    expect(preview.batch.layout.elements['merchant']!.top, greaterThan(.31));
     expect(t.takeException(), isNull);
     await t.pumpWidget(const SizedBox());
     await t.pumpAndSettle();
@@ -245,7 +247,7 @@ void main() {
             body: DesktopScannerDropdown(
                 database: db, selected: '', onChanged: (v) => selected = v))));
     await t.pumpAndSettle();
-    await t.tap(find.byType(DropdownButtonFormField<String>));
+    await t.tap(find.byKey(const ValueKey('desktop-scanner-menu')));
     await t.pumpAndSettle();
     await t.tap(find.text('2号枪').last);
     await t.pumpAndSettle();
@@ -305,7 +307,7 @@ void main() {
     await t.pumpAndSettle();
   });
   testWidgets(
-      'monthly headers tooltip alignment top totals and independent rows',
+      'monthly headers tooltip alignment top totals and shared dates',
       (t) async {
     t.view.physicalSize = const Size(1366, 900);
     t.view.devicePixelRatio = 1;
@@ -346,8 +348,8 @@ void main() {
     await t.drag(
         find.byKey(ValueKey('monthly-cell-$id-1')), const Offset(-350, 0));
     await t.pumpAndSettle();
-    expect(t.getTopLeft(header).dx, closeTo(hx, 1));
-    expect(t.getTopLeft(other).dx, closeTo(ox, 1));
+    expect(t.getTopLeft(header).dx, lessThan(hx - 100));
+    expect(t.getTopLeft(other).dx, lessThan(ox - 100));
     expect(t.getRect(identity), before);
     expect(find.byType(Scrollbar), findsWidgets);
     expect(t.takeException(), isNull);

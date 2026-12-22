@@ -10,6 +10,7 @@ import 'package:qrscan_windows/features/desktop/desktop_calendar.dart';
 import 'package:qrscan_windows/features/desktop/desktop_data.dart';
 import 'package:qrscan_windows/features/desktop/desktop_inventory.dart';
 import 'package:qrscan_windows/features/desktop/desktop_order_detail.dart';
+import 'package:qrscan_windows/features/desktop/desktop_line_table.dart';
 import 'package:qrscan_windows/features/desktop/desktop_widgets.dart';
 import 'desktop_preferences_test.dart' show MemoryDesktopStore;
 
@@ -201,6 +202,11 @@ void main() {
     expect(
         t.widget<DesktopOrderDetail>(find.byType(DesktopOrderDetail)).orderId,
         order);
+    await t.tap(find
+        .descendant(
+            of: find.byType(DesktopLineTable), matching: find.text('P-CUSTOM'))
+        .first);
+    await t.pumpAndSettle();
     await t.tap(find.text('库存详情'));
     await t.pumpAndSettle();
     expect(find.byType(DesktopInventory), findsOneWidget);

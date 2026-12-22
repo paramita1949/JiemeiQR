@@ -6,6 +6,9 @@ $OutputDirectory = [IO.Path]::GetFullPath($OutputDirectory)
 $versionLine = Get-Content -LiteralPath (Join-Path $app 'pubspec.yaml') | Where-Object { $_ -match '^version:' } | Select-Object -First 1
 $version = ($versionLine -replace '^version:\s*','').Trim().Split('+')[0]
 if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid package version: $version" }
+$runtimeSource = Get-Content -Raw -LiteralPath (Join-Path $app 'lib/features/update/windows_version.dart')
+$runtimeVersion = [regex]::Match($runtimeSource, "windowsVersion\s*=\s*'([^']+)'").Groups[1].Value
+if ($runtimeVersion -ne $version) { throw "Runtime updater version $runtimeVersion differs from package $version" }
 if (-not $NoBuild) {
     $flutter = if (Test-Path 'C:/tools/flutter/bin/flutter.bat') { 'C:/tools/flutter/bin/flutter.bat' } else { 'flutter' }
     Push-Location $app

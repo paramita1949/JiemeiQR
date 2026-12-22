@@ -190,11 +190,10 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
               }
             }
             final selected =
-                stocks.where((r) => r.batch.id == _batchId).firstOrNull ??
-                    stocks.firstOrNull;
+                stocks.where((r) => r.batch.id == _batchId).firstOrNull;
             return LayoutBuilder(builder: (context, c) {
               final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
-              final wide = c.maxWidth >= 1280 * scale && c.maxHeight >= 620;
+              final wide = c.maxWidth - 24 >= 920 * scale;
               // Text scaling and header drafts change the natural header height.
               // Short panels scroll the card instead of starving the table's
               // fixed header inside an Expanded with almost no remaining height.
@@ -202,7 +201,7 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
                   c.maxHeight < MediaQuery.textScalerOf(context).scale(520) ||
                   _editingHeader;
               final content = _content(detail,
-                  compactStock: wide ? null : _compactStock(selected),
+                  compactStock: null,
                   tight: false,
                   dense: c.maxHeight < 560,
                   tableHeight:
@@ -220,13 +219,15 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
                                     primary: false,
                                     child: content)
                                 : content),
-                        if (wide) ...[
+                        if (wide && selected != null) ...[
                           const SizedBox(width: 16),
                           SizedBox(
-                              width: 320,
-                              child: Align(
-                                  alignment: Alignment.topCenter,
-                                  child: _stock(selected)))
+                              width: math.min(400, 320 * scale),
+                              child: SingleChildScrollView(
+                                  key: const ValueKey('desktop-stock-panel'),
+                                  child: Align(
+                                      alignment: Alignment.topCenter,
+                                      child: _stock(selected))))
                         ],
                       ]));
             });
@@ -299,7 +300,14 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
         detail: d,
         selectedBatch: _batchId,
         busy: _busy,
-        onSelect: (id) => setState(() => _batchId = id),
+        onSelect: (id) {
+          setState(() => _batchId = id);
+          final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+          final box = context.findRenderObject() as RenderBox?;
+          if (box != null && box.size.width - 24 < 920 * scale) {
+            _showBatch(id);
+          }
+        },
         onPicked: (l, v) => _run(
             () => OrderDao(widget.database)
                 .updateOrderItemPicked(itemId: l.item.id, isPicked: v),
@@ -618,35 +626,25 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
         }));
   }
 
-  Widget _compactStock(InventoryDetailRow? r) => Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-      color: Theme.of(context).colorScheme.surfaceContainerLow,
-      child: Row(children: [
-        const Icon(Icons.inventory_2_outlined, size: 16),
-        const SizedBox(width: 8),
-        Expanded(
-            child: Text(
-                r == null
-                    ? '暂无商品'
-                    : '总数 ${r.totalPieces} · 可用 ${r.availableBoxes} 箱 · 冻结 ${r.frozenBoxes} 箱',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 12))),
-        TextButton(
-            onPressed: widget.onOpenBatch != null && r != null
-                ? () => widget.onOpenBatch!(r.batch.id)
-                : () => showDialog<void>(
-                    context: context,
-                    builder: (context) => AlertDialog(
-                            title: const Text('批号库存'),
-                            content: SizedBox(width: 320, child: _stock(r)),
-                            actions: [
-                              TextButton(
-                                  onPressed: () => Navigator.pop(context),
-                                  child: const Text('关闭'))
-                            ])),
-            child: const Text('库存详情'))
-      ]));
+  Future<void> _showBatch(int id) async {
+    final (_, stocks) = await _future;
+    if (!mounted) return;
+    final row = stocks.where((r) => r.batch.id == id).firstOrNull;
+    if (row == null) return;
+    await showDialog<void>(
+        context: context,
+        builder: (context) => Dialog(
+            child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 400),
+                child: SingleChildScrollView(
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  _stock(row),
+                  TextButton(
+                      onPressed: () => Navigator.pop(context),
+                      child: const Text('关闭'))
+                ])))));
+  }
+
   Widget _stock(InventoryDetailRow? r) => Card(
       margin: EdgeInsets.zero,
       child: Padding(
@@ -661,7 +659,11 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
                   const SizedBox(width: 8),
                   const Expanded(
                       child: Text('选中批号库存',
-                          style: TextStyle(fontWeight: FontWeight.w600)))
+                          style: TextStyle(fontWeight: FontWeight.w600))),
+                  IconButton(
+                      tooltip: '收起详情',
+                      onPressed: () => setState(() => _batchId = null),
+                      icon: const Icon(Icons.close, size: 18))
                 ]),
                 const SizedBox(height: 16),
                 if (r == null)

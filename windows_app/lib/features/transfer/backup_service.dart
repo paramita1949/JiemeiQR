@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:qrscan_windows/features/update/windows_version.dart';
 import 'dart:io';
 import 'dart:math';
 
@@ -66,7 +67,7 @@ class BackupService {
   final int sqliteSchemaVersion;
   static const int maxSnapshotCount = 90;
   static const String aiConfigFileName = 'ai_ocr_config.json';
-  static const String defaultAppVersion = '4.7.51';
+  static const String defaultAppVersion = windowsVersion;
   static const int currentSqliteSchemaVersion = 28;
   static const Duration dailyAutoBackupInterval = Duration(hours: 24);
   static const Duration weeklyAutoBackupInterval = Duration(days: 7);

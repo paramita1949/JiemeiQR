@@ -73,6 +73,7 @@ class _DesktopCanvasState extends State<DesktopCanvas> {
 
   bool _libraryVisible = true;
   double _widthFactor = 1;
+  double _viewportHeight = 768;
   Offset _logical(Offset offset) => Offset(offset.dx / _widthFactor, offset.dy);
   Rect _displayRect(Rect rect) => Rect.fromLTWH(rect.left * _widthFactor,
       rect.top, rect.width * _widthFactor, rect.height);
@@ -213,6 +214,7 @@ class _DesktopCanvasState extends State<DesktopCanvas> {
                       LayoutBuilder(builder: (context, viewport) {
                         // Persisted x/width are design-space coordinates, not a screen cap.
                         // Expand card geometry horizontally, never scale text or controls.
+                        _viewportHeight = viewport.maxHeight;
                         final width = (viewport.maxWidth - 32)
                             .clamp(1.0, double.infinity);
                         w.fitViewport(widget.compactCards
@@ -261,7 +263,17 @@ class _DesktopCanvasState extends State<DesktopCanvas> {
                                                   ...w.widgets.where(
                                                       (c) => c.id == _selected),
                                               ])
-                                                _card(config),
+                                                if (!w.editing &&
+                                                    config.type ==
+                                                        'monthly-report')
+                                                  AnimatedBuilder(
+                                                      key: ValueKey(
+                                                          'monthly-viewport-${config.id}'),
+                                                      animation: _vertical,
+                                                      builder: (context, _) =>
+                                                          _card(config))
+                                                else
+                                                  _card(config),
                                               if (_snap?.x != null)
                                                 Positioned(
                                                     left: _snap!.x! *
@@ -414,9 +426,18 @@ class _DesktopCanvasState extends State<DesktopCanvas> {
         r = w.geometry(c),
         colors = Theme.of(context).colorScheme,
         selected = _selected == c.id;
+    var display = _displayRect(r);
+    // Keep a tall report inside the visible canvas without editing saved geometry.
+    if (!w.editing && c.type == 'monthly-report') {
+      final offset = _vertical.hasClients ? _vertical.offset : 0.0;
+      final available = (_viewportHeight - 32).clamp(240.0, double.infinity);
+      final height = display.height < available ? display.height : available;
+      final top = offset.clamp(display.top, display.bottom - height);
+      display = Rect.fromLTWH(display.left, top, display.width, height);
+    }
     return Positioned.fromRect(
         key: ValueKey('canvas-position-${c.id}'),
-        rect: _displayRect(r),
+        rect: display,
         child: Semantics(
             label: c.title + (c.positionLocked ? '，已锁定' : ''),
             child: Material(

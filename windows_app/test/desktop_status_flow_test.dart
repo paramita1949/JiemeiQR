@@ -49,11 +49,10 @@ void main() {
     await mount(t);
     expect(find.text('拣货完成 · 拣货 1 / 1 项'), findsOneWidget);
     expect(
-        t
-            .widget<LinearProgressIndicator>(
-                find.byKey(const ValueKey('desktop-picking-progress')))
-            .value,
-        1);
+        find.descendant(
+            of: find.byKey(const ValueKey('desktop-picking-progress')),
+            matching: find.byIcon(Icons.check_rounded)),
+        findsOneWidget);
     await t.tap(find.byKey(const ValueKey('desktop-confirm-picked')));
     await t.pumpAndSettle();
     await t.tap(find.widgetWithText(FilledButton, '确认拣货'));
@@ -108,11 +107,10 @@ void main() {
     expect(button.onPressed, isNull);
     expect(find.text('待拣货 · 拣货 0 / 1 项'), findsOneWidget);
     expect(
-        t
-            .widget<LinearProgressIndicator>(
-                find.byKey(const ValueKey('desktop-picking-progress')))
-            .value,
-        0);
+        find.descendant(
+            of: find.byKey(const ValueKey('desktop-picking-progress')),
+            matching: find.byIcon(Icons.check_rounded)),
+        findsNothing);
     expect(find.text('待揽收'), findsNothing);
     await stop(t);
   });

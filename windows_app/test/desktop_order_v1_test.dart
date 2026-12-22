@@ -60,6 +60,9 @@ void main() {
       (t) async {
     final id = await fixture();
     await mount(t, id);
+    await t.tap(find.descendant(
+        of: find.byType(DesktopLineTable), matching: find.text('DESKTOP-P')));
+    await t.pumpAndSettle();
     expect(find.text('1200'), findsOneWidget);
     expect(find.text('70'), findsOneWidget);
     expect(find.text('成品备注：成品备注'), findsOneWidget);

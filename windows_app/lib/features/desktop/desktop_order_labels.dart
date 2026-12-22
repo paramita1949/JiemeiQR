@@ -1,11 +1,12 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/gestures.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -55,18 +56,22 @@ class DesktopLabelOrder {
 
 /// Normalized physical label rectangles, shared by preview and PDF.
 class DesktopLabelLayout {
-  DesktopLabelLayout({required this.name, required Map<String, Rect> elements})
+  DesktopLabelLayout(
+      {required this.name,
+      required Map<String, Rect> elements,
+      this.footerGrouped = false})
       : elements = Map.unmodifiable(elements);
   final String name;
+  final bool footerGrouped;
   final Map<String, Rect> elements;
   static DesktopLabelLayout get defaults =>
-      DesktopLabelLayout(name: '默认方案', elements: const {
-        'warehouse': Rect.fromLTWH(.04, .04, .92, .17),
-        'merchant': Rect.fromLTWH(.04, .24, .92, .40),
-        'brand': Rect.fromLTWH(.10, .68, .28, .14),
-        'waybill': Rect.fromLTWH(.40, .68, .50, .14),
-        'product': Rect.fromLTWH(.02, .84, .30, .12),
-        'number': Rect.fromLTWH(.34, .84, .32, .12),
+      DesktopLabelLayout(name: '默认方案', footerGrouped: true, elements: const {
+        'warehouse': Rect.fromLTWH(.04, .14, .92, .17),
+        'merchant': Rect.fromLTWH(.04, .31, .92, .32),
+        'brand': Rect.fromLTWH(.04, .64, .92, .14),
+        'waybill': Rect.fromLTWH(.04, .64, .92, .14),
+        'product': Rect.fromLTWH(.02, .78, .30, .12),
+        'number': Rect.fromLTWH(.34, .78, .32, .12),
       });
   DesktopLabelLayout move(String id, Offset delta) {
     final old = elements[id]!;
@@ -75,11 +80,19 @@ class DesktopLabelLayout {
         (old.top + delta.dy).clamp(.01, .99 - old.height),
         old.width,
         old.height);
-    return DesktopLabelLayout(name: name, elements: {...elements, id: next});
+    return DesktopLabelLayout(
+        name: name,
+        footerGrouped: footerGrouped,
+        elements: {
+          ...elements,
+          id: next,
+          if (footerGrouped && id == 'brand') 'waybill': next
+        });
   }
 
   Map<String, Object> toJson() => {
         'name': name,
+        'footerGrouped': footerGrouped,
         'elements': {
           for (final e in elements.entries)
             e.key: [e.value.left, e.value.top, e.value.width, e.value.height]
@@ -103,7 +116,10 @@ class DesktopLabelLayout {
       elements[e.key] = Rect.fromLTWH(
           v[0].toDouble(), v[1].toDouble(), v[2].toDouble(), v[3].toDouble());
     }
-    return DesktopLabelLayout(name: data['name'] as String, elements: elements);
+    return DesktopLabelLayout(
+        name: data['name'] as String,
+        elements: elements,
+        footerGrouped: data['footerGrouped'] == true);
   }
 }
 
@@ -234,10 +250,38 @@ Future<Uint8List> buildDesktopOrderLabelPdf(DesktopLabelBatch batch,
         width: width,
         height: height,
         child: pw.Stack(children: [
-          for (final e in texts.entries)
+          for (final e in texts.entries
+              .where((e) => !batch.layout.footerGrouped || e.key != 'waybill'))
             (() {
               final r = desktopLabelRect(batch, e.key);
               final w = r.width * width, h = r.height * height;
+              if (batch.layout.footerGrouped && e.key == 'brand') {
+                var size = 7.0;
+                const gap = 2 * PdfPageFormat.mm;
+                final text = e.value + batch.order.waybill;
+                while (size >= 6 &&
+                    metrics.stringMetrics(text).advanceWidth * size + gap >
+                        w - .4) {
+                  size -= .25;
+                }
+                if (size < 6) throw StateError('运单号过长，标签底部无法保证可读');
+                return pw.Positioned(
+                    left: r.left * width,
+                    top: r.top * height,
+                    child: pw.SizedBox(
+                        width: w,
+                        height: h,
+                        child: pw.Center(
+                            child: pw.Row(
+                                mainAxisSize: pw.MainAxisSize.min,
+                                children: [
+                              pw.Text(e.value,
+                                  style: pw.TextStyle(fontSize: size)),
+                              pw.SizedBox(width: gap),
+                              pw.Text(batch.order.waybill,
+                                  style: pw.TextStyle(fontSize: size)),
+                            ]))));
+              }
               var size = e.key == 'merchant'
                   ? 11.0
                   : e.key == 'warehouse'
@@ -386,7 +430,7 @@ class _DesktopOrderLabelsDialogState extends State<DesktopOrderLabelsDialog> {
   final _start = TextEditingController(text: '1');
   List<Printer> _printers = [];
   Printer? _printer;
-  bool _numbering = true, _busy = false, _loading = true;
+  bool _numbering = true, _busy = false, _loading = true, _editing = false;
   int _page = 0;
   String? _notice;
   Uint8List? _font;
@@ -473,7 +517,10 @@ class _DesktopOrderLabelsDialogState extends State<DesktopOrderLabelsDialog> {
     final name = asNew || _layout.name == '默认方案'
         ? '方案${_schemes.length + 1}'
         : _layout.name;
-    final saved = DesktopLabelLayout(name: name, elements: _layout.elements);
+    final saved = DesktopLabelLayout(
+        name: name,
+        elements: _layout.elements,
+        footerGrouped: _layout.footerGrouped);
     final schemes = List<DesktopLabelLayout>.of(_schemes);
     final i = schemes.indexWhere((e) => e.name == name);
     if (i < 0) {
@@ -593,201 +640,326 @@ class _DesktopOrderLabelsDialogState extends State<DesktopOrderLabelsDialog> {
     final ready = batch != null && !_busy && !_loading;
     if (batch != null) _lastPreview = batch;
     final preview = batch ?? _lastPreview;
+    final colors = Theme.of(context).colorScheme;
     final products =
         widget.detail.lines.map((l) => l.product.code).toSet().toList()..sort();
-    final fieldWidth = math.min(MediaQuery.sizeOf(context).width - 72,
-        MediaQuery.textScalerOf(context).scale(152));
-    Widget field(TextEditingController controller, String key, String label) =>
-        SizedBox(
-            width: fieldWidth,
-            child: TextField(
-                key: ValueKey(key),
-                controller: controller,
-                enabled: !_busy && !_loading,
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
-                decoration: InputDecoration(labelText: label),
-                onChanged: (_) => _changed()));
+    final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+    final enabled = !_busy && !_loading;
+    Widget field(TextEditingController controller, String key, String title) =>
+        TextField(
+            key: ValueKey(key),
+            controller: controller,
+            enabled: enabled,
+            keyboardType: TextInputType.number,
+            decoration: InputDecoration(labelText: title),
+            onChanged: (_) => _changed());
+    Widget section(IconData icon, String title, List<Widget> children) =>
+        Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            Icon(icon, size: 18, color: colors.primary),
+            const SizedBox(width: 8),
+            Text(title, style: Theme.of(context).textTheme.titleSmall)
+          ]),
+          const SizedBox(height: 14),
+          ...children
+        ]);
+    final settings = Container(
+        key: const ValueKey('label-studio-settings'),
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+            color: colors.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: colors.outlineVariant)),
+        child:
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          section(Icons.tune_rounded, '打印范围', [
+            DropdownButtonFormField<String>(
+                key: ValueKey('label-product-${_product ?? "all"}'),
+                initialValue: _product ?? '',
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: '产品'),
+                items: [
+                  const DropdownMenuItem(value: '', child: Text('全部')),
+                  for (final p in products)
+                    DropdownMenuItem(value: p, child: Text(p))
+                ],
+                onChanged: enabled ? (v) => _selectProduct(v ?? '') : null),
+            const SizedBox(height: 16),
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(child: field(_groups, 'label-groups', '本次组数')),
+              const SizedBox(width: 12),
+              Expanded(child: field(_start, 'label-start', '起始编号'))
+            ]),
+            const SizedBox(height: 8),
+            SwitchListTile.adaptive(
+                key: const ValueKey('label-numbering'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('数字编号'),
+                value: _numbering,
+                onChanged: enabled
+                    ? (v) {
+                        _numbering = v;
+                        _changed();
+                      }
+                    : null),
+            if (_product != null)
+              SwitchListTile.adaptive(
+                  key: const ValueKey('label-show-product'),
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('编号前显示产品码'),
+                  value: _showProduct,
+                  onChanged: enabled
+                      ? (v) {
+                          _showProduct = v;
+                          _changed();
+                        }
+                      : null),
+          ]),
+          const Divider(height: 32),
+          section(Icons.layers_outlined, '布局方案', [
+            DropdownButtonFormField<String>(
+                key: ValueKey('label-layout-${_layout.name}'),
+                initialValue: _layout.name,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: '当前方案'),
+                items: [
+                  const DropdownMenuItem(value: '默认方案', child: Text('默认方案')),
+                  for (final scheme in _schemes)
+                    DropdownMenuItem(
+                        value: scheme.name, child: Text(scheme.name))
+                ],
+                onChanged: enabled
+                    ? (name) => setState(() => _layout = name == '默认方案'
+                        ? DesktopLabelLayout.defaults
+                        : _schemes.firstWhere((e) => e.name == name))
+                    : null),
+            const SizedBox(height: 8),
+            Wrap(spacing: 8, children: [
+              TextButton.icon(
+                  key: const ValueKey('label-save-layout'),
+                  onPressed: enabled ? _saveScheme : null,
+                  icon: const Icon(Icons.save_outlined, size: 18),
+                  label: const Text('保存方案')),
+              TextButton(
+                  onPressed: enabled ? () => _saveScheme(asNew: true) : null,
+                  child: const Text('另存方案'))
+            ]),
+          ]),
+          const Divider(height: 32),
+          section(Icons.print_outlined, '打印设备', [
+            DropdownButtonFormField<Printer>(
+                key: const ValueKey('label-printers'),
+                initialValue: _printer,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: '选择打印机'),
+                items: [
+                  for (final p in _printers)
+                    DropdownMenuItem(
+                        value: p,
+                        child: Text(p.name, overflow: TextOverflow.ellipsis))
+                ],
+                onChanged:
+                    enabled ? (p) => setState(() => _printer = p) : null),
+            if (!_loading && _printers.isEmpty)
+              TextButton(
+                  onPressed: _busy
+                      ? null
+                      : () {
+                          setState(() => _loading = true);
+                          _load();
+                        },
+                  child: const Text('重新读取打印机')),
+            if (batch != null)
+              Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Text('纸张 ${80 + batch.gapMm} × 30mm；每张40 × 30mm',
+                      style: Theme.of(context).textTheme.bodySmall)),
+          ]),
+        ]));
+    final canvas = Container(
+        key: const ValueKey('label-studio-preview'),
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+            color: colors.surfaceContainerLowest,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: colors.outlineVariant)),
+        child:
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 12,
+              runSpacing: 8,
+              children: [
+                Text('标签预览',
+                    style: Theme.of(context)
+                        .textTheme
+                        .titleMedium
+                        ?.copyWith(fontWeight: FontWeight.w600)),
+                Row(mainAxisSize: MainAxisSize.min, children: [
+                  TextButton.icon(
+                      key: const ValueKey('label-edit'),
+                      onPressed: enabled && !_editing
+                          ? () => setState(() => _editing = true)
+                          : null,
+                      icon: const Icon(Icons.edit_outlined, size: 18),
+                      label: const Text('编辑')),
+                  TextButton.icon(
+                      key: const ValueKey('label-lock'),
+                      onPressed: _editing
+                          ? () => setState(() => _editing = false)
+                          : null,
+                      icon: const Icon(Icons.lock_outline, size: 18),
+                      label: const Text('锁定')),
+                  const SizedBox(width: 4),
+                  Text(_editing ? '编辑中' : '已锁定',
+                      style: Theme.of(context)
+                          .textTheme
+                          .bodySmall
+                          ?.copyWith(color: colors.onSurfaceVariant)),
+                ])
+              ]),
+          const SizedBox(height: 20),
+          Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+              decoration: BoxDecoration(
+                  color: colors.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(14)),
+              child: preview == null
+                  ? const SizedBox(
+                      height: 180, child: Center(child: Text('暂无可预览标签')))
+                  : DesktopLabelPreview(
+                      batch: preview,
+                      group: math.min(_page, preview.groups - 1),
+                      onMove: enabled && _editing
+                          ? (id, delta) =>
+                              setState(() => _layout = _layout.move(id, delta))
+                          : null)),
+          const SizedBox(height: 16),
+          if (batch != null) ...[
+            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              IconButton(
+                  tooltip: '上一组',
+                  onPressed: _page > 0 && enabled
+                      ? () => setState(() => _page--)
+                      : null,
+                  icon: const Icon(Icons.chevron_left)),
+              Flexible(child: Text('第 ${_page + 1} / ${batch.groups} 组')),
+              IconButton(
+                  key: const ValueKey('label-next-preview'),
+                  tooltip: '下一组',
+                  onPressed: _page + 1 < batch.groups && enabled
+                      ? () => setState(() => _page++)
+                      : null,
+                  icon: const Icon(Icons.chevron_right))
+            ]),
+            const SizedBox(height: 8),
+            Text(
+                '本次 ${batch.groups}组 / ${batch.labelCount}张 · 接续编号 ${batch.nextNumber}',
+                textAlign: TextAlign.center,
+                style: Theme.of(context)
+                    .textTheme
+                    .bodyMedium
+                    ?.copyWith(color: colors.onSurfaceVariant)),
+          ] else
+            const Text('请输入有效组数、起始编号，不超过剩余箱数。'),
+        ]));
     return PopScope(
         canPop: !_busy,
         child: Dialog(
             insetPadding: const EdgeInsets.all(16),
+            backgroundColor: colors.surface,
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
             child: ConstrainedBox(
                 key: const ValueKey('order-label-panel'),
-                constraints: const BoxConstraints(maxWidth: 560),
-                child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(20),
-                    child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          const Text('双列订单标签',
-                              style: TextStyle(
-                                  fontSize: 20, fontWeight: FontWeight.bold)),
-                          const SizedBox(height: 12),
-                          DropdownButtonFormField<String>(
-                              key: ValueKey(
-                                  'label-product-${_product ?? "all"}'),
-                              initialValue: _product ?? '',
-                              isExpanded: true,
-                              decoration:
-                                  const InputDecoration(labelText: '产品'),
-                              items: [
-                                const DropdownMenuItem(
-                                    value: '', child: Text('全部')),
-                                for (final p in products)
-                                  DropdownMenuItem(value: p, child: Text(p))
-                              ],
-                              onChanged: _busy || _loading
-                                  ? null
-                                  : (v) => _selectProduct(v ?? '')),
-                          const SizedBox(height: 8),
-                          Text(
-                              '箱数 ${_order.boxes} · 标签数 ${_order.boxes} · 总组数 ${_order.totalGroups}'),
-                          const SizedBox(height: 12),
-                          Wrap(spacing: 12, runSpacing: 12, children: [
-                            field(_groups, 'label-groups', '本次组数'),
-                            field(_start, 'label-start', '起始编号（箱）'),
-                          ]),
-                          SwitchListTile(
-                              contentPadding: EdgeInsets.zero,
-                              key: const ValueKey('label-numbering'),
-                              title: const Text('数字编号'),
-                              value: _numbering,
-                              onChanged: _busy
-                                  ? null
-                                  : (v) {
-                                      _numbering = v;
-                                      _changed();
-                                    }),
-                          if (_product != null)
-                            SwitchListTile(
-                                key: const ValueKey('label-show-product'),
-                                contentPadding: EdgeInsets.zero,
-                                title: const Text('编号前显示产品码'),
-                                value: _showProduct,
-                                onChanged: _busy
-                                    ? null
-                                    : (v) {
-                                        _showProduct = v;
-                                        _changed();
-                                      }),
-                          DropdownButtonFormField<String>(
-                              key: ValueKey('label-layout-${_layout.name}'),
-                              initialValue: _layout.name,
-                              isExpanded: true,
-                              decoration:
-                                  const InputDecoration(labelText: '布局方案'),
-                              items: [
-                                const DropdownMenuItem(
-                                    value: '默认方案', child: Text('默认方案')),
-                                for (final scheme in _schemes)
-                                  DropdownMenuItem(
-                                      value: scheme.name,
-                                      child: Text(scheme.name))
-                              ],
-                              onChanged: _busy
-                                  ? null
-                                  : (name) => setState(() => _layout = name ==
-                                          '默认方案'
-                                      ? DesktopLabelLayout.defaults
-                                      : _schemes
-                                          .firstWhere((e) => e.name == name))),
-                          Wrap(spacing: 8, children: [
-                            TextButton(
-                                key: const ValueKey('label-save-layout'),
-                                onPressed: _busy ? null : _saveScheme,
-                                child: const Text('保存方案')),
-                            TextButton(
+                constraints:
+                    const BoxConstraints(maxWidth: 1120, maxHeight: 880),
+                child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                          padding: const EdgeInsets.fromLTRB(24, 20, 16, 16),
+                          child: Row(children: [
+                            Container(
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                    color: colors.primaryContainer,
+                                    borderRadius: BorderRadius.circular(12)),
+                                child: Icon(Icons.local_offer_outlined,
+                                    color: colors.onPrimaryContainer)),
+                            const SizedBox(width: 14),
+                            Expanded(
+                                child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                  Text('双列订单标签',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleLarge
+                                          ?.copyWith(
+                                              fontWeight: FontWeight.w700)),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                      '箱数 ${_order.boxes} · 标签数 ${_order.boxes} · 总组数 ${_order.totalGroups}',
+                                      style:
+                                          Theme.of(context).textTheme.bodySmall)
+                                ])),
+                            IconButton(
+                                tooltip: '关闭',
                                 onPressed: _busy
                                     ? null
-                                    : () => _saveScheme(asNew: true),
-                                child: const Text('另存方案'))
-                          ]),
-                          if (batch == null)
-                            const Text('请输入有效组数、起始编号，不超过剩余箱数。'),
-                          if (preview != null)
-                            DesktopLabelPreview(
-                                batch: preview,
-                                group: math.min(_page, preview.groups - 1),
-                                onMove: _busy
-                                    ? null
-                                    : (id, delta) => setState(() =>
-                                        _layout = _layout.move(id, delta))),
-                          if (batch != null) ...[
-                            Wrap(
-                                alignment: WrapAlignment.center,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                spacing: 8,
-                                children: [
-                                  IconButton(
-                                      tooltip: '上一组',
-                                      onPressed: _page > 0 && !_busy
-                                          ? () => setState(() => _page--)
-                                          : null,
-                                      icon: const Icon(Icons.chevron_left)),
-                                  Text('第 ${_page + 1} / ${batch.groups} 组'),
-                                  IconButton(
-                                      key: const ValueKey('label-next-preview'),
-                                      tooltip: '下一组',
-                                      onPressed:
-                                          _page + 1 < batch.groups && !_busy
-                                              ? () => setState(() => _page++)
-                                              : null,
-                                      icon: const Icon(Icons.chevron_right)),
-                                ]),
-                            Text(
-                                '本次 ${batch.groups}组 / ${batch.labelCount}张 · 接续编号 ${batch.nextNumber}'),
-                          ],
-                          const SizedBox(height: 12),
-                          DropdownButtonFormField<Printer>(
-                              key: const ValueKey('label-printers'),
-                              initialValue: _printer,
-                              isExpanded: true,
-                              decoration:
-                                  const InputDecoration(labelText: '选择打印机'),
-                              items: [
-                                for (final p in _printers)
-                                  DropdownMenuItem(
-                                      value: p,
-                                      child: Text(p.name,
-                                          overflow: TextOverflow.ellipsis))
-                              ],
-                              onChanged: _busy || _loading
-                                  ? null
-                                  : (p) => setState(() {
-                                        _printer = p;
-                                      })),
-                          if (!_loading && _printers.isEmpty)
-                            TextButton(
-                                onPressed: _busy
-                                    ? null
-                                    : () {
-                                        setState(() => _loading = true);
-                                        _load();
-                                      },
-                                child: const Text('重新读取打印机')),
-                          if (batch != null)
-                            Text('纸张 ${80 + batch.gapMm} × 30mm；每张40 × 30mm'),
-                          if (_notice != null)
-                            Padding(
-                                padding:
-                                    const EdgeInsets.symmetric(vertical: 8),
-                                child: SelectableText(_notice!)),
-                          if (_busy || _loading)
-                            const LinearProgressIndicator(),
-                          const SizedBox(height: 12),
-                          Wrap(
+                                    : () => Navigator.of(context).maybePop(),
+                                icon: const Icon(Icons.close))
+                          ])),
+                      const Divider(height: 1),
+                      Expanded(child: LayoutBuilder(builder: (context, bounds) {
+                        final wide = bounds.maxWidth - 40 >= 900 * scale;
+                        return SingleChildScrollView(
+                            key: const ValueKey('label-studio-scroll'),
+                            padding: const EdgeInsets.all(20),
+                            child: wide
+                                ? Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                        Expanded(child: canvas),
+                                        const SizedBox(width: 20),
+                                        SizedBox(
+                                            width: math.min(400, 288 * scale),
+                                            child: settings)
+                                      ])
+                                : Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                        canvas,
+                                        const SizedBox(height: 16),
+                                        settings
+                                      ]));
+                      })),
+                      if (_notice != null)
+                        Padding(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 24, vertical: 8),
+                            child: SelectableText(_notice!,
+                                style: Theme.of(context).textTheme.bodySmall)),
+                      SizedBox(
+                          height: 3,
+                          child: _busy || _loading
+                              ? const LinearProgressIndicator()
+                              : const SizedBox.shrink()),
+                      const Divider(height: 1),
+                      Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 20, vertical: 12),
+                          child: Wrap(
                               alignment: WrapAlignment.end,
-                              spacing: 8,
+                              spacing: 10,
                               runSpacing: 8,
                               children: [
-                                TextButton(
-                                    onPressed: _busy
-                                        ? null
-                                        : () =>
-                                            Navigator.of(context).maybePop(),
-                                    child: const Text('关闭')),
                                 OutlinedButton(
                                     onPressed:
                                         ready ? () => _previewPdf(batch) : null,
@@ -802,9 +974,15 @@ class _DesktopOrderLabelsDialogState extends State<DesktopOrderLabelsDialog> {
                                     onPressed: ready && _printer != null
                                         ? () => _send(batch)
                                         : null,
-                                    child: const Text('打印')),
-                              ]),
-                        ])))));
+                                    child: const Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(Icons.print_outlined, size: 18),
+                                          SizedBox(width: 8),
+                                          Text('打印')
+                                        ]))
+                              ])),
+                    ]))));
   }
 }
 
@@ -822,110 +1000,328 @@ Rect desktopLabelRect(DesktopLabelBatch batch, String key) {
   return r;
 }
 
-/// One editable group; no allocation of the full print batch for preview.
-class DesktopLabelPreview extends StatelessWidget {
+/// Only the left paper edits the shared physical layout.
+class DesktopLabelPreview extends StatefulWidget {
   const DesktopLabelPreview(
       {super.key, required this.batch, required this.group, this.onMove});
   final DesktopLabelBatch batch;
   final int group;
   final void Function(String, Offset)? onMove;
   @override
+  State<DesktopLabelPreview> createState() => _DesktopLabelPreviewState();
+}
+
+class _DesktopLabelPreviewState extends State<DesktopLabelPreview> {
+  String? active;
+  Offset? pointerStart;
+  Rect? dragOrigin;
+  double? guideX, guideY;
+  @override
+  void didUpdateWidget(DesktopLabelPreview oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.onMove == null ||
+        oldWidget.group != widget.group ||
+        oldWidget.batch.layout.name != widget.batch.layout.name) {
+      active = null;
+      pointerStart = null;
+      dragOrigin = null;
+      guideX = null;
+      guideY = null;
+    }
+  }
+
+  void finish() => setState(() {
+        pointerStart = null;
+        dragOrigin = null;
+        guideX = null;
+        guideY = null;
+      });
+
+  void move(String id, Offset raw, Size paper, {bool snap = true}) {
+    if (widget.onMove == null) return;
+    final current = desktopLabelRect(widget.batch, id);
+    final origin = dragOrigin ?? current;
+    var next = origin.shift(raw);
+    next = Rect.fromLTWH(next.left.clamp(.01, .99 - next.width),
+        next.top.clamp(.01, .99 - next.height), next.width, next.height);
+    double? x, y;
+    if (snap) {
+      final xs = <double>[.01, .5, .99], ys = <double>[.01, .5, .99];
+      for (final entry in desktopLabelTexts(
+              widget.batch, widget.batch.groupAt(widget.group).$1)
+          .entries) {
+        if (entry.key == id) continue;
+        final r = desktopLabelRect(widget.batch, entry.key);
+        xs.addAll([r.left, r.center.dx, r.right]);
+        ys.addAll([r.top, r.center.dy, r.bottom]);
+      }
+      (double, double?) axis(List<double> targets, List<double> anchors,
+          double threshold, double low, double high) {
+        var best = threshold;
+        var correction = 0.0;
+        double? guide;
+        for (final target in targets) {
+          for (final anchor in anchors) {
+            final d = target - anchor;
+            if (d.abs() <= best &&
+                low + d >= .01 - 1e-9 &&
+                high + d <= .99 + 1e-9) {
+              best = d.abs();
+              correction = d;
+              guide = target;
+            }
+          }
+        }
+        return (correction, guide);
+      }
+
+      final dx = axis(xs, [next.left, next.center.dx, next.right],
+          6 / paper.width, next.left, next.right);
+      final dy = axis(ys, [next.top, next.center.dy, next.bottom],
+          6 / paper.height, next.top, next.bottom);
+      next = next.shift(Offset(dx.$1, dy.$1));
+      x = dx.$2;
+      y = dy.$2;
+    }
+    widget.onMove!(id, next.topLeft - current.topLeft);
+    setState(() {
+      active = id;
+      guideX = x;
+      guideY = y;
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final pair = batch.groupAt(group);
-    Widget label(int? number, int side) => Expanded(
-        child: number == null
-            ? const SizedBox.shrink()
-            : LayoutBuilder(builder: (context, bounds) {
-                final width = bounds.maxWidth, height = width * .75;
-                return Container(
+    final pair = widget.batch.groupAt(widget.group);
+    final colors = Theme.of(context).colorScheme;
+    Widget label(int? number, int side) =>
+        Expanded(child: LayoutBuilder(builder: (context, bounds) {
+          final width = bounds.maxWidth, height = width * .75;
+          final editable = side == 0 && widget.onMove != null;
+          return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Text(side == 0 ? '左侧标签' : '同步预览',
+                        style: Theme.of(context).textTheme.bodySmall,
+                        textAlign: TextAlign.center)),
+                SizedBox(
+                    key: ValueKey('label-paper-$side'),
                     height: height,
-                    decoration: BoxDecoration(
-                        border:
-                            Border.all(color: Theme.of(context).dividerColor)),
-                    child: Stack(children: [
-                      for (final e in desktopLabelTexts(batch, number).entries)
-                        (() {
-                          final r = desktopLabelRect(batch, e.key);
-                          return Positioned(
-                              left: r.left * width,
-                              top: r.top * height,
-                              width: r.width * width,
-                              height: r.height * height,
-                              child: MouseRegion(
-                                  cursor: onMove == null
-                                      ? SystemMouseCursors.basic
-                                      : SystemMouseCursors.move,
-                                  child: GestureDetector(
-                                      key: ValueKey(
-                                          'label-element-$side-${e.key}'),
-                                      behavior: HitTestBehavior.opaque,
-                                      onPanUpdate: onMove == null
-                                          ? null
-                                          : (d) => onMove!(
-                                              e.key,
-                                              Offset(d.delta.dx / width,
-                                                  d.delta.dy / height)),
-                                      child:
-                                          LayoutBuilder(builder: (context, b) {
-                                        var size = (e.key == 'merchant'
-                                                ? 11.0
-                                                : e.key == 'warehouse'
-                                                    ? 9.0
-                                                    : 7.0) *
-                                            width /
-                                            (40 * PdfPageFormat.mm);
-                                        final scaler =
-                                            MediaQuery.textScalerOf(context);
-                                        for (; size > 4; size -= .25) {
-                                          final painter = TextPainter(
-                                              text: TextSpan(
-                                                  text: e.value,
-                                                  style: DefaultTextStyle.of(
-                                                          context)
-                                                      .style
-                                                      .copyWith(
-                                                          fontSize: size,
-                                                          height: 1,
-                                                          fontWeight: e.key ==
-                                                                  'merchant'
-                                                              ? FontWeight.bold
-                                                              : FontWeight
-                                                                  .normal)),
-                                              textDirection: TextDirection.ltr,
-                                              textScaler: scaler)
-                                            ..layout(maxWidth: b.maxWidth);
-                                          final fits =
-                                              painter.height <= b.maxHeight;
-                                          painter.dispose();
-                                          if (fits) break;
-                                        }
-                                        return Center(
-                                            child: Text(e.value,
-                                                textAlign: TextAlign.center,
-                                                style:
-                                                    DefaultTextStyle.of(context)
-                                                        .style
-                                                        .copyWith(
-                                                            fontSize: size,
-                                                            height: 1,
-                                                            fontWeight: e.key ==
-                                                                    'merchant'
-                                                                ? FontWeight
-                                                                    .bold
-                                                                : FontWeight
-                                                                    .normal)));
-                                      }))));
-                        })()
-                    ]));
-              }));
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      const Text('标签预览 · 拖动文字调整位置'),
-      const SizedBox(height: 8),
-      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        label(pair.$1, 0),
-        const SizedBox(width: 8),
-        label(pair.$2, 1)
-      ])
+                    child: DecoratedBox(
+                        decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(3),
+                            border: Border.all(
+                                color: editable
+                                    ? colors.primary
+                                    : colors.outlineVariant),
+                            boxShadow: [
+                              BoxShadow(
+                                  color: Colors.black.withValues(alpha: .06),
+                                  blurRadius: 12,
+                                  offset: const Offset(0, 4))
+                            ]),
+                        child: number == null
+                            ? const Center(
+                                child: Text('空白',
+                                    style: TextStyle(color: Colors.black54)))
+                            : DefaultTextStyle.merge(
+                                style: const TextStyle(color: Colors.black),
+                                child: Stack(
+                                    clipBehavior: Clip.hardEdge,
+                                    children: [
+                                      for (final e in desktopLabelTexts(
+                                              widget.batch, number)
+                                          .entries
+                                          .where((e) =>
+                                              !widget
+                                                  .batch.layout.footerGrouped ||
+                                              e.key != 'waybill'))
+                                        (() {
+                                          final r = desktopLabelRect(
+                                              widget.batch, e.key);
+                                          return Positioned(
+                                              left: r.left * width,
+                                              top: r.top * height,
+                                              width: r.width * width,
+                                              height: r.height * height,
+                                              child: Focus(
+                                                  canRequestFocus: editable,
+                                                  onKeyEvent: (node, event) {
+                                                    if (!editable ||
+                                                        event is! KeyDownEvent &&
+                                                            event
+                                                                is! KeyRepeatEvent) {
+                                                      return KeyEventResult
+                                                          .ignored;
+                                                    }
+                                                    final delta = switch (
+                                                        event.logicalKey) {
+                                                      LogicalKeyboardKey
+                                                            .arrowLeft =>
+                                                        const Offset(-1, 0),
+                                                      LogicalKeyboardKey
+                                                            .arrowRight =>
+                                                        const Offset(1, 0),
+                                                      LogicalKeyboardKey
+                                                            .arrowUp =>
+                                                        const Offset(0, -1),
+                                                      LogicalKeyboardKey
+                                                            .arrowDown =>
+                                                        const Offset(0, 1),
+                                                      _ => null
+                                                    };
+                                                    if (delta == null) {
+                                                      return KeyEventResult
+                                                          .ignored;
+                                                    }
+                                                    final step =
+                                                        HardwareKeyboard
+                                                                .instance
+                                                                .isShiftPressed
+                                                            ? 5
+                                                            : 1;
+                                                    move(
+                                                        e.key,
+                                                        Offset(
+                                                            delta.dx *
+                                                                step /
+                                                                width,
+                                                            delta.dy *
+                                                                step /
+                                                                height),
+                                                        Size(width, height),
+                                                        snap: false);
+                                                    return KeyEventResult
+                                                        .handled;
+                                                  },
+                                                  onFocusChange: (focused) {
+                                                    if (focused) {
+                                                      setState(
+                                                          () => active = e.key);
+                                                    }
+                                                  },
+                                                  child: Builder(
+                                                      builder: (c) =>
+                                                          MouseRegion(
+                                                              cursor: editable
+                                                                  ? SystemMouseCursors
+                                                                      .move
+                                                                  : SystemMouseCursors
+                                                                      .basic,
+                                                              child:
+                                                                  GestureDetector(
+                                                                      key: ValueKey(
+                                                                          'label-element-$side-${e.key}'),
+                                                                      behavior:
+                                                                          HitTestBehavior
+                                                                              .opaque,
+                                                                      dragStartBehavior:
+                                                                          DragStartBehavior
+                                                                              .down,
+                                                                      onTap: editable
+                                                                          ? () => Focus.of(c)
+                                                                              .requestFocus()
+                                                                          : null,
+                                                                      onPanStart:
+                                                                          editable
+                                                                              ? (d) {
+                                                                                  pointerStart = d.globalPosition;
+                                                                                  dragOrigin = r;
+                                                                                  setState(() => active = e.key);
+                                                                                }
+                                                                              : null,
+                                                                      onPanUpdate:
+                                                                          editable
+                                                                              ? (d) {
+                                                                                  final delta = d.globalPosition - pointerStart!;
+                                                                                  move(e.key, Offset(delta.dx / width, delta.dy / height), Size(width, height));
+                                                                                }
+                                                                              : null,
+                                                                      onPanEnd: editable
+                                                                          ? (_) =>
+                                                                              finish()
+                                                                          : null,
+                                                                      onPanCancel: editable
+                                                                          ? finish
+                                                                          : null,
+                                                                      child: DecoratedBox(
+                                                                          decoration: BoxDecoration(border: editable && active == e.key ? Border.all(color: colors.primary) : null),
+                                                                          child: LayoutBuilder(builder: (context, b) {
+                                                                            var size = (e.key == 'merchant'
+                                                                                    ? 11.0
+                                                                                    : e.key == 'warehouse'
+                                                                                        ? 9.0
+                                                                                        : 7.0) *
+                                                                                width /
+                                                                                (40 * PdfPageFormat.mm);
+                                                                            if (widget.batch.layout.footerGrouped &&
+                                                                                e.key == 'brand') {
+                                                                              final gap = width * .05;
+                                                                              final style = DefaultTextStyle.of(context).style.copyWith(height: 1);
+                                                                              final scaler = MediaQuery.textScalerOf(context);
+                                                                              for (; size > 4; size -= .25) {
+                                                                                final painter = TextPainter(text: TextSpan(text: e.value + widget.batch.order.waybill, style: style.copyWith(fontSize: size)), textDirection: TextDirection.ltr, textScaler: scaler)..layout();
+                                                                                final fits = painter.width + gap <= b.maxWidth && painter.height <= b.maxHeight;
+                                                                                painter.dispose();
+                                                                                if (fits) break;
+                                                                              }
+                                                                              return Center(
+                                                                                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                                                                Text(e.value, style: style.copyWith(fontSize: size)),
+                                                                                SizedBox(width: gap),
+                                                                                Text(widget.batch.order.waybill, style: style.copyWith(fontSize: size))
+                                                                              ]));
+                                                                            }
+                                                                            final scaler =
+                                                                                MediaQuery.textScalerOf(context);
+                                                                            final style =
+                                                                                DefaultTextStyle.of(context).style.copyWith(height: 1, fontWeight: e.key == 'merchant' ? FontWeight.bold : FontWeight.normal);
+                                                                            for (;
+                                                                                size > 4;
+                                                                                size -= .25) {
+                                                                              final painter = TextPainter(text: TextSpan(text: e.value, style: style.copyWith(fontSize: size)), textDirection: TextDirection.ltr, textScaler: scaler)..layout(maxWidth: b.maxWidth);
+                                                                              final fits = painter.height <= b.maxHeight;
+                                                                              painter.dispose();
+                                                                              if (fits) {
+                                                                                break;
+                                                                              }
+                                                                            }
+                                                                            return Center(child: Text(e.value, textAlign: TextAlign.center, style: style.copyWith(fontSize: size)));
+                                                                          })))))));
+                                        })(),
+                                      if (editable && guideX != null)
+                                        Positioned(
+                                            left: guideX! * width,
+                                            top: 0,
+                                            bottom: 0,
+                                            child: IgnorePointer(
+                                                child: Container(
+                                                    key: const ValueKey(
+                                                        'label-guide-x'),
+                                                    width: 1,
+                                                    color: colors.primary))),
+                                      if (editable && guideY != null)
+                                        Positioned(
+                                            top: guideY! * height,
+                                            left: 0,
+                                            right: 0,
+                                            child: IgnorePointer(
+                                                child: Container(
+                                                    key: const ValueKey(
+                                                        'label-guide-y'),
+                                                    height: 1,
+                                                    color: colors.primary))),
+                                    ])))),
+              ]);
+        }));
+    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      label(pair.$1, 0),
+      const SizedBox(width: 16),
+      label(pair.$2, 1)
     ]);
   }
 }
