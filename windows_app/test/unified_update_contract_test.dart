@@ -112,7 +112,8 @@ void main() {
     await expectLater(service.check(), throwsA(isA<SocketException>()));
     expect(calls, hasLength(1));
     expect(calls.single.host, 'githubproxy.cc');
-    expect(calls.single.path, contains('/repos/Booyong/JIEMEI/releases'));
+    expect(calls.single.path,
+        contains('/Booyong/JIEMEI/main/windows-update.json'));
     expect(selectWindowsRelease([release('4.7.99')]), isNotNull);
     print(
         'CHANNEL_CURRENT Windows=Booyong/JIEMEI injectedFirstSourceCalls=1 thisTaskChangedChannel=false');

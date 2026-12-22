@@ -35,7 +35,7 @@ void main() {
         lineStore: MemoryDesktopStore(),
         jsonLoader: (uri) async {
           calls.add(uri);
-          if (uri.host != 'githubcdn.com') {
+          if (uri.host != 'download.githubcdn.com') {
             throw const SocketException('failed');
           }
           return [release('4.7.42')];
@@ -47,13 +47,14 @@ void main() {
     await expectLater(s.check(), throwsA(isA<Exception>()));
     await s.setLine('https://githubcdn.com/');
     expect((await s.check())!.version, '4.7.42');
-    expect(calls.map((x) => x.host), ['api.github.com', 'githubcdn.com']);
+    expect(
+        calls.map((x) => x.host), ['api.github.com', 'download.githubcdn.com']);
     await s.setLines(const [
       WindowsUpdateLine(
           id: 'only', name: '唯一', prefix: 'https://githubcdn.com/')
     ]);
     expect(s.routes(Uri.parse('https://github.com/a.zip')).map((x) => x.host),
-        ['githubcdn.com']);
+        ['download.githubcdn.com']);
   });
   testWidgets('manager edits deletes and drag sorts builtin rows', (t) async {
     final store = MemoryDesktopStore();

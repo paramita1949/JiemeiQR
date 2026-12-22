@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:qrscan_windows/shared/platform/app_storage_paths.dart';
 import 'windows_version.dart';
 import 'windows_update_installer.dart';
+import 'windows_update_sources.dart';
 import 'package:qrscan_windows/features/desktop/desktop_preferences.dart';
 
 class WindowsRelease {
@@ -95,6 +96,11 @@ class WindowsUpdateLine {
   Map<String, String> toJson() => {'id': id, 'name': name, 'prefix': prefix};
 }
 
+class WindowsSourceProbe {
+  const WindowsSourceProbe(this.version, this.host);
+  final String version, host;
+}
+
 class WindowsUpdateCancelled implements Exception {
   const WindowsUpdateCancelled();
   @override
@@ -129,6 +135,7 @@ class WindowsUpdateService {
       this.openExternal,
       this.clientFactory,
       this.jsonLoader,
+      this.sourceTextLoader,
       this.lineStore,
       this.installPackage,
       this.quitApplication,
@@ -139,6 +146,7 @@ class WindowsUpdateService {
   final Future<void> Function(String)? openExternal;
   final HttpClient Function()? clientFactory;
   final Future<List<dynamic>> Function(Uri)? jsonLoader;
+  final Future<String> Function(Uri)? sourceTextLoader;
   final DesktopPreferenceStore? lineStore;
   final Duration downloadTimeout;
   final Future<void> Function(File, String, String)? installPackage;
@@ -167,6 +175,7 @@ class WindowsUpdateService {
   String? lastRoute;
   String? lastCheckRoute, lastDownloadRoute, activeDownloadRoute;
   bool _linesLoaded = false;
+  String? _resolvedSource, _resolvedFor;
   _DownloadOperation? _downloadOperation;
   void cancelDownload() {
     _downloadOperation?.cancel();
@@ -241,6 +250,7 @@ class WindowsUpdateService {
         jsonEncode(
             {'version': 2, 'lines': next.map((x) => x.toJson()).toList()}));
     _lines = next;
+    _resolvedSource = _resolvedFor = null;
     _linesLoaded = true;
   }
 
@@ -269,13 +279,11 @@ class WindowsUpdateService {
   }
 
   List<Uri> routes(Uri official) {
-    if (!['api.github.com', 'github.com'].contains(official.host)) {
+    if (!['api.github.com', 'github.com', 'raw.githubusercontent.com']
+        .contains(official.host)) {
       return [official];
     }
-    return [
-      for (final x in _lines)
-        x.prefix.isEmpty ? official : Uri.parse('${x.prefix}$official')
-    ];
+    return [for (final x in _lines) windowsSourceRoute(x.prefix, official)];
   }
 
   Future<WindowsRelease?> check() async {
@@ -285,13 +293,118 @@ class WindowsUpdateService {
       return selectWindowsRelease(await releaseLoader!());
     }
     await loadLines();
-    final base = routes(Uri.https('api.github.com',
-        '/repos/Booyong/JIEMEI/releases', {'per_page': '20'})).first;
+    final prefix = await _resolveSource();
+    final official = windowsSourceUsesChannel(selectedPrefix)
+        ? Uri.parse(windowsChannelUrl).replace(queryParameters: {
+            'current': currentVersion,
+            't': '${DateTime.now().millisecondsSinceEpoch ~/ 60000}'
+          })
+        : Uri.https('api.github.com', '/repos/Booyong/JIEMEI/releases',
+            {'per_page': '20'});
+    final base = windowsSourceRoute(prefix, official);
     final data = await _getReleases(base).timeout(const Duration(seconds: 14));
     final result = selectWindowsRelease(data);
     if (result == null) throw const FormatException('当前源未返回有效Windows发布，请换源重试');
     lastRoute = lastCheckRoute = base.host;
     return result;
+  }
+
+  Future<String> _resolveSource() async {
+    final selected = selectedPrefix;
+    if (_resolvedFor == selected && _resolvedSource != null) {
+      return _resolvedSource!;
+    }
+    final resolved = await resolveWindowsSource(
+        selected, sourceTextLoader ?? _readSourceText);
+    // A selection may change while the station is loading.
+    if (selected != selectedPrefix) {
+      throw const WindowsUpdateCancelled();
+    }
+    _resolvedFor = selected;
+    return _resolvedSource = resolved;
+  }
+
+  /// Test a draft line without changing priority or downloading a whole ZIP.
+  Future<WindowsSourceProbe> probeLine(WindowsUpdateLine line) async {
+    final probe = WindowsUpdateService(
+        currentVersion: currentVersion,
+        clientFactory: clientFactory,
+        jsonLoader: jsonLoader,
+        sourceTextLoader: sourceTextLoader)
+      .._lines = _validateLines([line])
+      .._linesLoaded = true;
+    final release = await probe.check();
+    if (release == null || release.digest == null) {
+      throw const FormatException('版本信息缺少官方校验值');
+    }
+    final prefix = await probe._resolveSource();
+    final uri = windowsSourceRoute(prefix, release.url);
+    final client = (clientFactory?.call() ?? HttpClient())
+      ..connectionTimeout = const Duration(seconds: 8);
+    final deadline =
+        Timer(const Duration(seconds: 18), () => client.close(force: true));
+    try {
+      final request = await client.getUrl(uri);
+      request.headers.set('User-Agent', 'JiemeiQR-Windows/$currentVersion');
+      request.headers.set('Range', 'bytes=0-511');
+      final response = await request.close();
+      if (response.statusCode != 200 && response.statusCode != 206) {
+        throw HttpException('下载检测失败：HTTP ${response.statusCode}');
+      }
+      final range = response.headers.value('content-range');
+      if (response.statusCode == 206 &&
+          range != null &&
+          range != 'bytes 0-511/${release.size}') {
+        throw const FormatException('下载检测返回了错误的文件范围');
+      }
+      if (response.statusCode == 200 &&
+          response.contentLength >= 0 &&
+          response.contentLength != release.size) {
+        throw const FormatException('下载检测返回的文件大小不符');
+      }
+      final start = <int>[];
+      await for (final part in response) {
+        start.addAll(part.take(4 - start.length));
+        if (start.length == 4) break;
+      }
+      if (start.length != 4 ||
+          start[0] != 80 ||
+          start[1] != 75 ||
+          start[2] != 3 ||
+          start[3] != 4) {
+        throw const FormatException('下载源未返回ZIP更新包，可能返回了网页');
+      }
+      return WindowsSourceProbe(release.version, uri.host);
+    } finally {
+      deadline.cancel();
+      client.close(force: true);
+    }
+  }
+
+  Future<String> _readSourceText(Uri uri) async {
+    final client = (clientFactory?.call() ?? HttpClient())
+      ..connectionTimeout = const Duration(seconds: 8);
+    final deadline =
+        Timer(const Duration(seconds: 12), () => client.close(force: true));
+    try {
+      final request = await client.getUrl(uri);
+      request.headers.set('User-Agent', 'JiemeiQR-Windows/$currentVersion');
+      final response = await request.close();
+      if (response.statusCode != 200) {
+        throw HttpException('聚合节点读取失败：HTTP ${response.statusCode}');
+      }
+      final bytes = <int>[];
+      await for (final part in response) {
+        bytes.addAll(part);
+        if (bytes.length > 1048576) {
+          throw const FormatException('聚合站信息过大');
+        }
+      }
+      return utf8.decode(bytes);
+    } finally {
+      deadline.cancel();
+      client.close(force: true);
+    }
   }
 
   Future<List<dynamic>> _getReleases(Uri first) async {
@@ -309,19 +422,30 @@ class WindowsUpdateService {
                 queryParameters: {...first.queryParameters, 'page': '$page'}));
         request.headers.set('User-Agent', 'JiemeiQR-Windows/$currentVersion');
         request.headers.set('Accept', 'application/vnd.github+json');
+        request.headers.set('Cache-Control', 'no-cache');
         final response =
             await request.close().timeout(const Duration(seconds: 20));
         if (response.statusCode != 200) {
-          throw HttpException('检查失败：HTTP ${response.statusCode}');
+          throw HttpException(response.statusCode == 403
+              ? '版本接口被限流或拒绝访问，请稍后重试或手动换源'
+              : '检查失败：HTTP ${response.statusCode}');
         }
         final chunks =
             await response.timeout(const Duration(seconds: 20)).toList();
         final bytes = chunks.expand((c) => c).toList();
         if (bytes.length > 4194304) throw const FormatException('更新信息过大');
-        final data = jsonDecode(utf8.decode(bytes));
+        final text = utf8.decode(bytes);
+        if (text.trimLeft().startsWith('<')) {
+          throw const FormatException('版本接口返回了网页，不是更新信息');
+        }
+        final data = jsonDecode(text);
         if (data is! List) throw const FormatException('更新信息无效');
         releases.addAll(data);
-        if (selectWindowsRelease(data) != null || data.length < 20) break;
+        if (first.toString().contains('windows-update.json') ||
+            selectWindowsRelease(data) != null ||
+            data.length < 20) {
+          break;
+        }
       }
       return releases;
     } finally {
@@ -340,7 +464,11 @@ class WindowsUpdateService {
       // Cancellation also owns the asynchronous preference-loading phase.
       await operation.wait(loadLines());
       operation.ensureActive();
-      final uri = routes(release.url).first;
+      final prefix = await operation.wait(_resolveSource());
+      final uri = ['github.com', 'api.github.com', 'raw.githubusercontent.com']
+              .contains(release.url.host)
+          ? windowsSourceRoute(prefix, release.url)
+          : release.url;
       if (uri.host != release.url.host && release.digest == null) {
         throw const FormatException('缺少官方SHA256，不能通过加速源下载');
       }
@@ -374,6 +502,7 @@ class WindowsUpdateService {
     try {
       operation.ensureActive();
       final request = await operation.wait(client.getUrl(uri));
+      request.headers.set('User-Agent', 'JiemeiQR-Windows/$currentVersion');
       final response = await operation
           .wait(request.close())
           .timeout(const Duration(seconds: 30));
@@ -476,8 +605,14 @@ class WindowsUpdateController extends ChangeNotifier {
         release = next;
         error = next == null ? '尚未找到可用的电脑版更新包' : null;
       }
-    } catch (_) {
-      if (!_disposed) error = '检查更新失败，请检查网络后重试';
+    } catch (e) {
+      if (!_disposed) {
+        error = e is FormatException
+            ? e.message
+            : e is HttpException
+                ? e.message
+                : '检查更新失败，请检查网络后重试';
+      }
     } finally {
       if (!_disposed) {
         checking = false;
@@ -718,6 +853,32 @@ class _WindowsUpdateLinesDialogState extends State<WindowsUpdateLinesDialog> {
   late final List<WindowsUpdateLine> draft = widget.service.lines.toList();
   bool saving = false;
   String? error;
+  String? testing;
+  final tested = <String, String>{};
+  Future<void> testLine(WindowsUpdateLine line) async {
+    setState(() {
+      testing = line.id;
+      tested.remove(line.id);
+    });
+    try {
+      final result = await widget.service.probeLine(line);
+      if (mounted) {
+        setState(() =>
+            tested[line.id] = '检测通过 · ${result.version} · ${result.host}');
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => tested[line.id] = e is FormatException
+            ? e.message
+            : e is HttpException
+                ? e.message
+                : '检测失败，请稍后重试');
+      }
+    } finally {
+      if (mounted) setState(() => testing = null);
+    }
+  }
+
   void reorder(int from, int to) => setState(() {
         if (to > from) to--;
         draft.insert(to, draft.removeAt(from));
@@ -779,6 +940,7 @@ class _WindowsUpdateLinesDialogState extends State<WindowsUpdateLinesDialog> {
     prefix.dispose();
     if (result != null && mounted) {
       setState(() {
+        tested.remove(result.id);
         final i = draft.indexWhere((x) => x.id == result.id);
         if (i < 0) {
           draft.add(result);
@@ -806,7 +968,10 @@ class _WindowsUpdateLinesDialogState extends State<WindowsUpdateLinesDialog> {
                   child: const Text('删除'))
             ]));
     if (mounted && yes == true) {
-      setState(() => draft.removeWhere((x) => x.id == line.id));
+      setState(() {
+        tested.remove(line.id);
+        draft.removeWhere((x) => x.id == line.id);
+      });
     }
   }
 
@@ -822,7 +987,7 @@ class _WindowsUpdateLinesDialogState extends State<WindowsUpdateLinesDialog> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Row(children: [
-                      const Expanded(child: Text('从上到下依次尝试')),
+                      const Expanded(child: Text('使用排序第一源，失败时手动换源')),
                       IconButton(
                           key: const ValueKey('line-add'),
                           tooltip: '添加线路',
@@ -860,14 +1025,35 @@ class _WindowsUpdateLinesDialogState extends State<WindowsUpdateLinesDialog> {
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis),
                                       subtitle: Text(
-                                          line.prefix.isEmpty
-                                              ? 'GitHub直连'
-                                              : line.prefix,
-                                          maxLines: 1,
+                                          tested[line.id] ??
+                                              (line.prefix.isEmpty
+                                                  ? 'GitHub直连'
+                                                  : line.prefix),
+                                          maxLines: tested.containsKey(line.id)
+                                              ? 2
+                                              : 1,
                                           overflow: TextOverflow.ellipsis),
                                       trailing: Row(
                                           mainAxisSize: MainAxisSize.min,
                                           children: [
+                                            IconButton(
+                                                key: ValueKey(
+                                                    'line-test-${line.id}'),
+                                                tooltip: '检测线路',
+                                                onPressed:
+                                                    saving || testing != null
+                                                        ? null
+                                                        : () => testLine(line),
+                                                icon: testing == line.id
+                                                    ? const SizedBox(
+                                                        width: 18,
+                                                        height: 18,
+                                                        child:
+                                                            CircularProgressIndicator(
+                                                                strokeWidth: 2))
+                                                    : const Icon(
+                                                        Icons.network_check,
+                                                        size: 18)),
                                             IconButton(
                                                 tooltip: '上移线路',
                                                 onPressed: saving || i == 0

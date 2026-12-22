@@ -49,6 +49,7 @@ jobs:
           test/desktop_label_footer_test.dart test/desktop_monthly_sticky_test.dart
           test/desktop_order_polish_test.dart test/desktop_order_labels_test.dart
           test/desktop_monthly_report_test.dart
+          test/windows_update_source_adapters_test.dart test/windows_update_source_probe_test.dart
           test/desktop_workspace_polish_test.dart test/desktop_workspace_polish_matrix_test.dart
           test/desktop_ui_refinement_test.dart test/desktop_calendar_floating_matrix_test.dart
       - name: Windows release build
@@ -81,3 +82,5 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Windows release notes update failed' }
           gh release upload $tag $releaseZip --clobber
           if ($LASTEXITCODE -ne 0) { throw 'Windows release asset upload failed' }
+          python ../tool/publish_windows_channel.py --out ../windows-output/windows-update.json
+          if ($LASTEXITCODE -ne 0) { throw 'Windows release channel publication failed' }

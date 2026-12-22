@@ -45,7 +45,7 @@ void main() {
     print(
         'CHECK_FAST elapsedMs=${watch.elapsedMilliseconds} calls=${calls.map((u) => u.host).join(",")}');
     expect(calls.single.host, 'githubproxy.cc');
-    expect(calls.single.queryParameters['per_page'], '20');
+    expect(calls.single.path, contains('windows-update.json'));
     expect(watch.elapsed, lessThan(const Duration(milliseconds: 200)));
     expect(s.lastCheckRoute, 'githubproxy.cc');
     expect(s.routes(Uri.parse('https://github.com/a.zip')).first.host,
@@ -102,6 +102,7 @@ void main() {
     final s = WindowsUpdateService(
         lineStore: MemoryDesktopStore(),
         clientFactory: () => RoutedClient(server.port));
+    await s.setLine('https://api-proxy.example/');
     try {
       expect((await s.check())!.version, '4.7.47');
       expect(pages, [null, '2']);

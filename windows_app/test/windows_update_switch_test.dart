@@ -26,7 +26,13 @@ void main() {
       await reopened.loadLines();
       final paths = reopened.routes(Uri.parse(
           'https://github.com/Booyong/JIEMEI/releases/download/windows-v4.7.42/Jiemei-Windows-v4.7.42-x64.zip'));
-      expect(paths.first.toString(), startsWith(prefix));
+      if (prefix == 'https://githubcdn.com/') {
+        expect(paths.first.host, 'download.githubcdn.com');
+        expect(paths.first.queryParameters['url'],
+            contains('github.com/Booyong/JIEMEI/'));
+      } else {
+        expect(paths.first.toString(), startsWith(prefix));
+      }
       expect(paths.last.host, 'github.com');
       expect(paths.map((p) => p.toString()).toSet().length, paths.length);
     }
@@ -40,7 +46,7 @@ void main() {
         lineStore: MemoryDesktopStore(),
         jsonLoader: (uri) async {
           calls.add(uri);
-          if (uri.host == 'githubcdn.com') {
+          if (uri.host == 'download.githubcdn.com') {
             throw const SocketException('failed');
           }
           return [release('4.7.42')];
@@ -49,8 +55,8 @@ void main() {
     await expectLater(service.check(), throwsA(isA<Exception>()));
     await service.setLine('https://githubproxy.cc/');
     expect((await service.check())!.version, '4.7.42');
-    expect(
-        calls.map((p) => p.host).toList(), ['githubcdn.com', 'githubproxy.cc']);
+    expect(calls.map((p) => p.host).toList(),
+        ['download.githubcdn.com', 'githubproxy.cc']);
     print(
         'ROUTE_FALLBACK selected=githubcdn.com fallback=githubproxy.cc noEarlyDirect=true');
   });
@@ -79,7 +85,11 @@ void main() {
       final next = WindowsUpdateService(lineStore: store);
       await next.loadLines();
       expect(next.selectedPrefix, prefix);
-      expect(calls.last.host, Uri.parse(prefix).host);
+      expect(
+          calls.last.host,
+          prefix == 'https://githubcdn.com/'
+              ? 'download.githubcdn.com'
+              : Uri.parse(prefix).host);
     }
     print('DIALOG_LINE_PICKER choices=5 saved=true checkUsesSelected=true');
     await t.pumpWidget(const SizedBox.shrink());

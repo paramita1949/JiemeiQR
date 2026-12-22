@@ -24,7 +24,7 @@ void main() {
     final result = await service.check();
     expect(result!.version, '4.7.41');
     expect(calls.first.host, 'githubproxy.cc');
-    expect(calls.last.host, 'githubcdn.com');
+    expect(calls.last.host, 'download.githubcdn.com');
     await service.setLine('https://my-proxy.example/');
     final next = WindowsUpdateService(lineStore: store);
     await next.loadLines();
