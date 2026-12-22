@@ -58,7 +58,7 @@ void main() {
     final release = WindowsRelease(
         version: '4.7.41',
         notes: '',
-        page: Uri.parse('https://github.com/paramita1949/JiemeiQR'),
+        page: Uri.parse('https://github.com/Booyong/JIEMEI'),
         url: Uri.parse('http://127.0.0.1:${server.port}/slow'),
         name: 'test.zip',
         size: 10000);

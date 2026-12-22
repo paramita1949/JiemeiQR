@@ -157,7 +157,7 @@ void main() {
     await settle();
     await shot('finished-inventory-detail');
     expect(collection.active.task.inventoryRange, range);
-    expect(find.textContaining('历史占用与冻结未记录'), findsOneWidget);
+    expect(find.textContaining('历史占用与冻结未记录'), findsNothing);
     await t.tap(find.byKey(const ValueKey('desktop-nav-calendar')));
     await settle();
     await shot('outbound-calendar');

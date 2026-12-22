@@ -62,7 +62,7 @@ void main() {
       final info = WindowsRelease(
           version: '4.7.47',
           notes: '',
-          page: Uri.parse('https://github.com/paramita1949/JiemeiQR'),
+          page: Uri.parse('https://github.com/Booyong/JIEMEI'),
           url: Uri.parse('http://127.0.0.1:${server.port}/update.zip'),
           name: 'new.zip',
           size: 100000);
@@ -150,9 +150,9 @@ void main() {
     final info = WindowsRelease(
         version: '4.7.47',
         notes: '',
-        page: Uri.parse('https://github.com/paramita1949/JiemeiQR'),
+        page: Uri.parse('https://github.com/Booyong/JIEMEI'),
         url: Uri.parse(
-            'https://github.com/paramita1949/JiemeiQR/releases/download/windows-v4.7.47/package.zip'),
+            'https://github.com/Booyong/JIEMEI/releases/download/windows-v4.7.47/package.zip'),
         name: 'package.zip',
         size: bytes.length,
         digest: 'sha256:${sha256.convert(bytes)}');

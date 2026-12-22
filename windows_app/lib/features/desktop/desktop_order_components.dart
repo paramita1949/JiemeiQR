@@ -1,5 +1,61 @@
 import 'package:flutter/material.dart';
+import 'dart:math' as math;
+import 'package:qrscan_windows/data/daos/order_dao.dart';
 import 'package:qrscan_windows/shared/utils/board_calculator.dart';
+
+double desktopOrderColumnWidth(BuildContext context, Iterable<String> values,
+    {double minimum = 80,
+    double maximum = double.infinity,
+    double fontSize = 16}) {
+  var width = minimum;
+  for (final value in values) {
+    final painter = TextPainter(
+        text: TextSpan(
+            text: value,
+            style: DefaultTextStyle.of(context)
+                .style
+                .copyWith(fontSize: fontSize, fontWeight: FontWeight.w700)),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context))
+      ..layout();
+    width = math.max(width, painter.width + 24);
+    painter.dispose();
+  }
+  return math.min(width, maximum);
+}
+
+class DesktopPickingProgress extends StatelessWidget {
+  const DesktopPickingProgress({super.key, required this.detail});
+  final OrderDetail detail;
+  @override
+  Widget build(BuildContext context) {
+    final total = detail.lines.length;
+    final picked = detail.lines.where((l) => l.item.isPicked).length;
+    final state = total == 0
+        ? '暂无明细'
+        : picked == 0
+            ? '待拣货'
+            : picked == total
+                ? '拣货完成'
+                : '拣货中';
+    return Semantics(
+        label: '拣货进度',
+        value: '$state，$picked / $total 项',
+        child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('$state · 拣货 $picked / $total 项',
+                  key: const ValueKey('desktop-picking-state')),
+              const SizedBox(height: 6),
+              LinearProgressIndicator(
+                  key: const ValueKey('desktop-picking-progress'),
+                  value: total == 0 ? 0 : picked / total,
+                  minHeight: 6,
+                  borderRadius: BorderRadius.circular(3))
+            ]));
+  }
+}
 
 /// Natural-width navigation. Counts are information, not another row of buttons.
 class DesktopOrderViewTabs extends StatelessWidget {
@@ -128,9 +184,11 @@ class DesktopBatchIdentity extends StatelessWidget {
       {super.key,
       required this.batch,
       required this.date,
-      required this.variants});
+      required this.variants,
+      this.showDate = true});
   final String batch, date;
   final List<String> variants;
+  final bool showDate;
   @override
   Widget build(BuildContext context) {
     final c = Theme.of(context).colorScheme;
@@ -152,11 +210,12 @@ class DesktopBatchIdentity extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 18, fontFamily: 'Consolas')),
-          const SizedBox(height: 4),
-          Text(date,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 14, color: c.onSurfaceVariant))
+          if (showDate) const SizedBox(height: 4),
+          if (showDate)
+            Text(date,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 14, color: c.onSurfaceVariant))
         ]);
   }
 }
@@ -183,11 +242,9 @@ class DesktopMerchantMenu extends StatelessWidget {
         for (final m in options)
           MenuItemButton(
               closeOnActivate: false,
-              leadingIcon: Icon(
-                  selected.contains(m)
-                      ? Icons.check_box_outlined
-                      : Icons.check_box_outline_blank,
-                  size: 18),
+              leadingIcon: selected.contains(m)
+                  ? const Text('已选', style: TextStyle(fontSize: 12))
+                  : null,
               onPressed: () {
                 final next = {...selected};
                 next.contains(m) ? next.remove(m) : next.add(m);

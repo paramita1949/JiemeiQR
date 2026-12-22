@@ -1,0 +1,204 @@
+import 'dart:math' as math;
+import 'package:flutter/material.dart';
+import 'package:qrscan_windows/data/app_database.dart';
+import 'package:qrscan_windows/data/daos/order_dao.dart';
+
+/// Option management uses the same persisted list as the phone. Order selection
+/// is returned to the caller; cancelling never changes the order header.
+Future<String?> showDesktopScannerManager(
+        BuildContext context, AppDatabase database, String selected) =>
+    showDialog<String>(
+        context: context,
+        builder: (_) =>
+            _ScannerManager(database: database, selected: selected));
+
+class _ScannerManager extends StatefulWidget {
+  const _ScannerManager({required this.database, required this.selected});
+  final AppDatabase database;
+  final String selected;
+  @override
+  State<_ScannerManager> createState() => _ScannerManagerState();
+}
+
+class _ScannerManagerState extends State<_ScannerManager> {
+  List<String> _options = [];
+  late String _selected;
+  bool _busy = true;
+  String? _error;
+  OrderDao get _dao => OrderDao(widget.database);
+  @override
+  void initState() {
+    super.initState();
+    _selected = widget.selected.trim();
+    _run(() async {});
+  }
+
+  Future<void> _run(Future<void> Function() action) async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await action();
+      final options = await _dao.scannerGunOptions();
+      if (mounted) setState(() => _options = options);
+    } catch (_) {
+      if (mounted) setState(() => _error = '扫码枪管理失败，请重试');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _edit([String? old]) async {
+    var label = old ?? '';
+    final value = await showDialog<String>(
+        context: context,
+        builder: (context) => AlertDialog(
+                title: Text(old == null ? '新增扫码枪' : '编辑扫码枪'),
+                content: SizedBox(
+                    width: 320,
+                    child: TextFormField(
+                        key: const ValueKey('desktop-scanner-label'),
+                        initialValue: label,
+                        autofocus: true,
+                        decoration: const InputDecoration(labelText: '扫码枪名称'),
+                        onChanged: (v) => label = v,
+                        onFieldSubmitted: (v) {
+                          if (v.trim().isNotEmpty) {
+                            Navigator.pop(context, v.trim());
+                          }
+                        })),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(context),
+                      child: const Text('取消')),
+                  FilledButton(
+                      onPressed: () {
+                        if (label.trim().isNotEmpty) {
+                          Navigator.pop(context, label.trim());
+                        }
+                      },
+                      child: const Text('保存名称'))
+                ]));
+    if (!mounted || value == null || value == old) return;
+    if (value == '__scanner_gun_defaults_initialized__' ||
+        _options.contains(value)) {
+      setState(() => _error = '扫码枪名称已存在或不可使用');
+      return;
+    }
+    await _run(() async {
+      await widget.database.transaction(() async {
+        await _dao.addScannerGunOption(value);
+        if (old != null) await _dao.deleteScannerGunOption(old);
+      });
+      if (mounted) {
+        setState(() {
+          if (old == null || _selected == old) _selected = value;
+        });
+      }
+    });
+  }
+
+  Future<void> _delete(String label) async {
+    final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+                title: const Text('删除扫码枪'),
+                content: Text('确认删除“$label”？仅移除可选项，不改写其他订单已保存的扫码枪。'),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(context, false),
+                      child: const Text('取消')),
+                  FilledButton(
+                      onPressed: () => Navigator.pop(context, true),
+                      child: const Text('确认删除'))
+                ]));
+    if (!mounted || confirmed != true) return;
+    await _run(() async {
+      await _dao.deleteScannerGunOption(label);
+      if (mounted && _selected == label) setState(() => _selected = '');
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => Dialog(
+      insetPadding: const EdgeInsets.all(24),
+      child: SizedBox(
+          width: 480,
+          height: math.min(520, MediaQuery.sizeOf(context).height - 64),
+          child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(children: [
+                      const Expanded(
+                          child: Text('扫码枪管理',
+                              style: TextStyle(
+                                  fontSize: 20, fontWeight: FontWeight.w700))),
+                      IconButton(
+                          tooltip: '新增扫码枪',
+                          onPressed: _busy ? null : _edit,
+                          icon: const Icon(Icons.add))
+                    ]),
+                    if (_error != null)
+                      Text(_error!,
+                          style: TextStyle(
+                              color: Theme.of(context).colorScheme.error)),
+                    if (_selected.isNotEmpty && !_options.contains(_selected))
+                      Text('当前订单：$_selected（不在可选列表）'),
+                    Expanded(
+                        child: _busy
+                            ? const Center(child: CircularProgressIndicator())
+                            : ListView(children: [
+                                for (final option in _options)
+                                  ListTile(
+                                      key: ValueKey(
+                                          'desktop-scanner-option-$option'),
+                                      selected: _selected == option,
+                                      selectedTileColor: Theme.of(context)
+                                          .colorScheme
+                                          .primaryContainer,
+                                      title: Text(option),
+                                      onTap: () => setState(() => _selected =
+                                          _selected == option ? '' : option),
+                                      trailing: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            IconButton(
+                                                tooltip: '编辑扫码枪 $option',
+                                                onPressed: () => _edit(option),
+                                                icon: const Icon(
+                                                    Icons.edit_outlined)),
+                                            IconButton(
+                                                tooltip: '删除扫码枪 $option',
+                                                onPressed: () =>
+                                                    _delete(option),
+                                                icon: const Icon(
+                                                    Icons.delete_outline))
+                                          ]))
+                              ])),
+                    Wrap(
+                        alignment: WrapAlignment.end,
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          TextButton(
+                              key: const ValueKey('desktop-scanner-clear'),
+                              onPressed: _busy
+                                  ? null
+                                  : () => setState(() => _selected = ''),
+                              child: const Text('清除选择')),
+                          TextButton(
+                              onPressed:
+                                  _busy ? null : () => Navigator.pop(context),
+                              child: const Text('取消')),
+                          FilledButton(
+                              key: const ValueKey('desktop-scanner-use'),
+                              onPressed: _busy
+                                  ? null
+                                  : () => Navigator.pop(context, _selected),
+                              child: const Text('使用'))
+                        ])
+                  ]))));
+}

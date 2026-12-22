@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:archive/archive.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qrscan_windows/data/app_database.dart';
 import 'package:qrscan_windows/features/desktop/desktop_inventory.dart';
@@ -70,9 +71,13 @@ void main() {
     await t.enterText(
         find.byKey(const ValueKey('desktop-inventory-search')), '00123');
     await t.pumpAndSettle();
-    await t.tap(find.byKey(const ValueKey('inventory-inbound-unit')));
+    final initialHeader =
+        find.byKey(const ValueKey('inventory-header-initial'));
+    await t.ensureVisible(initialHeader);
     await t.pumpAndSettle();
-    await t.tap(find.text('按件显示'));
+    final unitClick = await t.startGesture(t.getCenter(initialHeader),
+        buttons: kSecondaryMouseButton);
+    await unitClick.up();
     await t.pumpAndSettle();
     await t.tap(find.byKey(const ValueKey('inventory-export')));
     await t.pumpAndSettle();

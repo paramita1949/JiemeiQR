@@ -47,7 +47,13 @@ void main() {
   testWidgets('pending picked done and undo reflect original stock transaction',
       (t) async {
     await mount(t);
-    expect(find.text('拣货 1 / 1 项'), findsOneWidget);
+    expect(find.text('拣货完成 · 拣货 1 / 1 项'), findsOneWidget);
+    expect(
+        t
+            .widget<LinearProgressIndicator>(
+                find.byKey(const ValueKey('desktop-picking-progress')))
+            .value,
+        1);
     await t.tap(find.byKey(const ValueKey('desktop-confirm-picked')));
     await t.pumpAndSettle();
     await t.tap(find.widgetWithText(FilledButton, '确认拣货'));
@@ -100,7 +106,13 @@ void main() {
     final button = t.widget<TextButton>(
         find.byKey(const ValueKey('desktop-confirm-picked')));
     expect(button.onPressed, isNull);
-    expect(find.text('拣货 0 / 1 项'), findsOneWidget);
+    expect(find.text('待拣货 · 拣货 0 / 1 项'), findsOneWidget);
+    expect(
+        t
+            .widget<LinearProgressIndicator>(
+                find.byKey(const ValueKey('desktop-picking-progress')))
+            .value,
+        0);
     expect(find.text('待揽收'), findsNothing);
     await stop(t);
   });

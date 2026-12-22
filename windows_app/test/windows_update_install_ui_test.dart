@@ -21,7 +21,7 @@ void main() {
                     'name': 'Jiemei-Windows-v4.7.43-x64.zip',
                     'size': 123,
                     'browser_download_url':
-                        'https://github.com/paramita1949/JiemeiQR/releases/download/windows-v4.7.43/package.zip'
+                        'https://github.com/Booyong/JIEMEI/releases/download/windows-v4.7.43/package.zip'
                   }
                 ]
               }
@@ -68,7 +68,7 @@ void main() {
                   'name': 'Jiemei-Windows-v4.7.42-x64.zip',
                   'size': 123,
                   'browser_download_url':
-                      'https://github.com/paramita1949/JiemeiQR/releases/download/windows-v4.7.42/package.zip',
+                      'https://github.com/Booyong/JIEMEI/releases/download/windows-v4.7.42/package.zip',
                 }
               ]
             }
@@ -116,7 +116,7 @@ void main() {
               'name': 'Jiemei-Windows-v4.7.43-x64.zip',
               'size': 123,
               'browser_download_url':
-                  'https://github.com/paramita1949/JiemeiQR/releases/download/windows-v4.7.43/package.zip',
+                  'https://github.com/Booyong/JIEMEI/releases/download/windows-v4.7.43/package.zip',
             }
           ],
         }

@@ -1,9 +1,15 @@
 import 'package:qrscan_windows/shared/widgets/batch_identity.dart';
+import 'dart:math' as math;
 import 'package:qrscan_windows/data/location_photos.dart';
 import 'package:qrscan_windows/shared/widgets/location_photos.dart';
 import 'package:drift/drift.dart' hide Column;
 import 'package:flutter/material.dart';
 import 'desktop_line_table.dart';
+import 'desktop_order_components.dart';
+import 'desktop_scanner_manager.dart';
+import 'desktop_order_labels.dart';
+import 'package:qrscan_windows/features/qr/desktop_scanner_view.dart';
+import 'package:qrscan_windows/features/base_info/base_info_scan_parser.dart';
 import 'desktop_dates.dart';
 import 'desktop_workspaces.dart';
 import 'desktop_header_editor.dart';
@@ -188,23 +194,32 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
                     stocks.firstOrNull;
             return LayoutBuilder(builder: (context, c) {
               final wide = c.maxWidth >= 1000 && c.maxHeight >= 620;
+              // Text scaling and header drafts change the natural header height.
+              // Short panels scroll the card instead of starving the table's
+              // fixed header inside an Expanded with almost no remaining height.
+              final scrollCard = c.maxWidth < 500 ||
+                  c.maxHeight < MediaQuery.textScalerOf(context).scale(520) ||
+                  _editingHeader;
               final content = _content(detail,
                   compactStock: wide || c.maxHeight < 380
                       ? null
                       : _compactStock(selected),
-                  tight: c.maxHeight < 380,
-                  dense: c.maxHeight < 560);
+                  tight: false,
+                  dense: c.maxHeight < 560,
+                  tableHeight:
+                      scrollCard ? math.max(240, c.maxHeight / 2) : null);
               return Padding(
                   padding: const EdgeInsets.all(12),
                   child: Row(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Expanded(
-                            child: c.maxHeight < 420 || c.maxWidth < 500
+                            child: scrollCard
                                 ? SingleChildScrollView(
-                                    child: SizedBox(
-                                        height: c.maxWidth < 500 ? 760 : 560,
-                                        child: content))
+                                    key: const ValueKey(
+                                        'desktop-order-content-scroll'),
+                                    primary: false,
+                                    child: content)
                                 : content),
                         if (wide) ...[
                           const SizedBox(width: 16),
@@ -217,91 +232,175 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
                       ]));
             });
           });
-  Widget _headerEditButton(double width) => Tooltip(
-      message: '编辑订单',
-      child: width < 500
-          ? IconButton(
-              onPressed:
-                  _busy ? null : () => setState(() => _editingHeader = true),
-              icon: const Icon(Icons.edit_outlined, size: 20))
-          : FilledButton.tonalIcon(
-              onPressed:
-                  _busy ? null : () => setState(() => _editingHeader = true),
-              icon: const Icon(Icons.edit_outlined, size: 18),
-              label: const Text('编辑订单')));
+  Widget _headerEditButton() => IconButton(
+      tooltip: '编辑订单',
+      onPressed: _busy ? null : () => setState(() => _editingHeader = true),
+      icon: const Icon(Icons.edit_outlined, size: 20));
+
+  Future<void> _selectScanner(OrderDetail detail) async {
+    final selected = await showDesktopScannerManager(
+        context, widget.database, detail.order.scannerGun ?? '');
+    if (!mounted || selected == null) return;
+    await _run(() async {
+      final dao = OrderDao(widget.database);
+      final current = (await dao.orderDetail(widget.orderId)).order;
+      await dao.updateOrderBasic(
+          orderId: current.id,
+          waybillNo: current.waybillNo,
+          merchantName: current.merchantName,
+          orderDate: current.orderDate,
+          scannerGun: selected.isEmpty ? null : selected);
+    }, success: '扫码枪已保存');
+  }
+
+  Future<void> _scanLine() async {
+    final value = await showDialog<String>(
+        context: context,
+        builder: (_) => const Dialog(
+            child: SizedBox(
+                width: 560,
+                height: 480,
+                child: DesktopScannerView(title: '扫码定位订单产品'))));
+    if (!mounted || value == null) return;
+    await _run(() async {
+      final parsed = BaseInfoScanParser.extract(value);
+      final detail =
+          await OrderDao(widget.database).orderDetail(widget.orderId);
+      final matches = detail.lines
+          .where((l) =>
+              parsed != null &&
+              l.batch.actualBatch.toUpperCase() == parsed.batch &&
+              (parsed.productCode == null ||
+                  l.product.code.toUpperCase() ==
+                      parsed.productCode!.toUpperCase()))
+          .toList();
+      if (matches.length != 1) {
+        if (mounted) {
+          setState(() => _error = matches.isEmpty
+              ? '扫码内容未匹配当前订单产品，未修改拣货状态'
+              : '批号对应多条明细，请按产品码及日期选择，未修改拣货状态');
+        }
+        return;
+      }
+      if (mounted) {
+        setState(() {
+          _batchId = matches.single.batch.id;
+          _notice = '已定位产品 · 未修改拣货或出库状态';
+        });
+      }
+    }, refresh: false);
+  }
 
   Widget _content(OrderDetail d,
-      {Widget? compactStock, bool dense = false, bool tight = false}) {
+      {Widget? compactStock,
+      bool dense = false,
+      bool tight = false,
+      double? tableHeight}) {
     final colors = Theme.of(context).colorScheme, o = d.order;
+    final table = DesktopLineTable(
+        database: widget.database,
+        key: const ValueKey('desktop-line-table'),
+        detail: d,
+        selectedBatch: _batchId,
+        busy: _busy,
+        onSelect: (id) => setState(() => _batchId = id),
+        onPicked: (l, v) => _run(
+            () => OrderDao(widget.database)
+                .updateOrderItemPicked(itemId: l.item.id, isPicked: v),
+            success: '拣货进度已更新 · 尚未扣减库存'),
+        onEdit: _editLine);
     return Container(
         decoration: BoxDecoration(
             color: colors.surface,
             borderRadius: BorderRadius.circular(8),
             border: Border.all(color: colors.outlineVariant)),
-        child:
-            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          if (_editingHeader)
-            DesktopOrderHeaderEditor(
-                key: ValueKey('desktop-order-header-${o.id}'),
-                database: widget.database,
-                order: o,
-                task: widget.task,
-                onSaved: () {
-                  setState(() => _editingHeader = false);
-                  _reload();
-                },
-                onCancel: () => setState(() => _editingHeader = false))
-          else
-            Padding(
-                padding: EdgeInsets.symmetric(
-                    horizontal: 16, vertical: dense ? 6 : 8),
-                child: LayoutBuilder(
-                    builder: (context, bounds) => Row(
-                            key: const ValueKey('desktop-order-header-inline'),
-                            crossAxisAlignment: CrossAxisAlignment.center,
-                            children: [
-                              Expanded(
-                                  child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                    Text(o.merchantName,
-                                        key: const ValueKey(
-                                            'desktop-merchant-title'),
-                                        style: const TextStyle(
-                                            fontSize: 28,
-                                            fontWeight: FontWeight.w700),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis),
-                                    const SizedBox(height: 4),
-                                    Wrap(
-                                        spacing: 12,
-                                        runSpacing: 4,
-                                        crossAxisAlignment:
-                                            WrapCrossAlignment.center,
-                                        children: [
-                                          Text(o.waybillNo,
-                                              key: const ValueKey(
-                                                  'desktop-order-waybill'),
-                                              style: const TextStyle(
-                                                  fontSize: 20,
-                                                  fontWeight: FontWeight.w700,
-                                                  fontFamily: 'Consolas')),
-                                          Text(_date(o.orderDate),
-                                              style: Theme.of(context)
-                                                  .textTheme
-                                                  .bodySmall),
-                                          DesktopStatusBadge(status: o.status)
-                                        ])
-                                  ])),
-                              const SizedBox(width: 12),
-                              ConstrainedBox(
-                                  constraints:
-                                      const BoxConstraints(maxWidth: 220),
-                                  child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        _headerEditButton(bounds.maxWidth),
+        child: Column(
+            mainAxisSize:
+                tableHeight == null ? MainAxisSize.max : MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (_editingHeader)
+                DesktopOrderHeaderEditor(
+                    key: ValueKey('desktop-order-header-${o.id}'),
+                    database: widget.database,
+                    order: o,
+                    task: widget.task,
+                    onSaved: () {
+                      setState(() => _editingHeader = false);
+                      _reload();
+                    },
+                    onCancel: () => setState(() => _editingHeader = false))
+              else
+                Padding(
+                    padding: EdgeInsets.symmetric(
+                        horizontal: 16, vertical: dense ? 6 : 8),
+                    child: LayoutBuilder(
+                        builder: (context, bounds) => Row(
+                                key: const ValueKey(
+                                    'desktop-order-header-inline'),
+                                crossAxisAlignment: CrossAxisAlignment.center,
+                                children: [
+                                  Expanded(
+                                      child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                        Text(o.merchantName,
+                                            key: const ValueKey(
+                                                'desktop-merchant-title'),
+                                            style: const TextStyle(
+                                                fontSize: 28,
+                                                fontWeight: FontWeight.w700),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis),
+                                        const SizedBox(height: 4),
+                                        Wrap(
+                                            spacing: 12,
+                                            runSpacing: 4,
+                                            crossAxisAlignment:
+                                                WrapCrossAlignment.center,
+                                            children: [
+                                              Text(o.waybillNo,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  key: const ValueKey(
+                                                      'desktop-order-waybill'),
+                                                  style: const TextStyle(
+                                                      fontSize: 20,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      fontFamily: 'Consolas')),
+                                              Text(_date(o.orderDate),
+                                                  style: Theme.of(context)
+                                                      .textTheme
+                                                      .bodySmall),
+                                              DesktopStatusBadge(
+                                                  status: o.status)
+                                            ])
+                                      ])),
+                                  const SizedBox(width: 12),
+                                  ConstrainedBox(
+                                      constraints: BoxConstraints(
+                                          maxWidth:
+                                              bounds.maxWidth < 500 ? 96 : 240),
+                                      child: Wrap(children: [
+                                        _headerEditButton(),
+                                        IconButton(
+                                            tooltip: '打印订单标签',
+                                            onPressed: _busy
+                                                ? null
+                                                : () => showDesktopOrderLabels(
+                                                    context, d),
+                                            icon: const Icon(
+                                                Icons.print_outlined,
+                                                size: 20)),
+                                        IconButton(
+                                            tooltip: '扫码定位产品',
+                                            onPressed: _busy ? null : _scanLine,
+                                            icon: const Icon(
+                                                Icons.qr_code_scanner,
+                                                size: 20)),
                                         IconButton(
                                             tooltip: '删除订单',
                                             onPressed: _busy
@@ -333,83 +432,93 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
                                             icon: const Icon(Icons.refresh,
                                                 size: 18)),
                                       ]))
-                            ]))),
-          const Divider(height: 1),
-          if (o.remark?.trim().isNotEmpty == true ||
-              o.scannerGun?.trim().isNotEmpty == true)
-            Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
-                child: Wrap(spacing: 16, runSpacing: 6, children: [
-                  if (o.remark?.trim().isNotEmpty == true)
-                    Text(o.remark!,
-                        style: Theme.of(context).textTheme.bodySmall),
-                  if (o.scannerGun?.trim().isNotEmpty == true)
-                    _metadata(Icons.qr_code_scanner, '扫码枪', o.scannerGun!),
-                ])),
-          if (!_editingHeader) _orderFlow(d, tight: tight),
-          if (compactStock != null) compactStock,
-          if (_notice != null && !tight)
-            Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                child: DesktopFeedback(
-                    message: _notice!,
-                    kind: DesktopFeedbackKind.success,
-                    onDismiss: () => setState(() => _notice = null))),
-          if (_error != null)
-            Padding(
-                padding: const EdgeInsets.all(16),
-                child: Semantics(
-                    liveRegion: true,
-                    child:
-                        Text(_error!, style: TextStyle(color: colors.error)))),
-          Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Row(children: [
-                const Expanded(
-                    child: Text('商品明细',
-                        style: TextStyle(fontWeight: FontWeight.w600))),
-                if (o.status != OrderStatus.done)
-                  TextButton.icon(
-                      onPressed: _busy ? null : () => _addLine(d),
-                      icon: const Icon(Icons.add, size: 18),
-                      label: const Text('新增产品'))
-              ])),
-          Expanded(
-              child: DesktopLineTable(
-                  database: widget.database,
-                  key: const ValueKey('desktop-line-table'),
-                  detail: d,
-                  selectedBatch: _batchId,
-                  busy: _busy,
-                  onSelect: (id) => setState(() => _batchId = id),
-                  onPicked: (l, v) => _run(
-                      () => OrderDao(widget.database).updateOrderItemPicked(
-                          itemId: l.item.id, isPicked: v),
-                      success: '拣货进度已更新 · 尚未扣减库存'),
-                  onEdit: _editLine)),
-          Padding(
-              padding: EdgeInsets.all(dense ? 4 : 16),
-              child: Container(
-                  padding: EdgeInsets.all(dense ? 4 : 12),
-                  color: colors.surfaceContainerLow,
+                                ]))),
+              const Divider(height: 1),
+              if (!_editingHeader)
+                Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+                    child: Wrap(spacing: 16, runSpacing: 6, children: [
+                      if (o.remark?.trim().isNotEmpty == true)
+                        Text(o.remark!,
+                            style: Theme.of(context).textTheme.bodySmall),
+                      FilterChip(
+                          key: const ValueKey('desktop-order-urgent'),
+                          label: const Text('紧急'),
+                          selected: o.isUrgent,
+                          showCheckmark: false,
+                          onSelected: _busy
+                              ? null
+                              : (value) => _run(() => OrderDao(widget.database)
+                                  .setUrgent(o.id, value))),
+                      ActionChip(
+                          key: const ValueKey('desktop-order-scanner'),
+                          label: Text(o.scannerGun?.trim().isNotEmpty == true
+                              ? '扫码枪：${o.scannerGun}'
+                              : '选择扫码枪'),
+                          onPressed: _busy ? null : () => _selectScanner(d)),
+                    ])),
+              if (!_editingHeader) _orderFlow(d, tight: tight),
+              if (compactStock != null) compactStock,
+              if (_notice != null && !tight)
+                Padding(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    child: DesktopFeedback(
+                        message: _notice!,
+                        kind: DesktopFeedbackKind.success,
+                        onDismiss: () => setState(() => _notice = null))),
+              if (_error != null)
+                Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Semantics(
+                        liveRegion: true,
+                        child: Text(_error!,
+                            style: TextStyle(color: colors.error)))),
+              Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
                   child: Row(children: [
-                    const Expanded(child: Text('合计')),
-                    Text(
-                        '${d.lines.fold<int>(0, (n, l) => n + l.item.boxes * l.item.piecesPerBox)} 件',
-                        key: const ValueKey('desktop-order-total-pieces'),
-                        style: TextStyle(
-                            fontSize: 16, color: colors.onSurfaceVariant)),
-                    const SizedBox(width: 24),
-                    Text(
-                        '${d.lines.fold<int>(0, (n, l) => n + l.item.boxes)} 箱',
-                        key: const ValueKey('desktop-order-total-boxes'),
-                        style: TextStyle(
-                            fontSize: 26,
-                            fontWeight: FontWeight.w800,
-                            color: colors.primary))
-                  ]))),
-        ]));
+                    const Expanded(
+                        child: Text('商品明细',
+                            style: TextStyle(fontWeight: FontWeight.w600))),
+                    if (o.status != OrderStatus.done)
+                      TextButton.icon(
+                          onPressed: _busy ? null : () => _addLine(d),
+                          icon: const Icon(Icons.add, size: 18),
+                          label: const Text('新增产品'))
+                  ])),
+              if (tableHeight == null)
+                Expanded(child: table)
+              else
+                SizedBox(height: tableHeight, child: table),
+              Padding(
+                  padding: EdgeInsets.all(dense ? 4 : 16),
+                  child: Container(
+                      padding: EdgeInsets.all(dense ? 4 : 12),
+                      color: colors.surfaceContainerLow,
+                      child: Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 16,
+                          runSpacing: 4,
+                          children: [
+                            const Text('合计'),
+                            Text(
+                                '${d.lines.fold<int>(0, (n, l) => n + l.item.boxes * l.item.piecesPerBox)} 件',
+                                key: const ValueKey(
+                                    'desktop-order-total-pieces'),
+                                style: TextStyle(
+                                    fontSize: 16,
+                                    color: colors.onSurfaceVariant)),
+                            Text(
+                                '${d.lines.fold<int>(0, (n, l) => n + l.item.boxes)} 箱',
+                                key:
+                                    const ValueKey('desktop-order-total-boxes'),
+                                style: TextStyle(
+                                    fontSize: 26,
+                                    fontWeight: FontWeight.w800,
+                                    color: colors.primary))
+                          ]))),
+            ]));
   }
 
   Widget _orderFlow(OrderDetail d, {bool tight = false}) {
@@ -420,8 +529,6 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
         spacing: 8,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          Text('拣货 $picked / $total 项',
-              style: Theme.of(context).textTheme.bodySmall),
           if (!tight && status == OrderStatus.pending)
             Tooltip(
                 message: total == 0 || picked != total
@@ -494,31 +601,23 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
               labels: const ['待拣货', '已拣货', '已出库'],
               current: status.index,
               complete: status == OrderStatus.done);
-          return limits.maxWidth >= 800 && !tight
-              ? Row(children: [
-                  steps,
-                  const SizedBox(width: 16),
-                  Expanded(child: actions)
-                ])
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [if (!tight) steps, actions]);
+          return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                DesktopPickingProgress(detail: d),
+                const SizedBox(height: 8),
+                if (limits.maxWidth >= 800)
+                  Row(children: [
+                    steps,
+                    const SizedBox(width: 16),
+                    Expanded(child: actions)
+                  ])
+                else
+                  actions
+              ]);
         }));
   }
 
-  Widget _metadata(IconData icon, String label, String value) => Tooltip(
-      message: '$label：$value',
-      child: Container(
-          constraints: const BoxConstraints(maxWidth: 256),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(icon,
-                size: 16,
-                color: Theme.of(context).colorScheme.onSurfaceVariant),
-            const SizedBox(width: 8),
-            Flexible(
-                child:
-                    Text(value, maxLines: 1, overflow: TextOverflow.ellipsis)),
-          ])));
   Widget _compactStock(InventoryDetailRow? r) => Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
       color: Theme.of(context).colorScheme.surfaceContainerLow,

@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'dart:math' as math;
+import 'package:qrscan_windows/shared/utils/board_calculator.dart';
 import 'desktop_data.dart';
 import 'desktop_select.dart';
 import 'desktop_order_components.dart';
@@ -76,69 +78,144 @@ class _DesktopPickingSummaryState extends State<DesktopPickingSummary> {
     }
   }
 
-  Widget cell(Widget child, int flex, {bool number = false}) => Expanded(
-      flex: flex,
-      child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          child: Align(
-              alignment: number ? Alignment.centerRight : Alignment.centerLeft,
-              child: child)));
-  Widget _compactRows(List<DesktopPickingRow> rows) => ListView.separated(
-      controller: _scroll,
-      itemCount: rows.length,
-      separatorBuilder: (_, __) => const Divider(height: 1),
-      itemBuilder: (context, i) {
-        final r = rows[i];
-        return InkWell(
-            key: ValueKey('desktop-summary-row-${r.key}'),
-            onTap: () => widget.onOpenOrders(r),
+  Widget _table(BuildContext context, List<DesktopPickingRow> rows) =>
+      LayoutBuilder(builder: (context, bounds) {
+        final c = Theme.of(context).colorScheme;
+        const titles = [
+          '产品码',
+          '品名',
+          '批号',
+          '日期批号',
+          '拣货板数',
+          '拣货箱数',
+          '库存余量',
+          '来源'
+        ];
+        final values = <Iterable<String>>[
+          rows.map((r) => r.productCode),
+          rows.map((r) => r.productName),
+          rows.map((r) => r.actualBatch),
+          rows.map((r) => r.dateBatch),
+          rows.map((r) =>
+              r.boxesPerBoard > 0 ? '${r.boxes ~/ r.boxesPerBoard} 板' : '—'),
+          rows.map((r) => '${r.boxes} 箱'),
+          rows.expand((r) => [
+                '实际余量 ${r.boxesPerBoard > 0 && r.actualInventoryBoxes >= 0 ? BoardCalculator.format(boxes: r.actualInventoryBoxes, boxesPerBoard: r.boxesPerBoard) : '${r.actualInventoryBoxes}箱'}',
+                '扣预占后 ${r.boxesPerBoard > 0 && r.availableAfterReserveBoxes >= 0 ? BoardCalculator.format(boxes: r.availableAfterReserveBoxes, boxesPerBoard: r.boxesPerBoard) : '${r.availableAfterReserveBoxes}箱'}',
+                if (r.availableAfterReserveBoxes < 0) '库存不足'
+              ]),
+          rows.map((r) => '${r.orderIds.length} 单'),
+        ];
+        final widths = [
+          for (var i = 0; i < titles.length; i++)
+            desktopOrderColumnWidth(context, [titles[i], ...values[i]],
+                minimum: 100,
+                fontSize: i == 6 ? 18 : 16,
+                maximum: i == 1 ? 240 : double.infinity)
+        ];
+        Widget cell(int i, Widget child) => SizedBox(
+            width: widths[i],
             child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(children: [
-                        Expanded(
-                            child: Text(r.productCode,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                    fontSize: 22,
-                                    fontFamily: 'Consolas',
-                                    fontWeight: FontWeight.w700))),
-                        Text('${r.orderIds.length} 单',
-                            style: const TextStyle(fontSize: 14))
-                      ]),
-                      Text(r.productName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 14)),
-                      const SizedBox(height: 8),
-                      DesktopBatchIdentity(
-                          batch: r.actualBatch,
-                          date: r.dateBatch,
-                          variants: r.batchCodeVariants),
-                      const SizedBox(height: 10),
-                      Wrap(spacing: 24, runSpacing: 8, children: [
-                        Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text('本次拣货',
-                                  style: TextStyle(fontSize: 14)),
-                              DesktopBoxQuantity(
-                                  boxes: r.boxes,
-                                  boxesPerBoard: r.boxesPerBoard,
-                                  pieces: r.pieces),
-                            ]),
-                        DesktopStockRemainder(
-                            actual: r.actualInventoryBoxes,
-                            reserved: r.availableAfterReserveBoxes,
-                            boxesPerBoard: r.boxesPerBoard),
-                      ]),
-                      const SizedBox(height: 8),
-                      Text('库位 ${r.location ?? '未填写'}',
-                          style: const TextStyle(fontSize: 15)),
-                    ])));
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                child: Align(
+                    alignment: i == 4 || i == 5
+                        ? Alignment.centerRight
+                        : Alignment.centerLeft,
+                    child: child)));
+        Widget text(String value) => Tooltip(
+            message: value,
+            child: Text(value,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 16)));
+        return SingleChildScrollView(
+            key: const ValueKey('desktop-summary-horizontal'),
+            scrollDirection: Axis.horizontal,
+            child: SizedBox(
+                width: widths.fold<double>(0, (n, w) => n + w),
+                height: bounds.maxHeight,
+                child: Column(children: [
+                  Container(
+                      height: math.max(
+                          40, MediaQuery.textScalerOf(context).scale(16) + 20),
+                      color: c.surfaceContainerLow,
+                      child: Row(children: [
+                        for (var i = 0; i < titles.length; i++)
+                          cell(i, Text(titles[i]))
+                      ])),
+                  Expanded(
+                      child: ListView.separated(
+                          controller: _scroll,
+                          itemCount: rows.length,
+                          separatorBuilder: (_, __) =>
+                              Divider(height: 1, color: c.outlineVariant),
+                          itemBuilder: (context, i) {
+                            final r = rows[i];
+                            return Material(
+                                color: i.isOdd
+                                    ? c.surfaceContainerLowest
+                                    : c.surface,
+                                child: InkWell(
+                                    key: ValueKey(
+                                        'desktop-summary-row-${r.key}'),
+                                    onTap: () => widget.onOpenOrders(r),
+                                    child: SizedBox(
+                                        height: math.max(
+                                            88,
+                                            MediaQuery.textScalerOf(context)
+                                                        .scale(18) *
+                                                    4 +
+                                                20),
+                                        child: Row(children: [
+                                          cell(0, text(r.productCode)),
+                                          cell(1, text(r.productName)),
+                                          cell(
+                                              2,
+                                              Tooltip(
+                                                  message: r.actualBatch,
+                                                  child: DesktopBatchIdentity(
+                                                      batch: r.actualBatch,
+                                                      date: r.dateBatch,
+                                                      variants:
+                                                          r.batchCodeVariants,
+                                                      showDate: false))),
+                                          cell(3, text(r.dateBatch)),
+                                          cell(
+                                              4,
+                                              Tooltip(
+                                                  message: r.boxesPerBoard > 0
+                                                      ? BoardCalculator.format(
+                                                          boxes: r.boxes,
+                                                          boxesPerBoard:
+                                                              r.boxesPerBoard)
+                                                      : '板数换算未设置',
+                                                  child: Text(r.boxesPerBoard >
+                                                          0
+                                                      ? '${r.boxes ~/ r.boxesPerBoard} 板'
+                                                      : '—'))),
+                                          cell(5, text('${r.boxes} 箱')),
+                                          cell(
+                                              6,
+                                              Tooltip(
+                                                  message:
+                                                      '库位 ${r.location ?? '未填写'}',
+                                                  child: DesktopStockRemainder(
+                                                      actual: r
+                                                          .actualInventoryBoxes,
+                                                      reserved: r
+                                                          .availableAfterReserveBoxes,
+                                                      boxesPerBoard:
+                                                          r.boxesPerBoard))),
+                                          cell(
+                                              7,
+                                              TextButton(
+                                                  onPressed: () =>
+                                                      widget.onOpenOrders(r),
+                                                  child: Text(
+                                                      '${r.orderIds.length} 单'))),
+                                        ]))));
+                          }))
+                ])));
       });
 
   @override
@@ -213,92 +290,7 @@ class _DesktopPickingSummaryState extends State<DesktopPickingSummary> {
                               child: Text(widget.picked
                                   ? '当前范围内没有已拣商品'
                                   : '当前范围内没有待拣商品'))
-                          : LayoutBuilder(
-                              builder: (context, bounds) => bounds.maxWidth <
-                                      900
-                                  ? _compactRows(rows)
-                                  : SingleChildScrollView(
-                                      scrollDirection: Axis.horizontal,
-                                      child: SizedBox(
-                                          width: bounds.maxWidth < 650
-                                              ? 650
-                                              : bounds.maxWidth,
-                                          height: bounds.maxHeight,
-                                          child: Column(children: [
-                                            Container(
-                                                height: 40,
-                                                color: c.surfaceContainerLow,
-                                                child: Row(children: [
-                                                  cell(const Text('成品码 / 品名'),
-                                                      4),
-                                                  cell(const Text('批号 / 日期批号'),
-                                                      4),
-                                                  cell(const Text('拣货板数 / 箱数'),
-                                                      3,
-                                                      number: true),
-                                                  cell(const Text('库存余量'), 3),
-                                                  cell(const Text('来源'), 2,
-                                                      number: true)
-                                                ])),
-                                            Expanded(
-                                                child: ListView.separated(
-                                                    controller: _scroll,
-                                                    itemCount: rows.length,
-                                                    separatorBuilder: (_, __) =>
-                                                        Divider(
-                                                            height: 1,
-                                                            color: c
-                                                                .outlineVariant),
-                                                    itemBuilder: (context, i) {
-                                                      final r = rows[i];
-                                                      return Material(
-                                                          color: Colors
-                                                              .transparent,
-                                                          child: InkWell(
-                                                              key: ValueKey(
-                                                                  'desktop-summary-row-${r.key}'),
-                                                              onTap: () => widget
-                                                                  .onOpenOrders(
-                                                                      r),
-                                                              child: SizedBox(
-                                                                  height: 112,
-                                                                  child: Row(
-                                                                      children: [
-                                                                        cell(
-                                                                            Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                                                                              Text(r.productCode, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 20, fontFamily: 'Consolas', fontWeight: FontWeight.w700)),
-                                                                              const SizedBox(height: 4),
-                                                                              Text(r.productName, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, color: c.onSurfaceVariant))
-                                                                            ]),
-                                                                            4),
-                                                                        cell(
-                                                                            DesktopBatchIdentity(
-                                                                                batch: r.actualBatch,
-                                                                                date: r.dateBatch,
-                                                                                variants: r.batchCodeVariants),
-                                                                            4),
-                                                                        cell(
-                                                                            DesktopBoxQuantity(
-                                                                                boxes: r.boxes,
-                                                                                boxesPerBoard: r.boxesPerBoard,
-                                                                                pieces: r.pieces),
-                                                                            3,
-                                                                            number: true),
-                                                                        cell(
-                                                                            Tooltip(
-                                                                                message: '库位 ${r.location ?? '未填写'}',
-                                                                                child: DesktopStockRemainder(actual: r.actualInventoryBoxes, reserved: r.availableAfterReserveBoxes, boxesPerBoard: r.boxesPerBoard)),
-                                                                            3),
-                                                                        cell(
-                                                                            Row(mainAxisSize: MainAxisSize.min, children: [
-                                                                              Text('${r.orderIds.length} 单', style: TextStyle(color: c.primary, fontSize: 15)),
-                                                                              const Icon(Icons.chevron_right, size: 18)
-                                                                            ]),
-                                                                            2,
-                                                                            number: true)
-                                                                      ]))));
-                                                    }))
-                                          ]))))),
+                          : _table(context, rows)),
           Padding(
               padding: const EdgeInsets.all(12),
               child: Text('${rows.length} 个产品批次 · 按运单日期汇总',

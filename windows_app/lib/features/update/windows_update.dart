@@ -60,7 +60,7 @@ WindowsRelease? selectWindowsRelease(List<dynamic> releases) {
           url.userInfo.isNotEmpty ||
           url.port != 443 ||
           !url.path.startsWith(
-              '/paramita1949/JiemeiQR/releases/download/windows-v$version/') ||
+              '/Booyong/JIEMEI/releases/download/windows-v$version/') ||
           size is! int ||
           size <= 0 ||
           size > 536870912) {
@@ -76,8 +76,8 @@ WindowsRelease? selectWindowsRelease(List<dynamic> releases) {
         latest = WindowsRelease(
             version: version,
             notes: raw['body']?.toString() ?? '',
-            page: Uri.https('github.com',
-                '/paramita1949/JiemeiQR/releases/tag/windows-v$version'),
+            page: Uri.https(
+                'github.com', '/Booyong/JIEMEI/releases/tag/windows-v$version'),
             url: url,
             name: name,
             size: size,
@@ -286,7 +286,7 @@ class WindowsUpdateService {
     }
     await loadLines();
     final base = routes(Uri.https('api.github.com',
-        '/repos/paramita1949/JiemeiQR/releases', {'per_page': '20'})).first;
+        '/repos/Booyong/JIEMEI/releases', {'per_page': '20'})).first;
     final data = await _getReleases(base).timeout(const Duration(seconds: 14));
     final result = selectWindowsRelease(data);
     if (result == null) throw const FormatException('当前源未返回有效Windows发布，请换源重试');
@@ -332,16 +332,18 @@ class WindowsUpdateService {
 
   Future<File> download(
       WindowsRelease release, ValueChanged<double> progress) async {
-    await loadLines();
     cancelDownload();
     final operation = _DownloadOperation();
     _downloadOperation = operation;
     lastRoute = lastDownloadRoute = activeDownloadRoute = null;
-    final uri = routes(release.url).first;
-    if (uri.host != release.url.host && release.digest == null) {
-      throw const FormatException('缺少官方SHA256，不能通过加速源下载');
-    }
     try {
+      // Cancellation also owns the asynchronous preference-loading phase.
+      await operation.wait(loadLines());
+      operation.ensureActive();
+      final uri = routes(release.url).first;
+      if (uri.host != release.url.host && release.digest == null) {
+        throw const FormatException('缺少官方SHA256，不能通过加速源下载');
+      }
       activeDownloadRoute = uri.host;
       progress(0);
       final file = await _downloadFrom(release, progress, uri, operation);

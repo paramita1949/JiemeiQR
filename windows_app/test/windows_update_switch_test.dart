@@ -25,7 +25,7 @@ void main() {
       final reopened = WindowsUpdateService(lineStore: store);
       await reopened.loadLines();
       final paths = reopened.routes(Uri.parse(
-          'https://github.com/paramita1949/JiemeiQR/releases/download/windows-v4.7.42/Jiemei-Windows-v4.7.42-x64.zip'));
+          'https://github.com/Booyong/JIEMEI/releases/download/windows-v4.7.42/Jiemei-Windows-v4.7.42-x64.zip'));
       expect(paths.first.toString(), startsWith(prefix));
       expect(paths.last.host, 'github.com');
       expect(paths.map((p) => p.toString()).toSet().length, paths.length);

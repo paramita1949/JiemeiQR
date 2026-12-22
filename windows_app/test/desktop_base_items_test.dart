@@ -289,6 +289,8 @@ void main() {
     await start(t);
     await navigateDesktop(t, 'orders');
     await t.pumpAndSettle();
+    await t.ensureVisible(find.byTooltip('编辑商品数量'));
+    await t.pumpAndSettle();
     await t.tap(find.byTooltip('编辑商品数量'));
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('desktop-item-editor')), findsOneWidget);

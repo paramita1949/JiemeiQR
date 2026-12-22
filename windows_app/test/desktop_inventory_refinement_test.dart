@@ -36,7 +36,7 @@ void main() {
     }
     await t.pumpWidget(captureUi(MaterialApp(
         theme: desktopCaptureTheme,
-            debugShowCheckedModeBanner: false,
+        debugShowCheckedModeBanner: false,
         home: Scaffold(body: DesktopInventory(database: db)))));
     await t.pumpAndSettle();
     final header = find.byKey(const ValueKey('inventory-header-name'));
@@ -71,9 +71,13 @@ void main() {
     await t.tap(find.byKey(const ValueKey('inventory-reset-layout')));
     await t.pumpAndSettle();
     expect(t.getRect(header), old);
-    await t.tap(find.byKey(const ValueKey('inventory-inbound-unit')));
+    final initialHeader =
+        find.byKey(const ValueKey('inventory-header-initial'));
+    await t.ensureVisible(initialHeader);
     await t.pumpAndSettle();
-    await t.tap(find.text('按件显示'));
+    final unitClick = await t.startGesture(t.getCenter(initialHeader),
+        buttons: kSecondaryMouseButton);
+    await unitClick.up();
     await t.pumpAndSettle();
     expect(find.text('入库数（件）'), findsOneWidget);
     expect(

@@ -4,6 +4,7 @@ import 'package:qrscan_windows/data/app_database.dart';
 import 'package:qrscan_windows/data/daos/order_dao.dart';
 import 'desktop_dates.dart';
 import 'desktop_workspaces.dart';
+import 'desktop_scanner_manager.dart';
 
 class DesktopOrderHeaderEditor extends StatefulWidget {
   const DesktopOrderHeaderEditor(
@@ -24,6 +25,8 @@ class DesktopOrderHeaderEditor extends StatefulWidget {
 
 class _DesktopOrderHeaderEditorState extends State<DesktopOrderHeaderEditor> {
   late final TextEditingController _number, _merchant, _note, _date;
+  late String _scanner;
+  late bool _urgent;
   bool _saving = false;
   String? _error;
   String get _key => 'order-header-${widget.order.id}';
@@ -32,6 +35,8 @@ class _DesktopOrderHeaderEditorState extends State<DesktopOrderHeaderEditor> {
     super.initState();
     final draft = widget.task?.drafts[_key];
     final data = draft is Map ? draft : {};
+    _scanner = data['scanner'] as String? ?? widget.order.scannerGun ?? '';
+    _urgent = data['urgent'] as bool? ?? widget.order.isUrgent;
     _number =
         TextEditingController(text: data['number'] ?? widget.order.waybillNo);
     _merchant = TextEditingController(
@@ -51,7 +56,9 @@ class _DesktopOrderHeaderEditorState extends State<DesktopOrderHeaderEditor> {
       'number': _number.text,
       'merchant': _merchant.text,
       'note': _note.text,
-      'date': _date.text
+      'date': _date.text,
+      'scanner': _scanner,
+      'urgent': _urgent
     };
   }
 
@@ -75,6 +82,7 @@ class _DesktopOrderHeaderEditorState extends State<DesktopOrderHeaderEditor> {
       _saving = true;
       _error = null;
     });
+    widget.task?.businessSaving = true;
     try {
       await widget.database.transaction(() async {
         await OrderDao(widget.database).updateOrderBasic(
@@ -82,7 +90,8 @@ class _DesktopOrderHeaderEditorState extends State<DesktopOrderHeaderEditor> {
             waybillNo: _number.text.trim(),
             merchantName: _merchant.text.trim(),
             orderDate: date,
-            scannerGun: widget.order.scannerGun);
+            scannerGun: _scanner.isEmpty ? null : _scanner);
+        await OrderDao(widget.database).setUrgent(widget.order.id, _urgent);
         await (widget.database.update(widget.database.orders)
               ..where((o) => o.id.equals(widget.order.id)))
             .write(OrdersCompanion(remark: Value(_note.text.trim())));
@@ -96,6 +105,8 @@ class _DesktopOrderHeaderEditorState extends State<DesktopOrderHeaderEditor> {
           _error = '运单号可能重复或保存失败，输入仍保留，请修正后重试';
         });
       }
+    } finally {
+      widget.task?.businessSaving = false;
     }
   }
 
@@ -106,21 +117,50 @@ class _DesktopOrderHeaderEditorState extends State<DesktopOrderHeaderEditor> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(children: [
-              const Expanded(
-                  child: Text('编辑运单主信息',
-                      style: TextStyle(fontWeight: FontWeight.w600))),
-              TextButton(
+            Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  const Text('编辑运单主信息',
+                      style: TextStyle(fontWeight: FontWeight.w600)),
+                  TextButton(
+                      onPressed: _saving
+                          ? null
+                          : () {
+                              widget.task?.drafts.remove(_key);
+                              widget.onCancel();
+                            },
+                      child: const Text('取消')),
+                  FilledButton(
+                      onPressed: _saving ? null : _save,
+                      child: Text(_saving ? '保存中…' : '保存'))
+                ]),
+            Wrap(spacing: 8, runSpacing: 4, children: [
+              FilterChip(
+                  key: const ValueKey('desktop-header-urgent'),
+                  label: const Text('紧急'),
+                  selected: _urgent,
+                  showCheckmark: false,
+                  onSelected: _saving
+                      ? null
+                      : (v) {
+                          setState(() => _urgent = v);
+                          _remember();
+                        }),
+              ActionChip(
+                  key: const ValueKey('desktop-header-scanner'),
+                  label: Text(_scanner.isEmpty ? '选择扫码枪' : '扫码枪：$_scanner'),
                   onPressed: _saving
                       ? null
-                      : () {
-                          widget.task?.drafts.remove(_key);
-                          widget.onCancel();
-                        },
-                  child: const Text('取消')),
-              FilledButton(
-                  onPressed: _saving ? null : _save,
-                  child: Text(_saving ? '保存中…' : '保存'))
+                      : () async {
+                          final value = await showDesktopScannerManager(
+                              context, widget.database, _scanner);
+                          if (mounted && value != null) {
+                            setState(() => _scanner = value);
+                            _remember();
+                          }
+                        })
             ]),
             const SizedBox(height: 8),
             Row(children: [

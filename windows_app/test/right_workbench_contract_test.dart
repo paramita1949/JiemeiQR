@@ -204,8 +204,9 @@ void main() {
             findsOneWidget);
         final sourceSize =
             t.getSize(find.byKey(const ValueKey('desktop-source-orders')));
-        expect(sourceSize.width, lessThanOrEqualTo(580));
-        expect(sourceSize.height, lessThanOrEqualTo(360));
+        expect(sourceSize.width, lessThanOrEqualTo(640));
+        expect(sourceSize.height, lessThanOrEqualTo(900));
+        expect(find.byType(Dialog), findsNothing);
         expect(find.byKey(const ValueKey('desktop-source-quantity-2')),
             findsOneWidget);
         await shot('right-source-${width.toInt()}');

@@ -2,7 +2,11 @@ import 'dart:convert';
 import 'package:archive/archive.dart';
 
 /// Native OOXML workbook: numeric cells stay numeric, identifiers stay text.
-List<int> inventoryWorkbook(List<String> headers, List<List<Object>> rows) {
+List<int> inventoryWorkbook(List<String> headers, List<List<Object>> rows,
+    {List<double>? columnWidths}) {
+  if (columnWidths != null && columnWidths.length != headers.length) {
+    throw ArgumentError('Column widths must match exported headers');
+  }
   String escape(Object value) => value
       .toString()
       .replaceAll(RegExp(r'[\x00-\x08\x0B\x0C\x0E-\x1F]'), '')
@@ -22,8 +26,11 @@ List<int> inventoryWorkbook(List<String> headers, List<List<Object>> rows) {
   final sheet = StringBuffer(
       '<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" state="frozen"/></sheetView></sheetViews><cols>');
   for (var c = 0; c < headers.length; c++) {
+    final width = columnWidths == null
+        ? (c == 1 ? 26.0 : 18.0)
+        : ((columnWidths[c] - 5) / 7).clamp(4.0, 255.0);
     sheet.write(
-        '<col min="${c + 1}" max="${c + 1}" width="${c == 1 ? 26 : 18}" customWidth="1"/>');
+        '<col min="${c + 1}" max="${c + 1}" width="${width.toStringAsFixed(2)}" customWidth="1"/>');
   }
   sheet.write('</cols><sheetData>');
   for (var r = 0; r < data.length; r++) {

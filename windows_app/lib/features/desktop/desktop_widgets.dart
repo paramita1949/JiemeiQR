@@ -563,6 +563,9 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
   int _offset = 0, _generation = 0, _detailRevision = 0;
   bool _loading = true, _failed = false;
   String _view = 'unpicked-view';
+  DesktopPickingRow? _sourceRow;
+  Future<List<OrderRestockWaybillLine>>? _sourceFuture;
+  String _sourceView = 'unpicked-view';
   final _listScroll = ScrollController();
   StreamSubscription<List<DesktopPickingRow>>? _unpickedSubscription,
       _pickedSubscription;
@@ -918,7 +921,7 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
                           : _list()),
         ]));
     final selected = _selected;
-    final detail = selected == null
+    final orderDetail = selected == null
         ? const Center(child: Text('选择左侧订单查看详情'))
         : DesktopOrderDetail(
             key: ValueKey('native-detail-$_selected-$_detailRevision'),
@@ -927,6 +930,42 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
             task: widget.taskContext,
             orderId: selected,
             onFinished: (deleted) => _onOrderFinished(selected, deleted));
+    final sourceRow = _sourceRow;
+    final source = sourceRow == null
+        ? null
+        : DesktopSourceOrdersDialog(
+            key: ValueKey('desktop-source-panel-${sourceRow.key}'),
+            row: sourceRow,
+            future: _sourceFuture!,
+            inline: true,
+            sourceOptions:
+                _sourceView == 'picked-view' ? _pickedRows : _unpickedRows,
+            onSwitchSource: _openSummaryOrders,
+            onClose: () => setState(() {
+                  _sourceRow = null;
+                  _view = _sourceView;
+                }),
+            onOpenOrder: (id) => setState(() {
+                  _sourceRow = null;
+                  _view = 'orders';
+                  _selected = id;
+                  _externalSelection = true;
+                  _detailRevision++;
+                  _rememberContext();
+                }),
+            onOpenBatch: widget.onOpenBatch == null
+                ? null
+                : () => widget.onOpenBatch!(sourceRow.batchId));
+    final detail = sourceRow == null
+        ? orderDetail
+        : LayoutBuilder(
+            builder: (context, area) => area.maxWidth >= 920
+                ? Row(children: [
+                    Expanded(child: source!),
+                    const SizedBox(width: 12),
+                    SizedBox(width: 480, child: orderDetail)
+                  ])
+                : source!);
     final right = Material(
         key: const ValueKey('desktop-right-workspace'),
         color: colors.surface,
@@ -1074,7 +1113,7 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
   }
 
   Future<void> _openSummaryOrders(DesktopPickingRow row) async {
-    final picked = _view == 'picked-view';
+    final picked = (_sourceRow == null ? _view : _sourceView) == 'picked-view';
     final future = OrderDao(widget.database)
         .orderRestockWaybillLines(
             productCode: row.productCode,
@@ -1089,26 +1128,12 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
             merchantNames: picked ? const [] : _summaryMerchants.toList())
         .then((lines) =>
             lines.where((l) => row.orderIds.contains(l.orderId)).toList());
-    final id = await showDialog<int>(
-        context: context,
-        builder: (context) => DesktopSourceOrdersDialog(
-            row: row,
-            future: future,
-            onOpenBatch: widget.onOpenBatch == null
-                ? null
-                : () {
-                    Navigator.pop(context);
-                    widget.onOpenBatch!(row.batchId);
-                  }));
-    if (id != null && mounted) {
-      setState(() {
-        _view = 'orders';
-        _selected = id;
-        _externalSelection = true;
-        _detailRevision++;
-        _rememberContext();
-      });
-    }
+    setState(() {
+      if (_sourceRow == null) _sourceView = _view;
+      _sourceRow = row;
+      _sourceFuture = future;
+      _view = 'orders';
+    });
   }
 
   void _onOrderFinished(int orderId, bool deleted) {

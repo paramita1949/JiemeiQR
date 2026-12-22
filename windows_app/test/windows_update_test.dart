@@ -15,7 +15,7 @@ Map<String, Object?> release(String version, {bool prerelease = false}) => {
           'name': '洁美管家-Windows-v$version-x64.zip',
           'size': 123,
           'browser_download_url':
-              'https://github.com/paramita1949/JiemeiQR/releases/download/windows-v$version/package.zip'
+              'https://github.com/Booyong/JIEMEI/releases/download/windows-v$version/package.zip'
         }
       ]
     };
@@ -54,7 +54,7 @@ void main() {
             'digest':
                 'sha256:d24ed86f9568c4d8a22dd2aae8406ddc79bdfa496029bba750074c4c4e368f03',
             'browser_download_url':
-                'https://github.com/paramita1949/JiemeiQR/releases/download/windows-v4.7.39/$name'
+                'https://github.com/Booyong/JIEMEI/releases/download/windows-v4.7.39/$name'
           }
         ]
       };
@@ -137,7 +137,7 @@ void main() {
           version: '4.7.38',
           notes: '',
           page: Uri.parse(
-              'https://github.com/paramita1949/JiemeiQR/releases/tag/windows-v4.7.38'),
+              'https://github.com/Booyong/JIEMEI/releases/tag/windows-v4.7.38'),
           url: Uri.parse('http://127.0.0.1:${server.port}/update.zip'),
           name: 'update.zip',
           size: size,

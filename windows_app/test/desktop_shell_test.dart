@@ -146,7 +146,7 @@ void main() {
             .orderId,
         order);
     expect(find.byKey(ValueKey('desktop-order-$order')), findsOneWidget);
-    expect(find.widgetWithText(FilledButton, '编辑订单'), findsOneWidget);
+    expect(find.byTooltip('编辑订单'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();

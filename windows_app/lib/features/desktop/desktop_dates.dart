@@ -189,22 +189,37 @@ class _DesktopDatePanelState extends State<DesktopDatePanel> {
     return '$prefix$preset${short(r.start)}${r.start == r.end ? '' : ' — ${short(r.end)}'}';
   }
 
-  Widget _compact(BuildContext context) => Tooltip(
-      message: '${widget.title}：${desktopRangeText(widget.value)}',
-      child: OutlinedButton.icon(
-          key: const ValueKey('desktop-date-calendar'),
-          onPressed: _calendar,
-          style: OutlinedButton.styleFrom(
-              minimumSize: const Size(0, 40),
-              alignment: Alignment.centerLeft,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8))),
-          icon: const Icon(Icons.calendar_month_outlined, size: 20),
-          label: Text(_shortRange,
-              key: const ValueKey('desktop-date-range-label'),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis)));
+  Widget _compact(BuildContext context, BoxConstraints bounds) {
+    final painter = TextPainter(
+        text: TextSpan(
+            text: _shortRange, style: Theme.of(context).textTheme.labelLarge),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context))
+      ..layout();
+    final width = (painter.width + 58).clamp(0.0, bounds.maxWidth).toDouble();
+    painter.dispose();
+    return Align(
+        alignment: Alignment.centerLeft,
+        widthFactor: 1,
+        child: SizedBox(
+            width: width,
+            child: Tooltip(
+                message: '${widget.title}：${desktopRangeText(widget.value)}',
+                child: OutlinedButton.icon(
+                    key: const ValueKey('desktop-date-calendar'),
+                    onPressed: _calendar,
+                    style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 40),
+                        alignment: Alignment.centerLeft,
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8))),
+                    icon: const Icon(Icons.calendar_month_outlined, size: 20),
+                    label: Text(_shortRange,
+                        key: const ValueKey('desktop-date-range-label'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis)))));
+  }
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -217,7 +232,7 @@ class _DesktopDatePanelState extends State<DesktopDatePanel> {
                 }
               },
               child: (widget.compact || bounds.maxWidth < 280)
-                  ? _compact(context)
+                  ? _compact(context, bounds)
                   : Padding(
                       padding: const EdgeInsets.all(16),
                       child: Column(
@@ -357,7 +372,7 @@ class DesktopDateControl extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SizedBox(
       key: const ValueKey('desktop-date-control'),
-      width: compact ? 260 : 360,
+      width: compact ? null : 360,
       child: DesktopDatePanel(
           value: value,
           title: label,

@@ -98,10 +98,14 @@ void main() {
               scrolls.where((s) => s.position.axis == Axis.vertical).toList();
       debugPrint(
           'VIEWPORT ${size.width}: horizontal=${horizontal.length} vertical=${vertical.length}');
-      expect(horizontal, isEmpty);
+      expect(horizontal, hasLength(1));
+      expect(find.byKey(const ValueKey('desktop-line-horizontal')),
+          findsOneWidget);
+      expect(horizontal.single.position.viewportDimension,
+          lessThanOrEqualTo(size.width));
       expect(vertical.length, 1);
       expect(vertical.single.position.viewportDimension,
-          greaterThan(size.height * .45));
+          greaterThan(300));
       final header =
               t.getRect(find.byKey(const ValueKey('desktop-merchant-title'))),
           footer = t.getRect(find.text('合计'));

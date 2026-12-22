@@ -55,8 +55,8 @@ jobs:
       - name: Publish independent Windows release
         if: github.event_name == 'push'
         env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ secrets.JIEMEI_RELEASE_TOKEN }}
+          GH_REPO: Booyong/JIEMEI
         run: |
           $version = ((Get-Content pubspec.yaml | Where-Object { $_.StartsWith('version:') }).Split(':',2)[1]).Trim().Split('+')[0]
           $tag = 'windows-v' + $version
@@ -68,7 +68,7 @@ jobs:
           python ../tool/customer_release_notes.py Windows $version --out $notesFile
           if ($LASTEXITCODE -ne 0) { throw 'Customer release notes are missing or invalid' }
           gh release view $tag *> $null
-          if ($LASTEXITCODE -ne 0) { gh release create $tag --title "洁美 Windows $version" --notes-file $notesFile --target $env:GITHUB_SHA }
+          if ($LASTEXITCODE -ne 0) { gh release create $tag --title "洁美 Windows $version" --notes-file $notesFile --target main }
           if ($LASTEXITCODE -ne 0) { throw 'Windows release creation failed' }
           gh release edit $tag --notes-file $notesFile
           if ($LASTEXITCODE -ne 0) { throw 'Windows release notes update failed' }

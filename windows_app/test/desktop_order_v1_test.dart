@@ -88,7 +88,7 @@ void main() {
       (t) async {
     final id = await fixture();
     await mount(t, id);
-    await t.tap(find.widgetWithText(FilledButton, '编辑订单'));
+    await t.tap(find.byTooltip('编辑订单'));
     await t.pumpAndSettle();
     expect(find.byType(AlertDialog), findsNothing);
     await t.enterText(
