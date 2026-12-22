@@ -219,6 +219,7 @@ const desktopWidgetTitles = {
   'summary': '实时库存',
   'order-workbench': '订单速览',
   'daily-report': '出库日报',
+  'monthly-report': '出库月报',
   'inventory': '实时库存',
   'inventory-change': '区间库存变化',
   'pending-orders': '待拣货',

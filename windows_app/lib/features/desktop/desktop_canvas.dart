@@ -17,6 +17,7 @@ IconData desktopComponentIcon(String type) => switch (type) {
       'done-orders' => Icons.task_alt,
       'order-workbench' => Icons.receipt_long_outlined,
       'daily-report' => Icons.summarize_outlined,
+      'monthly-report' => Icons.table_chart_outlined,
       'order-trend' => Icons.show_chart,
       'month-total' => Icons.bar_chart_outlined,
       'flow-trend' => Icons.swap_horiz,

@@ -1,5 +1,6 @@
 import 'desktop_right_transition.dart';
 import 'desktop_daily_report.dart';
+import 'desktop_monthly_report.dart';
 import 'desktop_daily_orders.dart';
 import 'desktop_order_preview.dart';
 import 'desktop_order_components.dart';
@@ -59,6 +60,7 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
   bool _dailyExpanded = false;
   String? _dailyCode, _dailyBatch, _dailyDateBatch;
   int? _dailyOrder;
+  int? _monthlyOrder;
   late Future<DesktopOverview> _overview;
   StreamSubscription<Object?>? _changes;
   int _liveRevision = 0;
@@ -151,7 +153,7 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
         Expanded(
             child: Stack(children: [
           Offstage(
-              offstage: _dailyExpanded,
+              offstage: _dailyExpanded || _monthlyOrder != null,
               child: DesktopCanvas(
                   compactCards: true,
                   contentRevision: (
@@ -170,6 +172,7 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
                     if ([
                       'order-workbench',
                       'daily-report',
+                      'monthly-report',
                       'order-trend',
                       'month-total',
                       'flow-trend'
@@ -178,7 +181,26 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
                     }
                     return SingleChildScrollView(child: _body(config));
                   })),
-          if (_dailyExpanded) Positioned.fill(child: _dailyView())
+          if (_dailyExpanded) Positioned.fill(child: _dailyView()),
+          if (_monthlyOrder != null)
+            Positioned.fill(
+                child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(children: [
+                      Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton.icon(
+                              key: const ValueKey('monthly-order-back'),
+                              onPressed: () =>
+                                  setState(() => _monthlyOrder = null),
+                              icon: const Icon(Icons.arrow_back),
+                              label: const Text('返回出库月报'))),
+                      Expanded(
+                          child: DesktopOrderDetail(
+                              database: widget.database,
+                              orderId: _monthlyOrder!,
+                              onFinished: (_) => setState(() {})))
+                    ])))
         ]))
       ]);
 
@@ -406,6 +428,16 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
                   widget.taskContext?.dateRange = _overviewRange;
                   _reloadOverview();
                 }));
+      case 'monthly-report':
+        return DesktopMonthlyReport(
+            key: ValueKey(config.id),
+            database: widget.database,
+            initialMonth: _range!.end,
+            onOpenOrder: (id) {
+              widget.taskContext?.linkedOrderId = id;
+              widget.taskContext?.selectedOrderId = id;
+              setState(() => _monthlyOrder = id);
+            });
       case 'shortcuts':
         return Padding(
             padding: const EdgeInsets.all(12),
