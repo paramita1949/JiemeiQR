@@ -20,8 +20,8 @@ jobs:
     steps:
       - name: Delete transferred Android build run
         env:
-          GH_TOKEN: [{{ github.token }}
-          RUN_ID: [{{ github.event.workflow_run.id }}
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
         run: gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID"
 
   delete-windows-run:
@@ -33,6 +33,6 @@ jobs:
     steps:
       - name: Delete transferred Windows build run
         env:
-          GH_TOKEN: [{{ github.token }}
-          RUN_ID: [{{ github.event.workflow_run.id }}
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
         run: gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID"
