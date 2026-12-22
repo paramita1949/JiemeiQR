@@ -26,7 +26,7 @@ jobs:
           flutter-version: '3.41.9'
           cache: true
       - name: Dependencies
-        run: flutter pub get
+        run: flutter pub get --enforce-lockfile
       - name: Static analysis
         run: flutter analyze
       - name: Windows core tests
@@ -44,6 +44,7 @@ jobs:
           test/windows_update_install_test.dart test/windows_update_install_ui_test.dart
           test/desktop_inventory_refinement_test.dart test/inventory_export_test.dart
           test/windows_update_close_test.dart
+          test/image_archive_compatibility_test.dart
       - name: Windows release build
         run: flutter build windows --release
       - name: Package full application
