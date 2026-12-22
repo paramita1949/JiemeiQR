@@ -193,15 +193,25 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
             stocks.where((r) => r.batch.id == _batchId).firstOrNull;
         return LayoutBuilder(builder: (context, c) {
           final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
-          final sideWidth = math.min(400.0, 320 * scale);
+          final available = math.max(1.0, c.maxWidth - 24);
+          final sideWidth =
+              math.min(360.0, math.min(320 * scale, available * .42));
           final tableWidth = desktopLineWidths(context, detail)
               .fold<double>(0, (sum, value) => sum + value);
-          final wide = c.maxWidth - 24 >= tableWidth + sideWidth + 16;
+          final desiredWidth =
+              math.max(620 * scale, math.min(tableWidth + 2, 840 * scale));
+          final primaryWidth = math.min(
+              desiredWidth,
+              math.max(
+                  1.0, available - (selected == null ? 0 : sideWidth + 12)));
           // Text scaling and header drafts change the natural header height.
           // Short panels scroll the card instead of starving the table's
           // fixed header inside an Expanded with almost no remaining height.
+          // Standard desktop text fits a shorter card: keep header and totals
+          // visible, with scrolling owned by the item rows. Enlarged text
+          // still needs the existing whole-card accessibility fallback.
           final scrollCard = c.maxWidth < 500 ||
-              c.maxHeight < MediaQuery.textScalerOf(context).scale(520);
+              c.maxHeight < (scale <= 1.1 ? 430 * scale : 520 * scale);
           final content = _content(detail,
               compactStock: null,
               tight: false,
@@ -211,7 +221,8 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
               padding: const EdgeInsets.all(12),
               child: Stack(children: [
                 Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  Expanded(
+                  SizedBox(
+                      width: primaryWidth,
                       child: scrollCard
                           ? SingleChildScrollView(
                               key: const ValueKey(
@@ -219,8 +230,8 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
                               primary: false,
                               child: content)
                           : content),
-                  if (wide && selected != null) ...[
-                    const SizedBox(width: 16),
+                  if (selected != null) ...[
+                    const SizedBox(width: 12),
                     SizedBox(
                         width: sideWidth,
                         child: SingleChildScrollView(
@@ -231,19 +242,6 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
                                 child: _stock(selected))))
                   ],
                 ]),
-                if (!wide && selected != null && !_editingHeader)
-                  Positioned(
-                      top: math.min(156 * scale, c.maxHeight / 3),
-                      bottom: 0,
-                      right: 0,
-                      width: math.min(400, c.maxWidth - 24),
-                      child: Material(
-                          key: const ValueKey('desktop-stock-panel'),
-                          elevation: 6,
-                          borderRadius: BorderRadius.circular(14),
-                          clipBehavior: Clip.antiAlias,
-                          child: SingleChildScrollView(
-                              primary: false, child: _stock(selected)))),
                 if (_editingHeader)
                   Align(
                       alignment: Alignment.topRight,
@@ -356,6 +354,7 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
             success: '拣货进度已更新 · 尚未扣减库存'),
         onEdit: _editLine);
     return Container(
+        key: const ValueKey('desktop-order-primary-panel'),
         decoration: BoxDecoration(
             color: colors.surface,
             borderRadius: BorderRadius.circular(8),
@@ -379,14 +378,16 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
                                         crossAxisAlignment:
                                             CrossAxisAlignment.start,
                                         children: [
-                                      Text(o.merchantName,
-                                          key: const ValueKey(
-                                              'desktop-merchant-title'),
-                                          style: const TextStyle(
-                                              fontSize: 28,
-                                              fontWeight: FontWeight.w700),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis),
+                                      Tooltip(
+                                          message: o.merchantName,
+                                          child: Text(o.merchantName,
+                                              key: const ValueKey(
+                                                  'desktop-merchant-title'),
+                                              style: const TextStyle(
+                                                  fontSize: 28,
+                                                  fontWeight: FontWeight.w700),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis)),
                                       const SizedBox(height: 4),
                                       Wrap(
                                           spacing: 12,
@@ -649,8 +650,18 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
             child: LayoutBuilder(builder: (context, limits) {
               final progress = ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 640),
-                  child: DesktopPickingProgress(detail: d));
-              return limits.maxWidth >= 900
+                  child: d.lines.length <= 32
+                      ? DesktopPickingProgress(detail: d)
+                      : ConstrainedBox(
+                          constraints: BoxConstraints(
+                              maxHeight: 120 *
+                                  (MediaQuery.textScalerOf(context).scale(16) /
+                                      16)),
+                          child: SingleChildScrollView(
+                              primary: false,
+                              child: DesktopPickingProgress(detail: d))));
+              return limits.maxWidth >=
+                      520 * (MediaQuery.textScalerOf(context).scale(16) / 16)
                   ? Row(
                       crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
@@ -690,7 +701,7 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
                       onPressed: () => setState(() => _batchId = null),
                       icon: const Icon(Icons.close, size: 18))
                 ]),
-                const SizedBox(height: 16),
+                const SizedBox(height: 10),
                 if (r == null)
                   const SizedBox.shrink()
                 else ...[
@@ -739,7 +750,7 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
                 ]
               ])));
   Widget _stockRow(String a, String b) => Padding(
-      padding: const EdgeInsets.symmetric(vertical: 10),
+      padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(children: [
         Expanded(child: Text(a, style: const TextStyle(fontSize: 12))),
         Flexible(

@@ -123,7 +123,8 @@ void main() {
             body: DesktopOrderDetail(
                 database: db, orderId: o, onFinished: (_) {})))));
     await t.pumpAndSettle();
-    for (var i = 0; i < 9; i++) {
+    expect(key('order-line-header-1'), findsNothing);
+    for (final i in [0, 2, 3, 4, 5, 6, 7, 8]) {
       final h = t.getRect(key('order-line-header-$i')),
           c = t.getRect(key('order-line-cell-$i-1'));
       expect(h.center.dx, closeTo(c.center.dx, .1));
@@ -140,7 +141,7 @@ void main() {
     await captureDesktopUi(t, 'refinement-undo-hover');
     await mouse.removePointer();
     print(
-        'ITEM_COLUMN_CENTERS=9; EMPTY_DASH_REMOVED=true; UNDO_HOVER_ERROR_COLOR=true');
+        'ITEM_COLUMN_CENTERS=8; EMPTY_DASH_REMOVED=true; UNDO_HOVER_ERROR_COLOR=true');
     await close(t);
   });
   testWidgets(

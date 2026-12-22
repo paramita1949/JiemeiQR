@@ -49,6 +49,7 @@ jobs:
           test/desktop_label_footer_test.dart test/desktop_monthly_sticky_test.dart
           test/desktop_order_polish_test.dart test/desktop_order_labels_test.dart
           test/desktop_monthly_report_test.dart
+          test/desktop_order_docked_test.dart test/desktop_order_docked_matrix_test.dart
           test/windows_update_source_adapters_test.dart test/windows_update_source_probe_test.dart
           test/desktop_workspace_polish_test.dart test/desktop_workspace_polish_matrix_test.dart
           test/desktop_ui_refinement_test.dart test/desktop_calendar_floating_matrix_test.dart

@@ -8,10 +8,11 @@ import 'desktop_order_components.dart';
 
 List<double> desktopLineWidths(BuildContext context, OrderDetail detail) {
   final lines = detail.lines;
+  final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
   const titles = ['产品码', '品名', '批号', '日期批号', '件数', '箱数', '扫码', '拣货', '操作'];
   final values = <Iterable<String>>[
     lines.map((l) => l.product.code),
-    lines.map((l) => l.product.name),
+    const [],
     lines.map((l) => l.batch.actualBatch),
     lines.map((l) => l.batch.dateBatch),
     lines.map((l) => '${l.item.boxes * l.item.piecesPerBox}'),
@@ -22,8 +23,23 @@ List<double> desktopLineWidths(BuildContext context, OrderDetail detail) {
   ];
   return [
     for (var i = 0; i < titles.length; i++)
-      desktopOrderColumnWidth(context, [titles[i], ...values[i]],
-          minimum: i >= 4 ? 72 : 100, maximum: i == 1 ? 240 : double.infinity)
+      // Keep existing column IDs stable; name is no longer a rendered column.
+      i == 1
+          ? 0
+          : desktopOrderColumnWidth(context, [titles[i], ...values[i]],
+              minimum: (i == 0
+                      ? 88
+                      : i == 2
+                          ? 104
+                          : i == 3
+                              ? 116
+                              : 56) *
+                  scale,
+              maximum: i == 2
+                  ? 240 * scale
+                  : i == 3
+                      ? 180 * scale
+                      : double.infinity)
   ];
 }
 
@@ -64,14 +80,15 @@ class DesktopLineTable extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 10),
         alignment: Alignment.center,
         child: child);
-    Widget text(String value, {bool strong = false}) => Tooltip(
-        message: value,
-        child: Text(value,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-                fontSize: 16,
-                fontWeight: strong ? FontWeight.w700 : FontWeight.normal)));
+    Widget text(String value, {bool strong = false, String? tooltip}) =>
+        Tooltip(
+            message: tooltip ?? value,
+            child: Text(value,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: strong ? FontWeight.w700 : FontWeight.normal)));
     return Semantics(
         container: true,
         label: '商品明细表格',
@@ -88,7 +105,7 @@ class DesktopLineTable extends StatelessWidget {
                           color: colors.surfaceContainerLow,
                           child: Row(children: [
                             for (var i = 0; i < titles.length; i++)
-                              cell(i, Text(titles[i]))
+                              if (i != 1) cell(i, Text(titles[i]))
                           ])),
                       Expanded(
                           child: lines.isEmpty
@@ -125,9 +142,9 @@ class DesktopLineTable extends StatelessWidget {
                                                   rowCell(
                                                       0,
                                                       text(l.product.code,
-                                                          strong: true)),
-                                                  rowCell(
-                                                      1, text(l.product.name)),
+                                                          strong: true,
+                                                          tooltip:
+                                                              l.product.name)),
                                                   rowCell(
                                                       2,
                                                       Tooltip(

@@ -104,8 +104,15 @@ void main() {
       expect(horizontal.single.position.viewportDimension,
           lessThanOrEqualTo(size.width));
       expect(vertical.length, 1);
-      expect(vertical.single.position.viewportDimension,
-          greaterThan(300));
+      // The content-bounded order card is intentionally narrower now.
+      // Preserve at least three readable rows, not the old full-width height.
+      expect(vertical.single.position.viewportDimension, greaterThan(3 * 64));
+      expect(
+          t
+              .getSize(
+                  find.byKey(const ValueKey('desktop-order-primary-panel')))
+              .width,
+          lessThanOrEqualTo(840));
       final header =
               t.getRect(find.byKey(const ValueKey('desktop-merchant-title'))),
           footer = t.getRect(find.text('合计'));
