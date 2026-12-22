@@ -54,10 +54,13 @@ jobs:
           ./gradlew --version
 
       - name: Install dependencies
-        run: flutter pub get
+        run: flutter pub get --enforce-lockfile
 
       - name: Static analysis
         run: flutter analyze
+
+      - name: Android update regression
+        run: flutter test test/android_update_release_test.dart
 
       - name: Configure release signing
         working-directory: .
@@ -143,20 +146,24 @@ jobs:
         if: github.event_name == 'push'
         uses: softprops/action-gh-release@v3
         with:
+          repository: Booyong/JIEMEI
+          token: ${{ secrets.JIEMEI_RELEASE_TOKEN }}
           tag_name: ${{ steps.meta.outputs.tag_name }}
           name: ${{ steps.meta.outputs.release_name }}
           body_path: ${{ steps.meta.outputs.release_body_file }}
           prerelease: false
-          target_commitish: ${{ github.sha }}
+          target_commitish: main
           files: ${{ steps.meta.outputs.apk_path }}
 
       - name: Publish GitHub release (manual dispatch)
         if: github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v3
         with:
+          repository: Booyong/JIEMEI
+          token: ${{ secrets.JIEMEI_RELEASE_TOKEN }}
           tag_name: ${{ steps.meta.outputs.tag_name }}
           name: ${{ steps.meta.outputs.release_name }}
           body_path: ${{ steps.meta.outputs.release_body_file }}
           prerelease: ${{ inputs.prerelease }}
-          target_commitish: ${{ github.sha }}
+          target_commitish: main
           files: ${{ steps.meta.outputs.apk_path }}

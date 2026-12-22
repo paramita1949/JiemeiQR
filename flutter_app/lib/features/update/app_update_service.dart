@@ -263,8 +263,8 @@ class AppUpdateDownloadSwitchController {
 
 class AppUpdateService {
   const AppUpdateService({
-    this.owner = 'paramita1949',
-    this.repo = 'JiemeiQR',
+    this.owner = 'Booyong',
+    this.repo = 'JIEMEI',
     this.lineStore = const FileAppUpdateDownloadLineStore(),
   });
 
@@ -274,7 +274,7 @@ class AppUpdateService {
 
   static const _channel = MethodChannel('com.jiemei.hualushui/app_update');
 
-  Uri get releasePageUri => Uri.https('github.com', '/$owner/$repo/releases/latest');
+  Uri get releasePageUri => Uri.https('github.com', '/$owner/$repo/releases');
 
   /// Desktop updates are manual ZIP replacement, never Android APK installation.
   Future<void> openReleasePage() async {
@@ -288,25 +288,27 @@ class AppUpdateService {
     final currentVersion = packageInfo.version.trim();
     final uri = Uri.https(
       'api.github.com',
-      '/repos/$owner/$repo/releases/latest',
+      '/repos/$owner/$repo/releases',
+      {'per_page': '100'},
     );
-    final response = await _getJson(uri);
+    final releases = await _getJsonList(uri);
+    final response = releases.firstWhere(
+      (release) =>
+          release['draft'] != true &&
+          release['prerelease'] != true &&
+          (isWindowsDesktop
+              ? (release['tag_name']?.toString().startsWith('windows-v') ??
+                  false)
+              : _releaseApkAsset(release) != null),
+      orElse: () => throw AppUpdateException(
+          isWindowsDesktop ? '发布页中没有可用的 Windows 版本' : '发布页中没有可用的 Android APK'),
+    );
     final latestVersion = _normalizeVersion(
       response['tag_name']?.toString().trim().isNotEmpty == true
           ? response['tag_name'].toString()
           : response['name']?.toString() ?? '',
     );
-    final assets = response['assets'];
-    final apkAsset = !isWindowsDesktop && assets is List
-        ? assets.cast<Object?>().whereType<Map<String, Object?>>().firstWhere(
-              (asset) =>
-                  (asset['name']?.toString().toLowerCase().endsWith('.apk') ??
-                      false) &&
-                  (asset['browser_download_url']?.toString().isNotEmpty ??
-                      false),
-              orElse: () => const <String, Object?>{},
-            )
-        : const <String, Object?>{};
+    final apkAsset = _releaseApkAsset(response) ?? const <String, Object?>{};
 
     return AppUpdateInfo(
       currentVersion: currentVersion,
@@ -314,11 +316,18 @@ class AppUpdateService {
       releaseName: response['name']?.toString() ?? latestVersion,
       releaseNotes: response['body']?.toString() ?? '',
       apkUrl: apkAsset['browser_download_url']?.toString() ?? '',
-      apkName: isWindowsDesktop ? '' : apkAsset['name']?.toString() ?? 'jiemei-update.apk',
-      releasePageUrl: releasePageUri.toString(),
+      apkName: isWindowsDesktop
+          ? ''
+          : apkAsset['name']?.toString() ?? 'jiemei-update.apk',
+      releasePageUrl: response['tag_name']?.toString().trim().isNotEmpty == true
+          ? Uri.https('github.com',
+                  '/$owner/$repo/releases/tag/${response['tag_name']}')
+              .toString()
+          : releasePageUri.toString(),
       hasUpdate: _compareVersions(latestVersion, currentVersion) > 0 &&
           (isWindowsDesktop ||
-            (apkAsset['browser_download_url']?.toString().isNotEmpty ?? false)),
+              (apkAsset['browser_download_url']?.toString().isNotEmpty ??
+                  false)),
     );
   }
 
@@ -329,7 +338,8 @@ class AppUpdateService {
     AppUpdateDownloadSwitchController? switchController,
   }) async {
     if (isWindowsDesktop) {
-      throw const AppUpdateException('Windows 不支持 APK 更新，请打开发布页下载 Windows ZIP（如有），退出应用后手动替换程序。');
+      throw const AppUpdateException(
+          'Windows 不支持 APK 更新，请打开发布页下载 Windows ZIP（如有），退出应用后手动替换程序。');
     }
     final directory = await getTemporaryDirectory();
     final updatesDir = Directory(p.join(directory.path, 'updates'));
@@ -421,14 +431,12 @@ class AppUpdateService {
     });
   }
 
-  Future<Map<String, Object?>> _getJson(Uri uri) async {
+  Future<List<Map<String, Object?>>> _getJsonList(Uri uri) async {
     final client = HttpClient();
     try {
       final request = await client.getUrl(uri);
-      request.headers.set(
-        HttpHeaders.acceptHeader,
-        'application/vnd.github+json',
-      );
+      request.headers
+          .set(HttpHeaders.acceptHeader, 'application/vnd.github+json');
       request.headers.set(HttpHeaders.userAgentHeader, 'JiemeiQR-Updater');
       final response = await request.close();
       final text = await response.transform(utf8.decoder).join();
@@ -436,10 +444,13 @@ class AppUpdateService {
         throw AppUpdateException('检查失败：HTTP ${response.statusCode}');
       }
       final decoded = jsonDecode(text);
-      if (decoded is! Map<String, Object?>) {
+      if (decoded is! List) {
         throw const AppUpdateException('更新信息格式无效');
       }
-      return decoded;
+      return decoded
+          .whereType<Map>()
+          .map((item) => Map<String, Object?>.from(item))
+          .toList();
     } on AppUpdateException {
       rethrow;
     } catch (error) {
@@ -448,6 +459,20 @@ class AppUpdateService {
       client.close(force: true);
     }
   }
+}
+
+Map<String, Object?>? _releaseApkAsset(Map<String, Object?> release) {
+  final assets = release['assets'];
+  if (assets is! List) return null;
+  for (final value in assets) {
+    if (value is! Map) continue;
+    final asset = Map<String, Object?>.from(value);
+    if ((asset['name']?.toString().toLowerCase().endsWith('.apk') ?? false) &&
+        (asset['browser_download_url']?.toString().isNotEmpty ?? false)) {
+      return asset;
+    }
+  }
+  return null;
 }
 
 Future<File> _downloadApkFromUri(

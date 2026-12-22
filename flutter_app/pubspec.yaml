@@ -1,7 +1,7 @@
 name: qrscan_flutter
 description: Jiemei warehouse order and inventory app.
 publish_to: 'none'
-version: 4.7.30
+version: 4.7.31
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
@@ -30,7 +30,8 @@ dependencies:
   flutter_local_notifications: ^17.2.3
   timezone: ^0.9.4
   package_info_plus: ^8.3.1
-  image: ^4.8.0
+  # Match the image/archive pair verified by both platform release pipelines.
+  image: 4.8.0
 
 dev_dependencies:
   flutter_test:
