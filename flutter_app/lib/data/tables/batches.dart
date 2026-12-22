@@ -8,6 +8,9 @@ class Batches extends Table {
   IntColumn get productId => integer().references(Products, #id)();
   TextColumn get actualBatch => text()();
   TextColumn get dateBatch => text()();
+
+  /// Business inbound date, unknown for legacy records until explicitly entered.
+  DateTimeColumn get receivedAt => dateTime().nullable()();
   IntColumn get initialBoxes => integer()();
   IntColumn get frozenBoxes => integer().withDefault(const Constant(0))();
   IntColumn get boxesPerBoard => integer()();

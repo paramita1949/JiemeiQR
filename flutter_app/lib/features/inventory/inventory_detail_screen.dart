@@ -1222,6 +1222,9 @@ class _InventoryRowCard extends StatelessWidget {
               ],
             ],
           ),
+          const SizedBox(height: 6),
+          Text(
+              '入库日期：${row.batch.receivedAt == null ? '未填写' : row.batch.receivedAt!.toIso8601String().substring(0, 10)}'),
           const SizedBox(height: 10),
           Wrap(
             spacing: 8,

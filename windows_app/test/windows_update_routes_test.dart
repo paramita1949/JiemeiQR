@@ -18,6 +18,9 @@ void main() {
           }
           return [release('4.7.41')];
         });
+    await expectLater(service.check(), throwsA(isA<Exception>()));
+    expect(calls.map((u) => u.host), ['githubproxy.cc']);
+    await service.setLine('https://githubcdn.com/');
     final result = await service.check();
     expect(result!.version, '4.7.41');
     expect(calls.first.host, 'githubproxy.cc');

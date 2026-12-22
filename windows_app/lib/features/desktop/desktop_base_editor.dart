@@ -1,6 +1,7 @@
 import 'package:qrscan_windows/data/location_photos.dart';
 import 'package:qrscan_windows/shared/widgets/location_photos.dart';
 import 'package:flutter/material.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:qrscan_windows/data/app_database.dart';
 import 'package:qrscan_windows/data/daos/product_dao.dart';
 import 'package:qrscan_windows/features/base_info/base_info_scan_parser.dart';
@@ -33,6 +34,7 @@ class _DesktopBaseEditorState extends State<DesktopBaseEditor> {
   bool _ts = false, _saving = false, _photoBusy = false;
   List<String> _locationImages = [];
   String? _error;
+  DateTime? _receivedAt;
   String get _draftKey => 'base-editor-${widget.entry?.batch.id ?? 'new'}';
   int get _generation => widget.task.databaseGeneration;
   late int _startedGeneration;
@@ -57,6 +59,11 @@ class _DesktopBaseEditorState extends State<DesktopBaseEditor> {
       'frozen': (e?.batch.frozenBoxes ?? 0).toString(),
       'remark': e?.batch.remark ?? ''
     };
+    _receivedAt = draft['receivedAt'] is String
+        ? DateTime.tryParse(draft['receivedAt'] as String)
+        : e == null
+            ? DateTime.now()
+            : e.batch.receivedAt;
     final images = draft['locationImages'];
     _locationImages = images is List
         ? images.cast<String>().toList()
@@ -74,6 +81,7 @@ class _DesktopBaseEditorState extends State<DesktopBaseEditor> {
     if (_generation != _startedGeneration) return;
     widget.task.drafts[_draftKey] = {
       for (final e in _fields.entries) e.key: e.value.text,
+      'receivedAt': _receivedAt?.toIso8601String(),
       'locationImages': List<String>.of(_locationImages),
       'ts': _ts
     };
@@ -147,6 +155,7 @@ class _DesktopBaseEditorState extends State<DesktopBaseEditor> {
               actualBatch: _text('batch'),
               dateBatch: _text('dateBatch'),
               currentBoxes: pieces ~/ unit,
+              receivedAt: Value(_receivedAt),
               frozenBoxes: frozen,
               boxesPerBoard: board,
               piecesPerBox: unit,
@@ -166,6 +175,7 @@ class _DesktopBaseEditorState extends State<DesktopBaseEditor> {
             actualBatch: _text('batch'),
             dateBatch: _text('dateBatch'),
             initialBoxes: pieces ~/ unit,
+            receivedAt: _receivedAt,
             frozenBoxes: frozen,
             boxesPerBoard: board,
             tsRequired: _ts,
@@ -247,6 +257,25 @@ class _DesktopBaseEditorState extends State<DesktopBaseEditor> {
                       _pair(_input('code', '产品编号'), _input('name', '产品名称')),
                       _pair(_input('batch', '批号'),
                           _input('dateBatch', '日期批号（编码，不是日期）')),
+                      OutlinedButton(
+                          key: const ValueKey('base-receivedAt'),
+                          onPressed: _saving
+                              ? null
+                              : () async {
+                                  final date = await showDatePicker(
+                                      context: context,
+                                      initialDate:
+                                          _receivedAt ?? DateTime.now(),
+                                      firstDate: DateTime(1900),
+                                      lastDate: DateTime(2100, 12, 31));
+                                  if (date != null && mounted) {
+                                    setState(() => _receivedAt = date);
+                                    _remember();
+                                  }
+                                },
+                          child: Text(
+                              '入库日期：${_receivedAt == null ? '未填写' : _receivedAt!.toIso8601String().substring(0, 10)}')),
+                      const SizedBox(height: 12),
                       _pair(_input('pieces', '实物数量（件）', number: true),
                           _input('frozen', '冻结箱数', number: true)),
                       _pair(_input('boxesPerBoard', '每板箱数', number: true),

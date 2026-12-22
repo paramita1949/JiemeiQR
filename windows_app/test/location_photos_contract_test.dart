@@ -17,7 +17,7 @@ void main() {
     final has = columns.any((r) => r.data['name'] == 'location_images');
     print('LOCATION_SCHEMA=${db.schemaVersion};HAS_IMAGES=$has');
     expect(has, true);
-    expect(db.schemaVersion, 27);
+    expect(db.schemaVersion, 28);
   }
 
   Future<int> seed(AppDatabase db) async {
@@ -122,7 +122,7 @@ void main() {
         databaseFileName: target.path,
         documentsDirectoryProvider: () async => dir,
         databaseDirectoryProvider: () async => dir);
-    expect(BackupService.currentSqliteSchemaVersion, 27);
+    expect(BackupService.currentSqliteSchemaVersion, 28);
     await service.importDatabaseFromPath(incoming.path);
     db = AppDatabase.forTesting(NativeDatabase(target));
     try {

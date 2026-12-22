@@ -30,7 +30,7 @@ void main() {
               boxesPerBoard: 40));
         }
       }
-      final task = DesktopTaskContext();
+      final task = DesktopTaskContext()..inventoryStockFilter = '全部';
       Future<void> mount() async {
         await t.pumpWidget(captureUi(MaterialApp(
             theme: desktopCaptureTheme,

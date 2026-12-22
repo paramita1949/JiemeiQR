@@ -419,6 +419,12 @@ class $BatchesTable extends Batches with TableInfo<$BatchesTable, BatchRecord> {
   late final GeneratedColumn<String> dateBatch = GeneratedColumn<String>(
       'date_batch', aliasedName, false,
       type: DriftSqlType.string, requiredDuringInsert: true);
+  static const VerificationMeta _receivedAtMeta =
+      const VerificationMeta('receivedAt');
+  @override
+  late final GeneratedColumn<DateTime> receivedAt = GeneratedColumn<DateTime>(
+      'received_at', aliasedName, true,
+      type: DriftSqlType.dateTime, requiredDuringInsert: false);
   static const VerificationMeta _initialBoxesMeta =
       const VerificationMeta('initialBoxes');
   @override
@@ -504,6 +510,7 @@ class $BatchesTable extends Batches with TableInfo<$BatchesTable, BatchRecord> {
         productId,
         actualBatch,
         dateBatch,
+        receivedAt,
         initialBoxes,
         frozenBoxes,
         boxesPerBoard,
@@ -548,6 +555,12 @@ class $BatchesTable extends Batches with TableInfo<$BatchesTable, BatchRecord> {
           dateBatch.isAcceptableOrUnknown(data['date_batch']!, _dateBatchMeta));
     } else if (isInserting) {
       context.missing(_dateBatchMeta);
+    }
+    if (data.containsKey('received_at')) {
+      context.handle(
+          _receivedAtMeta,
+          receivedAt.isAcceptableOrUnknown(
+              data['received_at']!, _receivedAtMeta));
     }
     if (data.containsKey('initial_boxes')) {
       context.handle(
@@ -628,6 +641,8 @@ class $BatchesTable extends Batches with TableInfo<$BatchesTable, BatchRecord> {
           .read(DriftSqlType.string, data['${effectivePrefix}actual_batch'])!,
       dateBatch: attachedDatabase.typeMapping
           .read(DriftSqlType.string, data['${effectivePrefix}date_batch'])!,
+      receivedAt: attachedDatabase.typeMapping
+          .read(DriftSqlType.dateTime, data['${effectivePrefix}received_at']),
       initialBoxes: attachedDatabase.typeMapping
           .read(DriftSqlType.int, data['${effectivePrefix}initial_boxes'])!,
       frozenBoxes: attachedDatabase.typeMapping
@@ -664,6 +679,9 @@ class BatchRecord extends DataClass implements Insertable<BatchRecord> {
   final int productId;
   final String actualBatch;
   final String dateBatch;
+
+  /// Business inbound date, unknown for legacy records until explicitly entered.
+  final DateTime? receivedAt;
   final int initialBoxes;
   final int frozenBoxes;
   final int boxesPerBoard;
@@ -682,6 +700,7 @@ class BatchRecord extends DataClass implements Insertable<BatchRecord> {
       required this.productId,
       required this.actualBatch,
       required this.dateBatch,
+      this.receivedAt,
       required this.initialBoxes,
       required this.frozenBoxes,
       required this.boxesPerBoard,
@@ -700,6 +719,9 @@ class BatchRecord extends DataClass implements Insertable<BatchRecord> {
     map['product_id'] = Variable<int>(productId);
     map['actual_batch'] = Variable<String>(actualBatch);
     map['date_batch'] = Variable<String>(dateBatch);
+    if (!nullToAbsent || receivedAt != null) {
+      map['received_at'] = Variable<DateTime>(receivedAt);
+    }
     map['initial_boxes'] = Variable<int>(initialBoxes);
     map['frozen_boxes'] = Variable<int>(frozenBoxes);
     map['boxes_per_board'] = Variable<int>(boxesPerBoard);
@@ -728,6 +750,9 @@ class BatchRecord extends DataClass implements Insertable<BatchRecord> {
       productId: Value(productId),
       actualBatch: Value(actualBatch),
       dateBatch: Value(dateBatch),
+      receivedAt: receivedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(receivedAt),
       initialBoxes: Value(initialBoxes),
       frozenBoxes: Value(frozenBoxes),
       boxesPerBoard: Value(boxesPerBoard),
@@ -757,6 +782,7 @@ class BatchRecord extends DataClass implements Insertable<BatchRecord> {
       productId: serializer.fromJson<int>(json['productId']),
       actualBatch: serializer.fromJson<String>(json['actualBatch']),
       dateBatch: serializer.fromJson<String>(json['dateBatch']),
+      receivedAt: serializer.fromJson<DateTime?>(json['receivedAt']),
       initialBoxes: serializer.fromJson<int>(json['initialBoxes']),
       frozenBoxes: serializer.fromJson<int>(json['frozenBoxes']),
       boxesPerBoard: serializer.fromJson<int>(json['boxesPerBoard']),
@@ -778,6 +804,7 @@ class BatchRecord extends DataClass implements Insertable<BatchRecord> {
       'productId': serializer.toJson<int>(productId),
       'actualBatch': serializer.toJson<String>(actualBatch),
       'dateBatch': serializer.toJson<String>(dateBatch),
+      'receivedAt': serializer.toJson<DateTime?>(receivedAt),
       'initialBoxes': serializer.toJson<int>(initialBoxes),
       'frozenBoxes': serializer.toJson<int>(frozenBoxes),
       'boxesPerBoard': serializer.toJson<int>(boxesPerBoard),
@@ -797,6 +824,7 @@ class BatchRecord extends DataClass implements Insertable<BatchRecord> {
           int? productId,
           String? actualBatch,
           String? dateBatch,
+          Value<DateTime?> receivedAt = const Value.absent(),
           int? initialBoxes,
           int? frozenBoxes,
           int? boxesPerBoard,
@@ -813,6 +841,7 @@ class BatchRecord extends DataClass implements Insertable<BatchRecord> {
         productId: productId ?? this.productId,
         actualBatch: actualBatch ?? this.actualBatch,
         dateBatch: dateBatch ?? this.dateBatch,
+        receivedAt: receivedAt.present ? receivedAt.value : this.receivedAt,
         initialBoxes: initialBoxes ?? this.initialBoxes,
         frozenBoxes: frozenBoxes ?? this.frozenBoxes,
         boxesPerBoard: boxesPerBoard ?? this.boxesPerBoard,
@@ -834,6 +863,8 @@ class BatchRecord extends DataClass implements Insertable<BatchRecord> {
       actualBatch:
           data.actualBatch.present ? data.actualBatch.value : this.actualBatch,
       dateBatch: data.dateBatch.present ? data.dateBatch.value : this.dateBatch,
+      receivedAt:
+          data.receivedAt.present ? data.receivedAt.value : this.receivedAt,
       initialBoxes: data.initialBoxes.present
           ? data.initialBoxes.value
           : this.initialBoxes,
@@ -866,6 +897,7 @@ class BatchRecord extends DataClass implements Insertable<BatchRecord> {
           ..write('productId: $productId, ')
           ..write('actualBatch: $actualBatch, ')
           ..write('dateBatch: $dateBatch, ')
+          ..write('receivedAt: $receivedAt, ')
           ..write('initialBoxes: $initialBoxes, ')
           ..write('frozenBoxes: $frozenBoxes, ')
           ..write('boxesPerBoard: $boxesPerBoard, ')
@@ -887,6 +919,7 @@ class BatchRecord extends DataClass implements Insertable<BatchRecord> {
       productId,
       actualBatch,
       dateBatch,
+      receivedAt,
       initialBoxes,
       frozenBoxes,
       boxesPerBoard,
@@ -906,6 +939,7 @@ class BatchRecord extends DataClass implements Insertable<BatchRecord> {
           other.productId == this.productId &&
           other.actualBatch == this.actualBatch &&
           other.dateBatch == this.dateBatch &&
+          other.receivedAt == this.receivedAt &&
           other.initialBoxes == this.initialBoxes &&
           other.frozenBoxes == this.frozenBoxes &&
           other.boxesPerBoard == this.boxesPerBoard &&
@@ -924,6 +958,7 @@ class BatchesCompanion extends UpdateCompanion<BatchRecord> {
   final Value<int> productId;
   final Value<String> actualBatch;
   final Value<String> dateBatch;
+  final Value<DateTime?> receivedAt;
   final Value<int> initialBoxes;
   final Value<int> frozenBoxes;
   final Value<int> boxesPerBoard;
@@ -940,6 +975,7 @@ class BatchesCompanion extends UpdateCompanion<BatchRecord> {
     this.productId = const Value.absent(),
     this.actualBatch = const Value.absent(),
     this.dateBatch = const Value.absent(),
+    this.receivedAt = const Value.absent(),
     this.initialBoxes = const Value.absent(),
     this.frozenBoxes = const Value.absent(),
     this.boxesPerBoard = const Value.absent(),
@@ -957,6 +993,7 @@ class BatchesCompanion extends UpdateCompanion<BatchRecord> {
     required int productId,
     required String actualBatch,
     required String dateBatch,
+    this.receivedAt = const Value.absent(),
     required int initialBoxes,
     this.frozenBoxes = const Value.absent(),
     required int boxesPerBoard,
@@ -978,6 +1015,7 @@ class BatchesCompanion extends UpdateCompanion<BatchRecord> {
     Expression<int>? productId,
     Expression<String>? actualBatch,
     Expression<String>? dateBatch,
+    Expression<DateTime>? receivedAt,
     Expression<int>? initialBoxes,
     Expression<int>? frozenBoxes,
     Expression<int>? boxesPerBoard,
@@ -995,6 +1033,7 @@ class BatchesCompanion extends UpdateCompanion<BatchRecord> {
       if (productId != null) 'product_id': productId,
       if (actualBatch != null) 'actual_batch': actualBatch,
       if (dateBatch != null) 'date_batch': dateBatch,
+      if (receivedAt != null) 'received_at': receivedAt,
       if (initialBoxes != null) 'initial_boxes': initialBoxes,
       if (frozenBoxes != null) 'frozen_boxes': frozenBoxes,
       if (boxesPerBoard != null) 'boxes_per_board': boxesPerBoard,
@@ -1014,6 +1053,7 @@ class BatchesCompanion extends UpdateCompanion<BatchRecord> {
       Value<int>? productId,
       Value<String>? actualBatch,
       Value<String>? dateBatch,
+      Value<DateTime?>? receivedAt,
       Value<int>? initialBoxes,
       Value<int>? frozenBoxes,
       Value<int>? boxesPerBoard,
@@ -1030,6 +1070,7 @@ class BatchesCompanion extends UpdateCompanion<BatchRecord> {
       productId: productId ?? this.productId,
       actualBatch: actualBatch ?? this.actualBatch,
       dateBatch: dateBatch ?? this.dateBatch,
+      receivedAt: receivedAt ?? this.receivedAt,
       initialBoxes: initialBoxes ?? this.initialBoxes,
       frozenBoxes: frozenBoxes ?? this.frozenBoxes,
       boxesPerBoard: boxesPerBoard ?? this.boxesPerBoard,
@@ -1058,6 +1099,9 @@ class BatchesCompanion extends UpdateCompanion<BatchRecord> {
     }
     if (dateBatch.present) {
       map['date_batch'] = Variable<String>(dateBatch.value);
+    }
+    if (receivedAt.present) {
+      map['received_at'] = Variable<DateTime>(receivedAt.value);
     }
     if (initialBoxes.present) {
       map['initial_boxes'] = Variable<int>(initialBoxes.value);
@@ -1102,6 +1146,7 @@ class BatchesCompanion extends UpdateCompanion<BatchRecord> {
           ..write('productId: $productId, ')
           ..write('actualBatch: $actualBatch, ')
           ..write('dateBatch: $dateBatch, ')
+          ..write('receivedAt: $receivedAt, ')
           ..write('initialBoxes: $initialBoxes, ')
           ..write('frozenBoxes: $frozenBoxes, ')
           ..write('boxesPerBoard: $boxesPerBoard, ')
@@ -8188,6 +8233,7 @@ typedef $$BatchesTableCreateCompanionBuilder = BatchesCompanion Function({
   required int productId,
   required String actualBatch,
   required String dateBatch,
+  Value<DateTime?> receivedAt,
   required int initialBoxes,
   Value<int> frozenBoxes,
   required int boxesPerBoard,
@@ -8205,6 +8251,7 @@ typedef $$BatchesTableUpdateCompanionBuilder = BatchesCompanion Function({
   Value<int> productId,
   Value<String> actualBatch,
   Value<String> dateBatch,
+  Value<DateTime?> receivedAt,
   Value<int> initialBoxes,
   Value<int> frozenBoxes,
   Value<int> boxesPerBoard,
@@ -8299,6 +8346,9 @@ class $$BatchesTableFilterComposer
 
   ColumnFilters<String> get dateBatch => $composableBuilder(
       column: $table.dateBatch, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<DateTime> get receivedAt => $composableBuilder(
+      column: $table.receivedAt, builder: (column) => ColumnFilters(column));
 
   ColumnFilters<int> get initialBoxes => $composableBuilder(
       column: $table.initialBoxes, builder: (column) => ColumnFilters(column));
@@ -8437,6 +8487,9 @@ class $$BatchesTableOrderingComposer
   ColumnOrderings<String> get dateBatch => $composableBuilder(
       column: $table.dateBatch, builder: (column) => ColumnOrderings(column));
 
+  ColumnOrderings<DateTime> get receivedAt => $composableBuilder(
+      column: $table.receivedAt, builder: (column) => ColumnOrderings(column));
+
   ColumnOrderings<int> get initialBoxes => $composableBuilder(
       column: $table.initialBoxes,
       builder: (column) => ColumnOrderings(column));
@@ -8512,6 +8565,9 @@ class $$BatchesTableAnnotationComposer
 
   GeneratedColumn<String> get dateBatch =>
       $composableBuilder(column: $table.dateBatch, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get receivedAt => $composableBuilder(
+      column: $table.receivedAt, builder: (column) => column);
 
   GeneratedColumn<int> get initialBoxes => $composableBuilder(
       column: $table.initialBoxes, builder: (column) => column);
@@ -8661,6 +8717,7 @@ class $$BatchesTableTableManager extends RootTableManager<
             Value<int> productId = const Value.absent(),
             Value<String> actualBatch = const Value.absent(),
             Value<String> dateBatch = const Value.absent(),
+            Value<DateTime?> receivedAt = const Value.absent(),
             Value<int> initialBoxes = const Value.absent(),
             Value<int> frozenBoxes = const Value.absent(),
             Value<int> boxesPerBoard = const Value.absent(),
@@ -8678,6 +8735,7 @@ class $$BatchesTableTableManager extends RootTableManager<
             productId: productId,
             actualBatch: actualBatch,
             dateBatch: dateBatch,
+            receivedAt: receivedAt,
             initialBoxes: initialBoxes,
             frozenBoxes: frozenBoxes,
             boxesPerBoard: boxesPerBoard,
@@ -8695,6 +8753,7 @@ class $$BatchesTableTableManager extends RootTableManager<
             required int productId,
             required String actualBatch,
             required String dateBatch,
+            Value<DateTime?> receivedAt = const Value.absent(),
             required int initialBoxes,
             Value<int> frozenBoxes = const Value.absent(),
             required int boxesPerBoard,
@@ -8712,6 +8771,7 @@ class $$BatchesTableTableManager extends RootTableManager<
             productId: productId,
             actualBatch: actualBatch,
             dateBatch: dateBatch,
+            receivedAt: receivedAt,
             initialBoxes: initialBoxes,
             frozenBoxes: frozenBoxes,
             boxesPerBoard: boxesPerBoard,

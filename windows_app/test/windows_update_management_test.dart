@@ -44,6 +44,8 @@ void main() {
       WindowsUpdateLine(id: 'direct', name: '官方', prefix: ''),
       WindowsUpdateLine(id: 'cdn', name: '第二', prefix: 'https://githubcdn.com/')
     ]);
+    await expectLater(s.check(), throwsA(isA<Exception>()));
+    await s.setLine('https://githubcdn.com/');
     expect((await s.check())!.version, '4.7.42');
     expect(calls.map((x) => x.host), ['api.github.com', 'githubcdn.com']);
     await s.setLines(const [

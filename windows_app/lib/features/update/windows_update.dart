@@ -95,6 +95,32 @@ class WindowsUpdateLine {
   Map<String, String> toJson() => {'id': id, 'name': name, 'prefix': prefix};
 }
 
+class WindowsUpdateCancelled implements Exception {
+  const WindowsUpdateCancelled();
+  @override
+  String toString() => '已取消下载';
+}
+
+class _DownloadOperation {
+  final stopped = Completer<void>();
+  HttpClient? client;
+  bool cancelled = false;
+  void cancel() {
+    cancelled = true;
+    client?.close(force: true);
+    if (!stopped.isCompleted) stopped.complete();
+  }
+
+  void ensureActive() {
+    if (cancelled) throw const WindowsUpdateCancelled();
+  }
+
+  Future<T> wait<T>(Future<T> task) => Future.any<T>([
+        task,
+        stopped.future.then<T>((_) => throw const WindowsUpdateCancelled())
+      ]);
+}
+
 class WindowsUpdateService {
   WindowsUpdateService(
       {this.currentVersion = windowsVersion,
@@ -141,6 +167,11 @@ class WindowsUpdateService {
   String? lastRoute;
   String? lastCheckRoute, lastDownloadRoute, activeDownloadRoute;
   bool _linesLoaded = false;
+  _DownloadOperation? _downloadOperation;
+  void cancelDownload() {
+    _downloadOperation?.cancel();
+  }
+
   Future<void> loadLines() async {
     if (_linesLoaded) return;
     try {
@@ -254,30 +285,24 @@ class WindowsUpdateService {
       return selectWindowsRelease(await releaseLoader!());
     }
     await loadLines();
-    Object? lastError;
-    for (final base in routes(Uri.https('api.github.com',
-        '/repos/paramita1949/JiemeiQR/releases', {'per_page': '100'}))) {
-      try {
-        final data =
-            await _getReleases(base).timeout(const Duration(seconds: 14));
-        final result = selectWindowsRelease(data);
-        if (result == null) throw const FormatException('线路未返回有效Windows发布');
-        lastRoute = lastCheckRoute = base.host;
-        return result;
-      } catch (e) {
-        lastError = e;
-      }
-    }
-    throw HttpException('所有更新线路不可用：$lastError');
+    final base = routes(Uri.https('api.github.com',
+        '/repos/paramita1949/JiemeiQR/releases', {'per_page': '20'})).first;
+    final data = await _getReleases(base).timeout(const Duration(seconds: 14));
+    final result = selectWindowsRelease(data);
+    if (result == null) throw const FormatException('当前源未返回有效Windows发布，请换源重试');
+    lastRoute = lastCheckRoute = base.host;
+    return result;
   }
 
   Future<List<dynamic>> _getReleases(Uri first) async {
     if (jsonLoader != null) return jsonLoader!(first);
     final client = (clientFactory?.call() ?? HttpClient())
       ..connectionTimeout = const Duration(seconds: 12);
+    final deadline =
+        Timer(const Duration(seconds: 14), () => client.close(force: true));
     try {
       final releases = <dynamic>[];
-      for (var page = 1; page <= 3; page++) {
+      for (var page = 1; page <= 15; page++) {
         final request = await client.getUrl(page == 1
             ? first
             : first.replace(
@@ -296,10 +321,11 @@ class WindowsUpdateService {
         final data = jsonDecode(utf8.decode(bytes));
         if (data is! List) throw const FormatException('更新信息无效');
         releases.addAll(data);
-        if (data.length < 100) break;
+        if (selectWindowsRelease(data) != null || data.length < 20) break;
       }
       return releases;
     } finally {
+      deadline.cancel();
       client.close(force: true);
     }
   }
@@ -307,27 +333,31 @@ class WindowsUpdateService {
   Future<File> download(
       WindowsRelease release, ValueChanged<double> progress) async {
     await loadLines();
+    cancelDownload();
+    final operation = _DownloadOperation();
+    _downloadOperation = operation;
     lastRoute = lastDownloadRoute = activeDownloadRoute = null;
-    Object? lastError;
-    for (final uri in routes(release.url)) {
-      if (uri.host != release.url.host && release.digest == null) continue;
-      try {
-        activeDownloadRoute = uri.host;
-        progress(0);
-        final file = await _downloadFrom(release, progress, uri);
-        lastRoute = lastDownloadRoute = uri.host;
-        activeDownloadRoute = null;
-        return file;
-      } catch (e) {
-        lastError = e;
-      }
+    final uri = routes(release.url).first;
+    if (uri.host != release.url.host && release.digest == null) {
+      throw const FormatException('缺少官方SHA256，不能通过加速源下载');
     }
-    activeDownloadRoute = null;
-    throw lastError ?? const HttpException('无可用下载线路');
+    try {
+      activeDownloadRoute = uri.host;
+      progress(0);
+      final file = await _downloadFrom(release, progress, uri, operation);
+      operation.ensureActive();
+      lastRoute = lastDownloadRoute = uri.host;
+      return file;
+    } finally {
+      if (identical(operation, _downloadOperation)) activeDownloadRoute = null;
+    }
   }
 
   Future<File> _downloadFrom(
-      WindowsRelease release, ValueChanged<double> progress, Uri uri) async {
+      WindowsRelease release,
+      ValueChanged<double> progress,
+      Uri uri,
+      _DownloadOperation operation) async {
     final directory = downloadDirectory == null
         ? Directory('${(await appDocumentsDirectory()).path}/updates')
         : await downloadDirectory!();
@@ -336,11 +366,14 @@ class WindowsUpdateService {
     final part = File('${temporary.path}/update.part');
     final client = (clientFactory?.call() ?? HttpClient())
       ..connectionTimeout = const Duration(seconds: 15);
-    // A continuously slow stream must not prevent trying the next route.
+    operation.client = client;
+    // Bound this source without probing or silently switching to other sources.
     final deadline = Timer(downloadTimeout, () => client.close(force: true));
     try {
-      final response = await (await client.getUrl(uri))
-          .close()
+      operation.ensureActive();
+      final request = await operation.wait(client.getUrl(uri));
+      final response = await operation
+          .wait(request.close())
           .timeout(const Duration(seconds: 30));
       if (response.statusCode != 200) {
         throw HttpException('下载失败：HTTP ${response.statusCode}');
@@ -348,12 +381,19 @@ class WindowsUpdateService {
       var received = 0;
       final sink = part.openWrite();
       try {
-        await for (final chunk
-            in response.timeout(const Duration(seconds: 30))) {
-          received += chunk.length;
-          if (received > release.size) throw const FormatException('更新包大小不符');
-          sink.add(chunk);
-          progress(received / release.size);
+        final chunks = StreamIterator<List<int>>(
+            response.timeout(const Duration(seconds: 30)));
+        try {
+          while (await operation.wait(chunks.moveNext())) {
+            operation.ensureActive();
+            final chunk = chunks.current;
+            received += chunk.length;
+            if (received > release.size) throw const FormatException('更新包大小不符');
+            sink.add(chunk);
+            progress(received / release.size);
+          }
+        } finally {
+          await chunks.cancel();
         }
       } finally {
         await sink.close();
@@ -365,6 +405,7 @@ class WindowsUpdateService {
         throw const FormatException('更新包校验失败');
       }
       validateWindowsArchive(bytes);
+      operation.ensureActive();
       final target = File('${directory.path}/${release.name}');
       if (await target.exists()) {
         final old = await target.readAsBytes();
@@ -375,6 +416,9 @@ class WindowsUpdateService {
         throw const FileSystemException('同名更新包已存在，请先移走后重试');
       }
       return await part.rename(target.path);
+    } on Object {
+      operation.ensureActive();
+      rethrow;
     } finally {
       deadline.cancel();
       client.close(force: true);
@@ -382,8 +426,8 @@ class WindowsUpdateService {
     }
   }
 
-  Future<void> upgrade(
-      WindowsRelease release, ValueChanged<double> progress) async {
+  Future<void> upgrade(WindowsRelease release, ValueChanged<double> progress,
+      {VoidCallback? onInstalling}) async {
     if (compareWindowsVersions(release.version, currentVersion) <= 0) {
       throw const FormatException('不能自动安装相同或更旧版本');
     }
@@ -391,6 +435,8 @@ class WindowsUpdateService {
       throw const FormatException('缺少官方SHA256校验，不能自动覆盖程序');
     }
     final package = await download(release, progress);
+    _downloadOperation?.ensureActive();
+    onInstalling?.call();
     await (installPackage ?? WindowsUpdateInstaller().install)(
         package, release.version, release.digest!);
     (quitApplication ?? () => exit(0))();
@@ -453,10 +499,75 @@ class WindowsUpdateDialog extends StatefulWidget {
 }
 
 class _WindowsUpdateDialogState extends State<WindowsUpdateDialog> {
-  bool changingLine = false;
-  bool downloading = false;
+  bool changingLine = false, downloading = false, installing = false;
   double progress = 0;
-  String? error;
+  String? error, status;
+  Future<void>? _pending;
+
+  Future<void> _start() async {
+    final c = widget.controller;
+    if (!c.hasUpdate || downloading || installing) return;
+    setState(() {
+      downloading = true;
+      error = null;
+      status = null;
+      progress = 0;
+    });
+    try {
+      await c.service.upgrade(c.release!, (v) {
+        if (mounted) setState(() => progress = v);
+      }, onInstalling: () {
+        if (mounted) setState(() => installing = true);
+      });
+    } on WindowsUpdateCancelled {
+      if (mounted) {
+        setState(() {
+          status = '已取消，可重新下载';
+          progress = 0;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => error = '未能更新，旧程序未退出，请换源或重试');
+    } finally {
+      if (mounted) {
+        setState(() {
+          downloading = false;
+          installing = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _change(String value) async {
+    final resume = downloading;
+    setState(() {
+      changingLine = true;
+      error = null;
+    });
+    try {
+      if (resume) {
+        widget.controller.service.cancelDownload();
+        await _pending;
+      }
+      await widget.controller.service.setLine(value);
+      if (mounted) setState(() {});
+      if (resume && mounted) {
+        _pending = _start();
+      } else {
+        await widget.controller.check();
+      }
+    } catch (_) {
+      if (mounted) setState(() => error = '换源失败，请重试');
+    } finally {
+      if (mounted) setState(() => changingLine = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller.service.cancelDownload();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -464,7 +575,7 @@ class _WindowsUpdateDialogState extends State<WindowsUpdateDialog> {
       builder: (context, _) {
         final c = widget.controller;
         return PopScope(
-            canPop: !downloading,
+            canPop: !installing,
             child: AlertDialog(
                 title: const Text('程序更新'),
                 content: SizedBox(
@@ -474,49 +585,33 @@ class _WindowsUpdateDialogState extends State<WindowsUpdateDialog> {
                             mainAxisSize: MainAxisSize.min,
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                          Text('当前版本 ${c.service.currentVersion}'),
+                          Text('当前 ${c.service.currentVersion}'),
                           const SizedBox(height: 12),
                           DropdownButtonFormField<String>(
                               key: const ValueKey('windows-update-line'),
                               initialValue: c.service.selectedPrefix,
                               isExpanded: true,
-                              decoration: const InputDecoration(
-                                  labelText: '优先线路（失败自动切换）'),
+                              decoration:
+                                  const InputDecoration(labelText: '更新源'),
                               items: [
                                 for (final line in c.service.lines)
                                   DropdownMenuItem(
                                       value: line.prefix,
                                       child: Text(line.name,
-                                          overflow: TextOverflow.ellipsis)),
+                                          overflow: TextOverflow.ellipsis))
                               ],
-                              onChanged: downloading ||
-                                      changingLine ||
-                                      c.checking
-                                  ? null
-                                  : (value) async {
-                                      if (value == null) return;
-                                      setState(() {
-                                        changingLine = true;
-                                        error = null;
-                                      });
-                                      try {
-                                        await c.service.setLine(value);
-                                        await c.check();
-                                      } catch (_) {
-                                        if (mounted) {
-                                          setState(() => error = '线路保存失败，请重试');
-                                        }
-                                      } finally {
-                                        if (mounted) {
-                                          setState(() => changingLine = false);
-                                        }
-                                      }
-                                    }),
+                              onChanged:
+                                  installing || changingLine || c.checking
+                                      ? null
+                                      : (v) {
+                                          if (v != null) _change(v);
+                                        }),
                           Align(
                               alignment: Alignment.centerRight,
-                              child: TextButton.icon(
+                              child: TextButton(
                                   key: const ValueKey('windows-manage-lines'),
-                                  onPressed: downloading ||
+                                  onPressed: installing ||
+                                          downloading ||
                                           changingLine ||
                                           c.checking
                                       ? null
@@ -531,17 +626,14 @@ class _WindowsUpdateDialogState extends State<WindowsUpdateDialog> {
                                             await c.check();
                                           }
                                         },
-                                  icon: const Icon(Icons.tune, size: 18),
-                                  label: const Text('管理线路'))),
+                                  child: const Text('管理源'))),
                           if (c.service.lastCheckRoute != null)
-                            Text('实际检查线路：${c.service.lastCheckRoute}'),
+                            Text('检查源：${c.service.lastCheckRoute}'),
                           if (c.service.activeDownloadRoute != null)
-                            Text('正在下载线路：${c.service.activeDownloadRoute}'),
-                          if (c.service.lastDownloadRoute != null)
-                            Text('实际下载线路：${c.service.lastDownloadRoute}'),
-                          const SizedBox(height: 12),
+                            Text('下载源：${c.service.activeDownloadRoute}'),
+                          const SizedBox(height: 8),
                           Text(c.checking
-                              ? '正在检查更新…'
+                              ? '检查中…'
                               : c.hasUpdate
                                   ? '发现新版本 ${c.release!.version}'
                                   : c.error ?? '当前已是最新版本'),
@@ -551,16 +643,16 @@ class _WindowsUpdateDialogState extends State<WindowsUpdateDialog> {
                                 ? '暂无更新说明'
                                 : c.release!.notes),
                             const SizedBox(height: 12),
-                            const Text(
-                                '请先保存正在编辑的内容。下载校验完成后将自动关闭旧程序、覆盖程序文件并重启；订单、库存、图片和布局保留。覆盖失败会尝试恢复旧程序。')
+                            const Text('保存编辑后再更新；完成后自动重启，业务数据保留。')
                           ],
                           if (downloading) ...[
                             const SizedBox(height: 12),
                             LinearProgressIndicator(value: progress),
-                            Text(progress < 1
-                                ? '下载 ${(progress * 100).toStringAsFixed(0)}%'
-                                : '正在准备安装，程序即将重启…')
+                            Text(installing
+                                ? '正在安装，请勿退出…'
+                                : '下载 ${(progress * 100).toStringAsFixed(0)}%')
                           ],
+                          if (status != null) Text(status!),
                           if (error != null)
                             Text(error!,
                                 style: TextStyle(
@@ -569,52 +661,26 @@ class _WindowsUpdateDialogState extends State<WindowsUpdateDialog> {
                         ]))),
                 actions: [
                   TextButton(
-                      onPressed:
-                          downloading ? null : () => Navigator.pop(context),
-                      child: const Text('关闭')),
-                  TextButton(
-                      onPressed: c.checking || downloading ? null : c.check,
-                      child: const Text('重新检查')),
-                  if (c.hasUpdate)
+                      key: const ValueKey('windows-update-cancel'),
+                      onPressed: installing
+                          ? null
+                          : downloading
+                              ? () => c.service.cancelDownload()
+                              : () => Navigator.pop(context),
+                      child: Text(downloading ? '取消下载' : '关闭')),
+                  if (!downloading)
                     TextButton(
-                        onPressed: downloading
-                            ? null
-                            : () async {
-                                try {
-                                  await c.service
-                                      .open(c.release!.page.toString());
-                                } catch (_) {
-                                  if (mounted) {
-                                    setState(() => error = '无法打开发布页');
-                                  }
-                                }
-                              },
-                        child: const Text('发布页')),
-                  if (c.hasUpdate)
+                        onPressed: c.checking || changingLine ? null : c.check,
+                        child: const Text('检查更新')),
+                  if (c.hasUpdate && !downloading)
                     FilledButton(
-                        onPressed: downloading || changingLine || c.checking
+                        key: const ValueKey('windows-update-start'),
+                        onPressed: c.checking || changingLine
                             ? null
-                            : () async {
-                                setState(() {
-                                  downloading = true;
-                                  error = null;
-                                });
-                                try {
-                                  await c.service.upgrade(c.release!, (v) {
-                                    if (mounted) setState(() => progress = v);
-                                  });
-                                } catch (e) {
-                                  if (mounted) {
-                                    setState(
-                                        () => error = '升级未启动，旧程序未退出，可重试：$e');
-                                  }
-                                } finally {
-                                  if (mounted) {
-                                    setState(() => downloading = false);
-                                  }
-                                }
+                            : () {
+                                _pending = _start();
                               },
-                        child: const Text('下载并重启升级'))
+                        child: const Text('更新')),
                 ]));
       });
 }

@@ -90,12 +90,16 @@ void main() {
         MaterialApp(home: Scaffold(body: WindowsUpdateDialog(controller: c))));
     // ignore: avoid_print
     print('PREFERRED=${s.selectedPrefix};ACTUAL=${s.lastRoute}');
-    expect(find.text('优先线路（失败自动切换）'), findsOneWidget);
-    expect(find.text('实际检查线路：v4.gh-proxy.org'), findsOneWidget);
+    expect(find.text('更新源'), findsOneWidget);
+    expect(s.lastCheckRoute, isNull);
+    await s.setLine('https://v4.gh-proxy.org/');
+    await c.check();
+    await t.pump();
+    expect(find.text('检查源：v4.gh-proxy.org'), findsOneWidget);
     offline = true;
     await c.check();
     await t.pump();
-    expect(find.text('实际检查线路：v4.gh-proxy.org'), findsNothing);
+    expect(find.text('检查源：v4.gh-proxy.org'), findsNothing);
     await t.pumpWidget(const SizedBox.shrink());
     c.dispose();
   });
@@ -121,12 +125,12 @@ void main() {
     await c.check();
     await t.pumpWidget(
         MaterialApp(home: Scaffold(body: WindowsUpdateDialog(controller: c))));
-    final action = find.text('下载并重启升级').evaluate().isNotEmpty
+    final action = find.text('更新').evaluate().isNotEmpty
         ? 'install-and-restart'
         : 'download-only';
     // ignore: avoid_print
     print('UPDATE_ACTION=$action');
-    expect(find.text('下载并重启升级'), findsOneWidget);
+    expect(find.text('更新'), findsOneWidget);
     expect(find.text('打开下载目录'), findsNothing);
     await t.pumpWidget(const SizedBox.shrink());
     c.dispose();

@@ -24,7 +24,7 @@ class DesktopTaskContext {
       calendarSelectedOrderId;
   String inventoryQuery = '',
       calendarQuery = '',
-      inventoryStockFilter = '全部',
+      inventoryStockFilter = '有库存',
       orderView = 'orders';
   String? inventoryProductCode;
   DateTimeRange? inventoryRange;

@@ -1,6 +1,7 @@
 import 'package:qrscan_flutter/data/location_photos.dart';
 import 'package:qrscan_flutter/shared/widgets/location_photos.dart';
 import 'package:flutter/material.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:qrscan_flutter/data/app_database.dart';
 import 'package:qrscan_flutter/data/daos/product_dao.dart';
 import 'package:qrscan_flutter/features/base_info/base_info_scan_parser.dart';
@@ -42,6 +43,7 @@ class _BaseInfoEditScreenState extends State<BaseInfoEditScreen> {
   int? _savedProductId;
   int? _savedBatchId;
   bool _saving = false;
+  DateTime? _receivedAt = DateTime.now();
   bool _photoBusy = false;
   List<String> _locationImages = [];
   bool _loadingEditData = false;
@@ -165,6 +167,24 @@ class _BaseInfoEditScreenState extends State<BaseInfoEditScreen> {
                           ),
                         ],
                       ),
+                      const SizedBox(height: 10),
+                      OutlinedButton(
+                          key: const ValueKey('base-receivedAt'),
+                          onPressed: _saving
+                              ? null
+                              : () async {
+                                  final date = await showDatePicker(
+                                      context: context,
+                                      initialDate:
+                                          _receivedAt ?? DateTime.now(),
+                                      firstDate: DateTime(1900),
+                                      lastDate: DateTime(2100, 12, 31));
+                                  if (date != null && mounted) {
+                                    setState(() => _receivedAt = date);
+                                  }
+                                },
+                          child: Text(
+                              '入库日期：${_receivedAt == null ? '未填写' : _receivedAt!.toIso8601String().substring(0, 10)}')),
                       const SizedBox(height: 10),
                       _TextField(
                         key: const Key('stockPiecesField'),
@@ -439,6 +459,7 @@ class _BaseInfoEditScreenState extends State<BaseInfoEditScreen> {
           actualBatch: actualBatch,
           dateBatch: dateBatch,
           currentBoxes: initialBoxes,
+          receivedAt: Value(_receivedAt),
           frozenBoxes: frozenBoxes,
           boxesPerBoard: int.parse(_boxesPerBoardController.text),
           piecesPerBox: piecesPerBox,
@@ -459,6 +480,7 @@ class _BaseInfoEditScreenState extends State<BaseInfoEditScreen> {
           actualBatch: actualBatch,
           dateBatch: dateBatch,
           initialBoxes: initialBoxes,
+          receivedAt: _receivedAt,
           frozenBoxes: frozenBoxes,
           boxesPerBoard: int.parse(_boxesPerBoardController.text),
           tsRequired: _tsRequired,
@@ -612,6 +634,7 @@ class _BaseInfoEditScreenState extends State<BaseInfoEditScreen> {
     _activeProductCode = entry.product.code;
     _actualBatchController.text = entry.batch.actualBatch;
     _dateBatchController.text = entry.batch.dateBatch;
+    _receivedAt = entry.batch.receivedAt;
     _stockPiecesController.text =
         (entry.currentBoxes * entry.product.piecesPerBox).toString();
     _boxesPerBoardController.text = entry.batch.boxesPerBoard.toString();
@@ -753,6 +776,7 @@ class _BaseInfoEditScreenState extends State<BaseInfoEditScreen> {
     }
     _actualBatchController.clear();
     _dateBatchController.clear();
+    _receivedAt = DateTime.now();
     _stockPiecesController.clear();
     _locationController.clear();
     _frozenBoxesController.clear();

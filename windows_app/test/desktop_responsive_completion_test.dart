@@ -114,8 +114,13 @@ void main() {
           expect(find.byKey(const ValueKey('location-preview-main')),
               findsOneWidget);
           expect(find.text('历史库存 / 订单流水'), findsOneWidget);
-          expect(find.textContaining('TEST-ORDER-42 · 测试商家 · 10 箱'),
-              findsOneWidget);
+          final day =
+              find.byKey(const PageStorageKey('inventory-day-2027-01-02'));
+          await t.ensureVisible(day);
+          await t.tap(day);
+          await t.pumpAndSettle();
+          expect(find.text('TEST-ORDER-42 · 测试商家'), findsOneWidget);
+          expect(find.text('10 箱'), findsOneWidget);
           final detail =
               find.byKey(const ValueKey('desktop-inventory-context'));
           final detailSize = t.getSize(detail);

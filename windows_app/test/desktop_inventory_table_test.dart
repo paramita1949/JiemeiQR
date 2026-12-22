@@ -17,7 +17,9 @@ const fields = [
   'name',
   'batch',
   'date',
+  'received',
   'total',
+  'initial',
   'physical',
   'piecesPerBox',
   'boxesPerBoard',
@@ -53,7 +55,7 @@ void main() {
   late DesktopTaskContext task;
   setUp(() async {
     db = AppDatabase.forTesting(NativeDatabase.memory());
-    task = DesktopTaskContext();
+    task = DesktopTaskContext()..inventoryStockFilter = '全部';
     final p = await db.into(db.products).insert(ProductsCompanion.insert(
         code: '20148',
         name: '六神喷雾花露水180毫升',
@@ -125,10 +127,12 @@ void main() {
     expect(t.getSize(code).width, closeTo(before + 80, 1));
     expect(t.getSize(find.byKey(const ValueKey('inventory-cell-code-1'))).width,
         t.getSize(code).width);
-    await t.dragFrom(
-        t.getCenter(find.byKey(const ValueKey('inventory-drag-code'))),
-        t.getCenter(batch) -
-            t.getCenter(find.byKey(const ValueKey('inventory-drag-code'))));
+    final drag = await t.startGesture(
+        t.getCenter(find.byKey(const ValueKey('inventory-sort-code'))));
+    await t.pump(const Duration(milliseconds: 650));
+    await drag.moveTo(t.getCenter(batch));
+    await t.pump();
+    await drag.up();
     await t.pumpAndSettle();
     expect(
         t.getRect(code).left,

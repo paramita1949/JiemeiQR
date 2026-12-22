@@ -67,8 +67,8 @@ class BackupService {
   final int sqliteSchemaVersion;
   static const int maxSnapshotCount = 90;
   static const String aiConfigFileName = 'ai_ocr_config.json';
-  static const String defaultAppVersion = '4.7.26';
-  static const int currentSqliteSchemaVersion = 27;
+  static const String defaultAppVersion = '4.7.30';
+  static const int currentSqliteSchemaVersion = 28;
   static const Duration dailyAutoBackupInterval = Duration(hours: 24);
   static const Duration weeklyAutoBackupInterval = Duration(days: 7);
 
@@ -652,6 +652,10 @@ class BackupService {
           db.execute(
               "ALTER TABLE batches ADD COLUMN location_images TEXT NOT NULL DEFAULT '[]';");
         }
+        if (!_hasSqliteColumn(db,
+            schema: 'main', table: 'batches', column: 'received_at')) {
+          db.execute('ALTER TABLE batches ADD COLUMN received_at INTEGER;');
+        }
         _deleteBusinessRows(db, schema: 'main');
         _copyBusinessRows(db);
         _copyDesktopHistoryRows(db);
@@ -739,6 +743,9 @@ class BackupService {
     if (_hasSqliteColumn(db,
         schema: 'incoming', table: table, column: column)) {
       return column;
+    }
+    if (table == 'batches' && column == 'received_at') {
+      return 'NULL AS received_at';
     }
     if (table == 'batches' && column == 'location_images') {
       return "'[]' AS location_images";
@@ -994,6 +1001,7 @@ const _businessTableColumns = <String, List<String>>{
     'boxes_per_board',
     'stacking_pattern',
     'location',
+    'received_at',
     'location_images',
     'has_shipped',
     'ts_required',

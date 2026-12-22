@@ -15,16 +15,18 @@ enum _InventoryColumn {
   name('品名', 160),
   batch('批号', 150),
   date('日期', 130),
+  received('入库日期', 140),
   total('总数', 96, number: true),
+  initial('入库数（箱）', 120, number: true),
   physical('实物箱', 96, number: true),
-  piecesPerBox('每箱件数', 112, number: true),
-  boxesPerBoard('每板箱数', 112, number: true),
   boards('整板', 88, number: true),
   loose('零散箱', 96, number: true),
   reserved('占用箱', 96, number: true),
   frozen('冻结箱', 96, number: true),
   available('可用箱', 96, number: true),
   location('库位', 130),
+  piecesPerBox('每箱件数', 112, number: true),
+  boxesPerBoard('每板箱数', 112, number: true),
   remark('备注', 180);
 
   const _InventoryColumn(this.label, this.width, {this.number = false});
@@ -50,7 +52,7 @@ class DesktopInventory extends StatefulWidget {
 class _DesktopInventoryState extends State<DesktopInventory> {
   late Future<List<InventoryDetailRow>> _rows;
   final _search = TextEditingController();
-  String _query = '', _filter = '全部';
+  String _query = '', _filter = '有库存';
   int? _selected;
   String? _productCode;
   DateTimeRange? _range;
@@ -60,13 +62,15 @@ class _DesktopInventoryState extends State<DesktopInventory> {
   final _columnFilters = <_InventoryColumn, Set<String>>{};
   _InventoryColumn? _sort;
   bool _ascending = true;
+  int? _receivedYear;
+  bool _unknownReceived = false;
   final _columns = List<_InventoryColumn>.of(_InventoryColumn.values);
   final _columnWidths = <_InventoryColumn, double>{};
   @override
   void initState() {
     super.initState();
     _range = widget.task?.inventoryRange;
-    _filter = widget.task?.inventoryStockFilter ?? '全部';
+    _filter = widget.task?.inventoryStockFilter ?? '有库存';
     _query = widget.task?.inventoryQuery ?? '';
     _productCode = widget.task?.inventoryProductCode;
     _search.text = _query;
@@ -103,7 +107,9 @@ class _DesktopInventoryState extends State<DesktopInventory> {
         _InventoryColumn.name => r.product.name,
         _InventoryColumn.batch => r.batch.actualBatch,
         _InventoryColumn.date => _dateKey(r.batch.dateBatch),
+        _InventoryColumn.received => r.batch.receivedAt?.millisecondsSinceEpoch,
         _InventoryColumn.total => r.totalPieces,
+        _InventoryColumn.initial => r.batch.initialBoxes,
         _InventoryColumn.physical => r.currentBoxes,
         _InventoryColumn.piecesPerBox => r.product.piecesPerBox,
         _InventoryColumn.boxesPerBoard => r.batch.boxesPerBoard,
@@ -141,6 +147,11 @@ class _DesktopInventoryState extends State<DesktopInventory> {
 
   String _display(InventoryDetailRow r, _InventoryColumn column) {
     if (column == _InventoryColumn.date) return r.batch.dateBatch;
+    if (column == _InventoryColumn.received) {
+      return r.batch.receivedAt == null
+          ? '未填写'
+          : desktopDate(r.batch.receivedAt!);
+    }
     final value = _value(r, column);
     return value == null || value == '' ? '—' : value.toString();
   }
@@ -190,41 +201,28 @@ class _DesktopInventoryState extends State<DesktopInventory> {
                   child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 6),
                       child: Row(children: [
-                        Draggable<_InventoryColumn>(
-                            data: column,
-                            feedback: Material(
-                                elevation: 4,
-                                color: colors.primaryContainer,
-                                child: Padding(
-                                    padding: const EdgeInsets.all(12),
-                                    child: Text(column.label))),
-                            childWhenDragging: const Icon(Icons.drag_indicator,
-                                size: 16, color: Colors.grey),
-                            child: MouseRegion(
-                                cursor: SystemMouseCursors.grab,
-                                child: Tooltip(
-                                    message: '拖动${column.label}换位',
-                                    child: SizedBox(
-                                        key: ValueKey(
-                                            'inventory-drag-${column.name}'),
-                                        width: 16,
-                                        height: 40,
-                                        child: const Icon(Icons.drag_indicator,
-                                            size: 16))))),
                         Expanded(
-                            child: Tooltip(
-                                message: '${column.label}：升序、降序、默认排序',
-                                child: InkWell(
-                                    key: ValueKey(
-                                        'inventory-sort-${column.name}'),
-                                    onTap: () => _sortBy(column),
-                                    child: Center(
-                                        child: Text(column.label,
-                                            textAlign: TextAlign.center,
-                                            style: const TextStyle(
-                                                fontSize: 14,
-                                                fontWeight:
-                                                    FontWeight.w600)))))),
+                            child: LongPressDraggable<_InventoryColumn>(
+                                data: column,
+                                feedback: Material(
+                                    elevation: 4,
+                                    color: colors.primaryContainer,
+                                    child: Padding(
+                                        padding: const EdgeInsets.all(12),
+                                        child: Text(column.label))),
+                                child: Semantics(
+                                    label: '${column.label}：点击排序，长按换位',
+                                    child: InkWell(
+                                        key: ValueKey(
+                                            'inventory-sort-${column.name}'),
+                                        onTap: () => _sortBy(column),
+                                        child: Center(
+                                            child: Text(column.label,
+                                                textAlign: TextAlign.center,
+                                                style: const TextStyle(
+                                                    fontSize: 14,
+                                                    fontWeight:
+                                                        FontWeight.w600))))))),
                         if (_sort == column)
                           Icon(
                               _ascending
@@ -432,7 +430,7 @@ class _DesktopInventoryState extends State<DesktopInventory> {
       if (_columnWidths.containsKey(column)) {
         widths[column] = _columnWidths[column]! * scale;
       } else {
-        widths[column] = widths[column]! + 24 * scale;
+        widths[column] = widths[column]! + 8 * scale;
       }
     }
     return Card(
@@ -655,25 +653,70 @@ class _DesktopInventoryState extends State<DesktopInventory> {
     return [for (final m in movements) (m, byId[m.orderId])];
   }
 
-  Widget _movements(int batchId) =>
-      FutureBuilder<List<(StockMovement, Order?)>>(
-          future: _movementRows(batchId),
-          builder: (context, s) =>
-              Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                const Text('历史库存 / 订单流水',
-                    style: TextStyle(fontWeight: FontWeight.w600)),
-                const SizedBox(height: 8),
-                if (s.hasError) const Text('流水读取失败'),
-                for (final (m, order) in s.data ?? <(StockMovement, Order?)>[])
-                  Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 5),
-                      child: Text(
-                          m.type == StockMovementType.orderOut && order != null
-                              ? '${desktopDate(m.movementDate)} · ${order.waybillNo} · ${order.merchantName} · ${m.boxes} 箱'
-                              : '${desktopDate(m.movementDate)} · ${_movementTitle(m.type)} · ${m.boxes} 箱',
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis))
-              ]));
+  Widget _movements(int batchId) => FutureBuilder<
+          List<(StockMovement, Order?)>>(
+      future: _movementRows(batchId),
+      builder: (context, snapshot) {
+        final groups = <String, List<(StockMovement, Order?)>>{};
+        for (final entry in snapshot.data ?? <(StockMovement, Order?)>[]) {
+          (groups[desktopDate(entry.$1.movementDate)] ??= []).add(entry);
+        }
+        return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text('历史库存 / 订单流水',
+                  style: TextStyle(fontWeight: FontWeight.w600)),
+              const SizedBox(height: 8),
+              if (snapshot.hasError) const Text('流水读取失败'),
+              if (snapshot.hasData && groups.isEmpty) const Text('暂无库存流水'),
+              for (final group in groups.entries)
+                Builder(builder: (context) {
+                  var inbound = 0, outbound = 0;
+                  for (final (movement, _) in group.value) {
+                    if (movement.type == StockMovementType.initial ||
+                        movement.type == StockMovementType.inAdjust) {
+                      inbound += movement.boxes;
+                    } else {
+                      outbound += movement.boxes;
+                    }
+                  }
+                  return ExpansionTile(
+                      key: PageStorageKey('inventory-day-${group.key}'),
+                      tilePadding: EdgeInsets.zero,
+                      childrenPadding: const EdgeInsets.only(bottom: 8),
+                      title: Text(group.key,
+                          style: const TextStyle(
+                              fontSize: 14, fontWeight: FontWeight.w600)),
+                      subtitle: Text(
+                          '出库 $outbound 箱 · 入库 $inbound 箱 · ${group.value.length} 笔',
+                          style: const TextStyle(fontSize: 12)),
+                      children: [
+                        for (final (movement, order) in group.value)
+                          Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 5),
+                              child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Expanded(
+                                        child: Text(movement.type ==
+                                                    StockMovementType
+                                                        .orderOut &&
+                                                order != null
+                                            ? '${order.waybillNo} · ${order.merchantName}'
+                                            : _movementTitle(movement.type))),
+                                    const SizedBox(width: 8),
+                                    Text('${movement.boxes} 箱',
+                                        key: ValueKey(
+                                            'inventory-movement-boxes-${movement.id}'),
+                                        maxLines: 1,
+                                        softWrap: false,
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.w600)),
+                                  ]))
+                      ]);
+                }),
+            ]);
+      });
   @override
   Widget build(BuildContext context) => FutureBuilder<List<InventoryDetailRow>>(
       future: _rows,
@@ -696,7 +739,45 @@ class _DesktopInventoryState extends State<DesktopInventory> {
                 _filter == '无可用' && r.availableBoxes == 0 ||
                 _filter == '冻结' && r.frozenBoxes > 0)
             .toList();
+        final years = all
+            .map((r) => r.batch.receivedAt?.year)
+            .whereType<int>()
+            .toSet()
+            .toList()
+          ..sort();
+        Widget yearsPicker() => Wrap(spacing: 6, runSpacing: 4, children: [
+              ChoiceChip(
+                  key: const ValueKey('inventory-year-all'),
+                  label: const Text('全部年份'),
+                  selected: _receivedYear == null && !_unknownReceived,
+                  onSelected: (_) => setState(() {
+                        _receivedYear = null;
+                        _unknownReceived = false;
+                      })),
+              for (final year in years)
+                ChoiceChip(
+                    key: ValueKey('inventory-year-$year'),
+                    label: Text('$year'),
+                    selected: _receivedYear == year,
+                    onSelected: (_) => setState(() {
+                          _receivedYear = year == _receivedYear ? null : year;
+                          _unknownReceived = false;
+                        })),
+              if (all.any((r) => r.batch.receivedAt == null))
+                ChoiceChip(
+                    key: const ValueKey('inventory-year-unknown'),
+                    label: const Text('未填写'),
+                    selected: _unknownReceived,
+                    onSelected: (v) => setState(() {
+                          _unknownReceived = v;
+                          _receivedYear = null;
+                        })),
+            ]);
         final rows = baseRows
+            .where((r) => _unknownReceived
+                ? r.batch.receivedAt == null
+                : _receivedYear == null ||
+                    r.batch.receivedAt?.year == _receivedYear)
             .where((r) => _columnFilters.entries.every(
                 (filter) => filter.value.contains(_display(r, filter.key))))
             .toList();
@@ -907,18 +988,31 @@ class _DesktopInventoryState extends State<DesktopInventory> {
                           margin: EdgeInsets.zero,
                           child: Padding(
                               padding: const EdgeInsets.all(12),
-                              child: Row(children: [
-                                Expanded(
-                                    child: Text(
-                                        '总库存 ${all.fold<int>(0, (n, r) => n + r.totalPieces)} 件',
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .titleMedium)),
-                                Text(
+                              child: LayoutBuilder(builder: (context, bounds) {
+                                final total = Text(
+                                    '总库存 ${all.fold<int>(0, (n, r) => n + r.totalPieces)} 件',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleMedium);
+                                final filtered = Text(
                                     '筛选 ${rows.length} 批 · ${rows.fold<int>(0, (n, r) => n + r.totalPieces)} 件 · 含占用和冻结',
                                     style:
-                                        Theme.of(context).textTheme.bodySmall),
-                              ]))),
+                                        Theme.of(context).textTheme.bodySmall);
+                                if (bounds.maxWidth >= 1100) {
+                                  return Row(children: [
+                                    Expanded(child: total),
+                                    filtered,
+                                    const SizedBox(width: 16),
+                                    Flexible(child: yearsPicker())
+                                  ]);
+                                }
+                                return Wrap(
+                                    spacing: 20,
+                                    runSpacing: 6,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    children: [total, yearsPicker(), filtered]);
+                              }))),
                       if (_range != null)
                         Padding(
                             padding: const EdgeInsets.symmetric(vertical: 8),
