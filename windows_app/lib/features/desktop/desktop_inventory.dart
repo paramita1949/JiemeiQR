@@ -10,6 +10,100 @@ import 'package:qrscan_windows/data/daos/stock_dao.dart';
 import 'desktop_dates.dart';
 import 'desktop_workspaces.dart';
 
+/// Compact desktop selection with explicit semantics and no checkmark glyph.
+class InventoryFacet extends StatefulWidget {
+  const InventoryFacet(
+      {super.key,
+      required this.label,
+      required this.selected,
+      required this.onSelected,
+      this.listOption = false});
+  final Widget label;
+  final bool selected, listOption;
+  final ValueChanged<bool> onSelected;
+  @override
+  State<InventoryFacet> createState() => _InventoryFacetState();
+}
+
+class _InventoryFacetState extends State<InventoryFacet> {
+  bool _hover = false, _focus = false, _pressed = false;
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final foreground = widget.selected ? colors.onPrimary : colors.onSurface;
+    final background = widget.selected
+        ? colors.primary
+        : _hover || _pressed
+            ? colors.surfaceContainerHighest
+            : colors.surfaceContainerLow;
+    final duration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 140);
+    return Semantics(
+        button: true,
+        selected: widget.selected,
+        child: AnimatedContainer(
+            duration: duration,
+            curve: Curves.easeOutCubic,
+            constraints: const BoxConstraints(minHeight: 32),
+            decoration: BoxDecoration(
+                color: background,
+                borderRadius: BorderRadius.circular(9),
+                border: Border.all(
+                    width: 2,
+                    color: _focus
+                        ? widget.selected
+                            ? colors.onSurface
+                            : colors.primary
+                        : widget.selected
+                            ? colors.primary
+                            : colors.outlineVariant),
+                boxShadow: widget.selected && !_pressed
+                    ? [
+                        BoxShadow(
+                            color: colors.shadow.withValues(alpha: .10),
+                            offset: const Offset(0, 2),
+                            blurRadius: 4)
+                      ]
+                    : const []),
+            child: Material(
+                type: MaterialType.transparency,
+                child: InkWell(
+                    borderRadius: BorderRadius.circular(7),
+                    mouseCursor: SystemMouseCursors.click,
+                    onHover: (v) => setState(() => _hover = v),
+                    onFocusChange: (v) => setState(() => _focus = v),
+                    onTapDown: (_) => setState(() => _pressed = true),
+                    onTapUp: (_) => setState(() => _pressed = false),
+                    onTapCancel: () => setState(() => _pressed = false),
+                    onTap: () => widget.onSelected(!widget.selected),
+                    child: Padding(
+                        padding: EdgeInsets.symmetric(
+                            horizontal: widget.listOption ? 12 : 10,
+                            vertical: widget.listOption ? 9 : 5),
+                        child: DefaultTextStyle.merge(
+                            style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: widget.selected
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                                color: foreground),
+                            child: widget.listOption
+                                ? Row(children: [
+                                    Expanded(child: widget.label),
+                                    if (widget.selected)
+                                      Padding(
+                                          padding:
+                                              const EdgeInsets.only(left: 8),
+                                          child: Text('已选',
+                                              style: TextStyle(
+                                                  fontSize: 11,
+                                                  color: foreground)))
+                                  ])
+                                : widget.label))))));
+  }
+}
+
 enum _InventoryColumn {
   code('产品码', 104),
   name('品名', 160),
@@ -66,6 +160,10 @@ class _DesktopInventoryState extends State<DesktopInventory> {
   bool _unknownReceived = false;
   final _columns = List<_InventoryColumn>.of(_InventoryColumn.values);
   final _columnWidths = <_InventoryColumn, double>{};
+  List<InventoryDetailRow>? _fitRows;
+  TextScaler? _fitScaler;
+  TextStyle? _fitTextStyle;
+  final _fittedWidths = <_InventoryColumn, double>{};
   @override
   void initState() {
     super.initState();
@@ -184,10 +282,44 @@ class _DesktopInventoryState extends State<DesktopInventory> {
         if (_horizontal.hasClients) _horizontal.jumpTo(0);
       });
 
+  Future<void> _columnMenu(_InventoryColumn column,
+      List<InventoryDetailRow> all, Offset position) async {
+    final index = _columns.indexOf(column);
+    final overlay =
+        Overlay.of(context).context.findRenderObject()! as RenderBox;
+    final action = await showMenu<String>(
+        context: context,
+        position: RelativeRect.fromRect(
+            Rect.fromLTWH(position.dx, position.dy, 0, 0),
+            Offset.zero & overlay.size),
+        items: [
+          const PopupMenuItem(value: 'filter', child: Text('筛选此列')),
+          PopupMenuItem(
+              value: 'left', enabled: index > 0, child: const Text('左移此列')),
+          PopupMenuItem(
+              value: 'right',
+              enabled: index + 1 < _columns.length,
+              child: const Text('右移此列')),
+          const PopupMenuItem(value: 'width', child: Text('恢复此列宽度'))
+        ]);
+    if (!mounted || action == null) return;
+    if (action == 'filter') {
+      await _filterColumn(column, all);
+    } else if (action == 'left' && index > 0) {
+      _moveColumn(column, _columns[index - 1]);
+    } else if (action == 'right' && index + 1 < _columns.length) {
+      setState(() {
+        _columns.remove(column);
+        _columns.insert(index + 1, column);
+      });
+    } else if (action == 'width') {
+      setState(() => _columnWidths.remove(column));
+    }
+  }
+
   Widget _columnHeader(_InventoryColumn column, List<InventoryDetailRow> all,
       double width, double scale) {
     final colors = Theme.of(context).colorScheme;
-    final index = _columns.indexOf(column);
     return DragTarget<_InventoryColumn>(
         onWillAcceptWithDetails: (d) => d.data != column,
         onAcceptWithDetails: (d) => _moveColumn(d.data, column),
@@ -197,101 +329,67 @@ class _DesktopInventoryState extends State<DesktopInventory> {
             color: candidates.isEmpty ? null : colors.primaryContainer,
             child: Stack(children: [
               Positioned.fill(
-                  right: 8,
-                  child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
-                      child: Row(children: [
-                        Expanded(
-                            child: LongPressDraggable<_InventoryColumn>(
-                                data: column,
-                                feedback: Material(
-                                    elevation: 4,
-                                    color: colors.primaryContainer,
-                                    child: Padding(
-                                        padding: const EdgeInsets.all(12),
-                                        child: Text(column.label))),
-                                child: Semantics(
-                                    label: '${column.label}：点击排序，长按换位',
-                                    child: InkWell(
-                                        key: ValueKey(
-                                            'inventory-sort-${column.name}'),
-                                        onTap: () => _sortBy(column),
+                  right: 6,
+                  child: Center(
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    LongPressDraggable<_InventoryColumn>(
+                        data: column,
+                        feedback: Material(
+                            elevation: 4,
+                            color: colors.primaryContainer,
+                            child: Padding(
+                                padding: const EdgeInsets.all(8),
+                                child: Text(column.label))),
+                        child: GestureDetector(
+                            onSecondaryTapDown: (d) =>
+                                _columnMenu(column, all, d.globalPosition),
+                            child: Semantics(
+                                label: '${column.label}：点击排序，长按换位，右键列操作',
+                                child: InkWell(
+                                    key: ValueKey(
+                                        'inventory-sort-${column.name}'),
+                                    onTap: () => _sortBy(column),
+                                    child: SizedBox(
+                                        height: 32,
                                         child: Center(
                                             child: Text(column.label,
+                                                maxLines: 1,
+                                                softWrap: false,
                                                 textAlign: TextAlign.center,
                                                 style: const TextStyle(
                                                     fontSize: 14,
                                                     fontWeight:
-                                                        FontWeight.w600))))))),
-                        if (_sort == column)
-                          Icon(
-                              _ascending
-                                  ? Icons.arrow_upward
-                                  : Icons.arrow_downward,
-                              size: 14),
-                        IconButton(
-                            key: ValueKey('inventory-filter-${column.name}'),
-                            tooltip: '筛选${column.label}',
-                            style: IconButton.styleFrom(
-                                tapTargetSize:
-                                    MaterialTapTargetSize.shrinkWrap),
-                            constraints: const BoxConstraints.tightFor(
-                                width: 24, height: 32),
-                            padding: EdgeInsets.zero,
-                            onPressed: () => _filterColumn(column, all),
-                            icon: Icon(
-                                _columnFilters.containsKey(column)
-                                    ? Icons.filter_alt
-                                    : Icons.filter_alt_outlined,
-                                size: 16,
-                                color: _columnFilters.containsKey(column)
-                                    ? colors.primary
-                                    : null)),
-                        PopupMenuButton<String>(
-                            tooltip: '此列操作',
-                            key: ValueKey(
-                                'inventory-column-menu-${column.name}'),
-                            constraints: const BoxConstraints(minWidth: 160),
-                            padding: EdgeInsets.zero,
-                            child: const SizedBox(
-                                width: 16,
-                                height: 40,
-                                child: Icon(Icons.arrow_drop_down, size: 16)),
-                            onSelected: (action) {
-                              if (action == 'filter') {
-                                _filterColumn(column, all);
-                              } else if (action == 'left' && index > 0) {
-                                _moveColumn(column, _columns[index - 1]);
-                              } else if (action == 'right' &&
-                                  index + 1 < _columns.length) {
-                                setState(() {
-                                  _columns.remove(column);
-                                  _columns.insert(index + 1, column);
-                                });
-                              } else if (action == 'width') {
-                                setState(() => _columnWidths.remove(column));
-                              }
-                            },
-                            itemBuilder: (_) => [
-                                  const PopupMenuItem(
-                                      value: 'filter', child: Text('筛选此列')),
-                                  PopupMenuItem(
-                                      value: 'left',
-                                      enabled: index > 0,
-                                      child: const Text('左移此列')),
-                                  PopupMenuItem(
-                                      value: 'right',
-                                      enabled: index + 1 < _columns.length,
-                                      child: const Text('右移此列')),
-                                  const PopupMenuItem(
-                                      value: 'width', child: Text('恢复此列宽度')),
-                                ]),
-                      ]))),
+                                                        FontWeight.w600)))))))),
+                    const SizedBox(width: 2),
+                    IconButton(
+                        key: ValueKey('inventory-filter-${column.name}'),
+                        tooltip: '筛选${column.label}',
+                        style: IconButton.styleFrom(
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+                        constraints: const BoxConstraints.tightFor(
+                            width: 20, height: 32),
+                        padding: EdgeInsets.zero,
+                        onPressed: () => _filterColumn(column, all),
+                        icon: Icon(
+                            _columnFilters.containsKey(column)
+                                ? Icons.filter_alt
+                                : Icons.filter_alt_outlined,
+                            size: 14,
+                            color: _columnFilters.containsKey(column)
+                                ? colors.primary
+                                : null)),
+                    if (_sort == column)
+                      Icon(
+                          _ascending
+                              ? Icons.arrow_upward
+                              : Icons.arrow_downward,
+                          size: 14),
+                  ]))),
               Positioned(
                   right: 0,
                   top: 0,
                   bottom: 0,
-                  width: 8,
+                  width: 6,
                   child: MouseRegion(
                       cursor: SystemMouseCursors.resizeColumn,
                       child: GestureDetector(
@@ -304,7 +402,7 @@ class _DesktopInventoryState extends State<DesktopInventory> {
                                 final next =
                                     (_columnWidths[column] ?? width / scale) +
                                         d.delta.dx / scale;
-                                _columnWidths[column] = next < 96 ? 96 : next;
+                                _columnWidths[column] = next < 64 ? 64 : next;
                               }),
                           child: Tooltip(
                               message: '拖动调整${column.label}列宽；双击恢复',
@@ -357,24 +455,38 @@ class _DesktopInventoryState extends State<DesktopInventory> {
                               onPressed: () => update(chosen.clear),
                               child: const Text('清空选择')),
                         ]),
+                        Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            child: Row(children: [
+                              Expanded(
+                                  child: Text(
+                                      '已选 ${chosen.length} / ${values.length}',
+                                      style: const TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600))),
+                              const Text('点击保留 / 排除',
+                                  style: TextStyle(fontSize: 12)),
+                            ])),
                         Expanded(
                             child: ListView(children: [
                           for (final value in values.where((v) => v
                               .toLowerCase()
                               .contains(query.trim().toLowerCase())))
-                            CheckboxListTile(
-                                dense: true,
-                                controlAffinity:
-                                    ListTileControlAffinity.leading,
-                                title: Text(value),
-                                value: chosen.contains(value),
-                                onChanged: (checked) => update(() {
-                                      if (checked == true) {
-                                        chosen.add(value);
-                                      } else {
-                                        chosen.remove(value);
-                                      }
-                                    })),
+                            Padding(
+                                padding: const EdgeInsets.only(bottom: 6),
+                                child: InventoryFacet(
+                                    key: ValueKey(
+                                        'inventory-filter-option-$value'),
+                                    listOption: true,
+                                    label: Text(value),
+                                    selected: chosen.contains(value),
+                                    onSelected: (checked) => update(() {
+                                          if (checked) {
+                                            chosen.add(value);
+                                          } else {
+                                            chosen.remove(value);
+                                          }
+                                        }))),
                         ])),
                       ])),
                   actions: [
@@ -400,39 +512,64 @@ class _DesktopInventoryState extends State<DesktopInventory> {
       AsyncSnapshot<List<InventoryDetailRow>> snapshot) {
     final colors = Theme.of(context).colorScheme;
     final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
-    final widths = {
-      for (final column in _InventoryColumn.values) column: column.width * scale
-    };
-    // Identity fields expand to fit their text rather than being silently clipped.
-    for (final column in [
-      _InventoryColumn.code,
-      _InventoryColumn.batch,
-      _InventoryColumn.date
-    ]) {
-      for (final r in all) {
-        final painter = TextPainter(
-            text: TextSpan(
-                text: _display(r, column),
-                style: const TextStyle(
-                    fontSize: 16,
-                    fontFamily: 'Consolas',
-                    fontWeight: FontWeight.w600)),
-            textScaler: MediaQuery.textScalerOf(context),
-            textDirection: TextDirection.ltr)
-          ..layout();
-        if (painter.width + 24 > widths[column]!) {
-          widths[column] = painter.width + 24;
-        }
-        painter.dispose();
-      }
+    final scaler = MediaQuery.textScalerOf(context);
+    final painter =
+        TextPainter(textDirection: TextDirection.ltr, textScaler: scaler);
+    final measured = <(String, bool, bool), double>{};
+    double measure(String text, {bool header = false, bool identity = false}) {
+      return measured.putIfAbsent((text, header, identity), () {
+        painter.text = TextSpan(
+            text: text,
+            style: Theme.of(context).textTheme.bodyMedium!.copyWith(
+                fontSize: header ? 14 : 16,
+                fontWeight: FontWeight.w600,
+                fontFamily: identity
+                    ? 'Consolas'
+                    : Theme.of(context).textTheme.bodyMedium?.fontFamily));
+        painter.layout();
+        return painter.width;
+      });
     }
+
+    final widths = <_InventoryColumn, double>{};
+    final fitRows = snapshot.data ?? all;
+    final style = Theme.of(context).textTheme.bodyMedium;
+    final refit = !identical(_fitRows, fitRows) ||
+        _fitScaler != scaler ||
+        _fitTextStyle != style;
+    // Size every column from its header and full inventory values, not a fixed
+    // flex share or the current filtered row. Keep manual widths authoritative.
     for (final column in _columns) {
-      if (_columnWidths.containsKey(column)) {
-        widths[column] = _columnWidths[column]! * scale;
-      } else {
-        widths[column] = widths[column]! + 8 * scale;
+      final headerWidth = measure(column.label, header: true) + 50;
+      if (refit || !_fittedWidths.containsKey(column)) {
+        var contentWidth = 0.0;
+        for (final r in fitRows) {
+          final valueWidth = measure(_display(r, column),
+              identity: column == _InventoryColumn.batch);
+          if (valueWidth > contentWidth) contentWidth = valueWidth;
+        }
+        final limit = switch (column) {
+          _InventoryColumn.name => 240 * scale,
+          _InventoryColumn.remark => 260 * scale,
+          _InventoryColumn.location => 180 * scale,
+          _ => double.infinity,
+        };
+        _fittedWidths[column] = (contentWidth + 20)
+            .clamp(headerWidth, limit < headerWidth ? headerWidth : limit)
+            .toDouble();
       }
+      var preferred = _fittedWidths[column]!;
+      if (_columnWidths.containsKey(column)) {
+        preferred = (_columnWidths[column]! * scale)
+            .clamp(headerWidth, double.infinity)
+            .toDouble();
+      }
+      widths[column] = preferred.ceilToDouble();
     }
+    _fitRows = fitRows;
+    _fitScaler = scaler;
+    _fitTextStyle = style;
+    painter.dispose();
     return Card(
         margin: EdgeInsets.zero,
         clipBehavior: Clip.antiAlias,
@@ -721,6 +858,7 @@ class _DesktopInventoryState extends State<DesktopInventory> {
   Widget build(BuildContext context) => FutureBuilder<List<InventoryDetailRow>>(
       future: _rows,
       builder: (context, s) {
+        final colors = Theme.of(context).colorScheme;
         final all = s.data ?? <InventoryDetailRow>[];
         final baseRows = all
             .where(
@@ -746,7 +884,7 @@ class _DesktopInventoryState extends State<DesktopInventory> {
             .toList()
           ..sort();
         Widget yearsPicker() => Wrap(spacing: 6, runSpacing: 4, children: [
-              ChoiceChip(
+              InventoryFacet(
                   key: const ValueKey('inventory-year-all'),
                   label: const Text('全部年份'),
                   selected: _receivedYear == null && !_unknownReceived,
@@ -755,7 +893,7 @@ class _DesktopInventoryState extends State<DesktopInventory> {
                         _unknownReceived = false;
                       })),
               for (final year in years)
-                ChoiceChip(
+                InventoryFacet(
                     key: ValueKey('inventory-year-$year'),
                     label: Text('$year'),
                     selected: _receivedYear == year,
@@ -764,7 +902,7 @@ class _DesktopInventoryState extends State<DesktopInventory> {
                           _unknownReceived = false;
                         })),
               if (all.any((r) => r.batch.receivedAt == null))
-                ChoiceChip(
+                InventoryFacet(
                     key: const ValueKey('inventory-year-unknown'),
                     label: const Text('未填写'),
                     selected: _unknownReceived,
@@ -834,8 +972,24 @@ class _DesktopInventoryState extends State<DesktopInventory> {
                                     key: const ValueKey(
                                         'desktop-inventory-stock-filter'),
                                     showSelectedIcon: false,
-                                    style: const ButtonStyle(
-                                        visualDensity: VisualDensity.compact),
+                                    style: ButtonStyle(
+                                        visualDensity: VisualDensity.compact,
+                                        side: WidgetStateProperty.resolveWith(
+                                            (states) => BorderSide(
+                                                color: states.contains(WidgetState.focused)
+                                                    ? colors.primary
+                                                    : colors.outlineVariant)),
+                                        backgroundColor: WidgetStateProperty.resolveWith((states) =>
+                                            states.contains(WidgetState.selected)
+                                                ? colors.primary
+                                                : colors.surfaceContainerLow),
+                                        foregroundColor: WidgetStateProperty.resolveWith((states) =>
+                                            states.contains(WidgetState.selected)
+                                                ? colors.onPrimary
+                                                : colors.onSurface),
+                                        textStyle: WidgetStatePropertyAll(Theme.of(context).textTheme.labelLarge!.copyWith(fontSize: 13, fontWeight: FontWeight.w600)),
+                                        padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 12, vertical: 7)),
+                                        shape: WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)))),
                                     segments: [
                                       for (final f in [
                                         '全部',
@@ -959,12 +1113,11 @@ class _DesktopInventoryState extends State<DesktopInventory> {
                                         'inventory-product-tags'),
                                     scrollDirection: Axis.horizontal,
                                     children: [
-                                      ChoiceChip(
+                                      InventoryFacet(
                                           key: const ValueKey(
                                               'inventory-product-tag-all'),
                                           label: const Text('全部产品'),
                                           selected: _productCode == null,
-                                          showCheckmark: false,
                                           onSelected: (_) =>
                                               chooseProduct(null)),
                                       for (final code in codes)
@@ -973,13 +1126,12 @@ class _DesktopInventoryState extends State<DesktopInventory> {
                                                 const EdgeInsets.only(left: 8),
                                             child: Tooltip(
                                                 message: products[code]!,
-                                                child: ChoiceChip(
+                                                child: InventoryFacet(
                                                     key: ValueKey(
                                                         'inventory-product-tag-$code'),
                                                     label: Text(code),
                                                     selected:
                                                         _productCode == code,
-                                                    showCheckmark: false,
                                                     onSelected: (_) =>
                                                         chooseProduct(code))))
                                     ]))),

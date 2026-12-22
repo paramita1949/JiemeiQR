@@ -334,9 +334,8 @@ void main() {
     await t.pump();
     expect(
         t
-            .widget<CheckboxListTile>(
-                find.widgetWithText(CheckboxListTile, '4楼'))
-            .value,
+            .widget<InventoryFacet>(find.widgetWithText(InventoryFacet, '4楼'))
+            .selected,
         true);
     await t.tap(find.text('应用'));
     await t.pumpAndSettle();
