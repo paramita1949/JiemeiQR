@@ -54,7 +54,7 @@ Future<void> mountStudio(WidgetTester t,
 void main() {
   setUpAll(loadCaptureFonts);
   testWidgets(
-      'transaction: locked by default, left edit syncs right, right readonly, relock',
+      'transaction: locked pair, single template edit syncs both after relock',
       (t) async {
     await mountStudio(t);
     final left = key('label-element-0-merchant'),
@@ -64,14 +64,17 @@ void main() {
     expect(key('label-edit'), findsOneWidget);
     await t.tap(key('label-edit'));
     await t.pumpAndSettle();
-    expect(t.widget<GestureDetector>(right).onPanUpdate, isNull);
+    expect(right, findsNothing);
+    final editingBefore = t.getRect(left);
     await t.drag(left, const Offset(0, 25));
+    await t.pumpAndSettle();
+    expect(t.getRect(left).top, greaterThan(editingBefore.top));
+    await t.tap(key('label-lock'));
     await t.pumpAndSettle();
     final dy = t.getRect(left).top - beforeLeft.top;
     expect(dy, greaterThan(0));
     expect(t.getRect(right).top - beforeRight.top, closeTo(dy, .1));
-    await t.tap(key('label-lock'));
-    await t.pumpAndSettle();
+    expect(t.widget<GestureDetector>(right).onPanUpdate, isNull);
     expect(t.widget<GestureDetector>(left).onPanUpdate, isNull);
     expect(key('label-guide-x'), findsNothing);
     expect(key('label-guide-y'), findsNothing);
