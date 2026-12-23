@@ -169,6 +169,10 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
                                 widget.taskContext?.selectedOrderId
                               ),
                               workspace: widget.workspace,
+                              componentHeaderCenters: {
+                                'monthly-report': DesktopMonthlyStockSummary(
+                                    database: widget.database),
+                              },
                               componentTitles: {
                                 'daily-report': _range!.start == _range!.end
                                     ? '出库日报'
@@ -459,6 +463,9 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
         return DesktopMonthlyReport(
             key: ValueKey(config.id),
             database: widget.database,
+            preferenceStore: widget.workspace.store,
+            preferenceKey: 'monthly-report-${config.id}',
+            stockInHeader: true,
             initialMonth: _range!.end,
             onOpenOrder: (id) {
               widget.taskContext?.linkedOrderId = id;

@@ -140,11 +140,14 @@ void main() {
     await t.tap(find.text('72067').last);
     await t.pumpAndSettle();
     expect(find.text('箱数 75    组数 38'), findsOneWidget);
-    await t.tap(find.byKey(const ValueKey('label-show-product')));
-    await t.pumpAndSettle();
     var batch =
         t.widget<DesktopLabelPreview>(find.byType(DesktopLabelPreview)).batch;
     expect(desktopLabelTexts(batch, 1)['product'], '72067');
+    await t.tap(find.byKey(const ValueKey('label-show-product')));
+    await t.pumpAndSettle();
+    batch =
+        t.widget<DesktopLabelPreview>(find.byType(DesktopLabelPreview)).batch;
+    expect(desktopLabelTexts(batch, 1).containsKey('product'), isFalse);
     await t.tap(find.byKey(const ValueKey('label-product-72067')));
     await t.pumpAndSettle();
     await t.tap(find.text('全部').last);

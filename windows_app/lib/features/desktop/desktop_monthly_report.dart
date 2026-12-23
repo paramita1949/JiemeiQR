@@ -1,10 +1,102 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/gestures.dart';
 import 'dart:math' as math;
 import 'package:drift/drift.dart' hide Column, Table;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:qrscan_windows/data/app_database.dart';
 import 'desktop_dates.dart';
+import 'desktop_preferences.dart';
+
+class _MonthlyOrderHover extends StatefulWidget {
+  const _MonthlyOrderHover({required this.sources, required this.child});
+  final List<MonthlyOrderSource> sources;
+  final Widget child;
+  @override
+  State<_MonthlyOrderHover> createState() => _MonthlyOrderHoverState();
+}
+
+class _MonthlyOrderHoverState extends State<_MonthlyOrderHover> {
+  OverlayEntry? entry;
+  Offset position = Offset.zero;
+  void hide() {
+    entry?.remove();
+    entry?.dispose();
+    entry = null;
+  }
+
+  void show(PointerEvent event) {
+    if (widget.sources.isEmpty) return;
+    final overlay = Overlay.of(context);
+    final box = overlay.context.findRenderObject()! as RenderBox;
+    position = box.globalToLocal(event.position);
+    if (entry == null) {
+      entry = OverlayEntry(
+          builder: (context) => LayoutBuilder(builder: (context, bounds) {
+                final width = math.min(360.0, bounds.maxWidth - 16);
+                final maxHeight = math.min(320.0, bounds.maxHeight - 16);
+                final left = (position.dx + 16)
+                    .clamp(8.0, math.max(8.0, bounds.maxWidth - width - 8));
+                final top = (position.dy + 16).clamp(
+                    8.0, math.max(8.0, bounds.maxHeight - maxHeight - 8));
+                return Stack(children: [
+                  Positioned(
+                      left: left.toDouble(),
+                      top: top.toDouble(),
+                      width: width,
+                      child: IgnorePointer(
+                          child: Material(
+                              key: const ValueKey('monthly-order-hover'),
+                              elevation: 6,
+                              borderRadius: BorderRadius.circular(8),
+                              child: ConstrainedBox(
+                                  constraints:
+                                      BoxConstraints(maxHeight: maxHeight),
+                                  child: SingleChildScrollView(
+                                      child: Padding(
+                                          padding: const EdgeInsets.all(12),
+                                          child: Column(
+                                              mainAxisSize: MainAxisSize.min,
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                const Text('订单号 · 商家 · 箱数',
+                                                    style: TextStyle(
+                                                        fontWeight:
+                                                            FontWeight.w600)),
+                                                for (final source
+                                                    in widget.sources)
+                                                  Padding(
+                                                      padding:
+                                                          const EdgeInsets.only(
+                                                              top: 8),
+                                                      child: Text(
+                                                          '${source.waybill.isEmpty ? "无订单号" : source.waybill}\n${source.merchant.isEmpty ? "未填写商家" : source.merchant} · ${source.quantity.boxes} 箱')),
+                                              ])))))))
+                ]);
+              }));
+      overlay.insert(entry!);
+    }
+    entry!.markNeedsBuild();
+  }
+
+  @override
+  void didUpdateWidget(_MonthlyOrderHover oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    hide();
+  }
+
+  @override
+  void dispose() {
+    hide();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+      onEnter: show, onHover: show, onExit: (_) => hide(), child: widget.child);
+}
 
 class MonthlyQuantity {
   const MonthlyQuantity(this.boxes, this.pieces);
@@ -118,67 +210,150 @@ Stream<List<MonthlyBatchRow>> watchDesktopMonthlyReport(
       });
 }
 
-/// Summary drags move the table; product strips keep their own local offsets.
+/// Remember date columns rather than pixels, preserving dates when resizing.
 class _MonthlyScrollGroup {
   final controllers = <ScrollController>{};
-  double offset = 0;
+  final positions = <String, Map<String, double>>{};
+  String month = '';
   bool updating = false;
-  void update(ScrollController source) {
-    if (updating || !source.hasClients) return;
-    final delta = source.offset - offset;
-    offset = source.offset;
-    updating = true;
-    for (final controller in controllers) {
-      if (controller != source && controller.hasClients) {
-        controller.jumpTo((controller.offset + delta)
-            .clamp(0, controller.position.maxScrollExtent));
-      }
+  VoidCallback? onSettled;
+  Map<String, double> get current => positions.putIfAbsent(month, () => {});
+  double column(String id) => current[id] ?? current['global'] ?? 0;
+  void remember(String id, ScrollController controller, double width) {
+    if (!updating && controller.hasClients) {
+      current[id] = controller.offset / width;
     }
-    updating = false;
   }
 
-  void reset() {
-    offset = 0;
+  void update(ScrollController source, double width, {bool force = false}) {
+    if (updating || !source.hasClients) return;
+    final offset = source.offset;
+    if (!force && (offset / width - (current['global'] ?? 0)).abs() < .0001) {
+      return;
+    }
+    current
+      ..clear()
+      ..['global'] = offset / width;
     updating = true;
     for (final controller in controllers) {
-      if (controller.hasClients) controller.jumpTo(0);
+      if (controller != source &&
+          controller.hasClients &&
+          (controller.offset - offset).abs() > .01) {
+        controller.jumpTo(offset.clamp(0, controller.position.maxScrollExtent));
+      }
     }
     updating = false;
   }
 }
 
+class _MonthlyWheelPhysics extends ClampingScrollPhysics {
+  const _MonthlyWheelPhysics({super.parent});
+  @override
+  _MonthlyWheelPhysics applyTo(ScrollPhysics? ancestor) =>
+      _MonthlyWheelPhysics(parent: buildParent(ancestor));
+  @override
+  bool shouldAcceptUserOffset(ScrollMetrics position) =>
+      !HardwareKeyboard.instance.isControlPressed &&
+      super.shouldAcceptUserOffset(position);
+}
+
+class _MonthlyColumnPhysics extends _MonthlyWheelPhysics {
+  const _MonthlyColumnPhysics(this.width, {super.parent});
+  final double width;
+  @override
+  _MonthlyColumnPhysics applyTo(ScrollPhysics? ancestor) =>
+      _MonthlyColumnPhysics(width, parent: buildParent(ancestor));
+  @override
+  Simulation? createBallisticSimulation(
+      ScrollMetrics position, double velocity) {
+    final tolerance = toleranceFor(position);
+    var page = position.pixels / width;
+    if (velocity > tolerance.velocity) page += .5;
+    if (velocity < -tolerance.velocity) page -= .5;
+    final target = (page.round() * width)
+        .clamp(position.minScrollExtent, position.maxScrollExtent)
+        .toDouble();
+    if ((target - position.pixels).abs() < tolerance.distance) return null;
+    return ScrollSpringSimulation(spring, position.pixels, target, velocity,
+        tolerance: tolerance);
+  }
+}
+
 class _MonthlyDateStrip extends StatefulWidget {
   const _MonthlyDateStrip(
-      {required this.group,
+      {super.key,
+      required this.group,
       required this.children,
       required this.width,
+      required this.id,
       this.scrollbar = false,
-      this.independent = false,
-      this.month = 1});
+      this.independent = false});
   final _MonthlyScrollGroup group;
   final List<Widget> children;
   final double width;
-  final bool scrollbar;
-  final bool independent;
-  final int month;
+  final String id;
+  final bool scrollbar, independent;
   @override
   State<_MonthlyDateStrip> createState() => _MonthlyDateStripState();
 }
 
 class _MonthlyDateStripState extends State<_MonthlyDateStrip> {
   late final ScrollController controller;
+  Timer? settle;
+  bool snapping = false;
   @override
   void initState() {
     super.initState();
-    controller = ScrollController(initialScrollOffset: widget.group.offset);
+    controller = ScrollController(
+        keepScrollOffset: false,
+        initialScrollOffset: widget.group.column(widget.id) * widget.width);
     widget.group.controllers.add(controller);
-    controller.addListener(() {
-      if (!widget.independent) widget.group.update(controller);
-    });
+    controller.addListener(remember);
+  }
+
+  void remember() {
+    if (widget.group.updating) return;
+    if (widget.independent) {
+      widget.group.remember(widget.id, controller, widget.width);
+    } else {
+      widget.group.update(controller, widget.width);
+    }
+  }
+
+  void snap() {
+    if (!mounted ||
+        !controller.hasClients ||
+        widget.group.updating ||
+        snapping) {
+      return;
+    }
+    snapping = true;
+    final target = ((controller.offset / widget.width).round() * widget.width)
+        .clamp(0, controller.position.maxScrollExtent)
+        .toDouble();
+    if ((controller.offset - target).abs() > .01) controller.jumpTo(target);
+    remember();
+    snapping = false;
+    widget.group.onSettled?.call();
+  }
+
+  @override
+  void didUpdateWidget(_MonthlyDateStrip oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.width != widget.width) {
+      final column = widget.group.column(widget.id);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !controller.hasClients) return;
+        controller.jumpTo((column * widget.width)
+            .clamp(0, controller.position.maxScrollExtent));
+        snap();
+      });
+    }
   }
 
   @override
   void dispose() {
+    settle?.cancel();
     widget.group.controllers.remove(controller);
     controller.dispose();
     super.dispose();
@@ -186,24 +361,56 @@ class _MonthlyDateStripState extends State<_MonthlyDateStrip> {
 
   @override
   Widget build(BuildContext context) {
-    final child = SingleChildScrollView(
-        controller: controller,
-        scrollDirection: Axis.horizontal,
-        child: Row(children: [
-          for (var i = 0; i < widget.children.length; i++)
-            Container(
-                key: ValueKey('monthly-column-separator-$i'),
-                width: widget.width,
-                decoration: BoxDecoration(
-                    border: Border(
-                        right: BorderSide(
-                            color: Theme.of(context)
-                                .colorScheme
-                                .outline
-                                .withValues(alpha: .22),
-                            width: 1))),
-                child: Center(heightFactor: 1, child: widget.children[i]))
-        ]));
+    final child = LayoutBuilder(builder: (context, bounds) {
+      final natural = widget.children.length * widget.width;
+      final maximum =
+          math.max(0, (natural - bounds.maxWidth) / widget.width).ceil() *
+              widget.width;
+      final tail = math.max(0.0, bounds.maxWidth + maximum - natural);
+      return NotificationListener<ScrollNotification>(
+          onNotification: (notification) {
+            if (notification.depth != 0 || widget.group.updating || snapping) {
+              return false;
+            }
+            if (notification is ScrollStartNotification &&
+                notification.dragDetails != null &&
+                !widget.independent) {
+              widget.group.update(controller, widget.width, force: true);
+            }
+            if (notification is ScrollUpdateNotification ||
+                notification is ScrollEndNotification) {
+              settle?.cancel();
+              settle = Timer(const Duration(milliseconds: 120), () {
+                if (controller.hasClients &&
+                    !controller.position.isScrollingNotifier.value) {
+                  snap();
+                }
+              });
+            }
+            return false;
+          },
+          child: SingleChildScrollView(
+              controller: controller,
+              physics: _MonthlyColumnPhysics(widget.width),
+              scrollDirection: Axis.horizontal,
+              child: Row(children: [
+                for (var i = 0; i < widget.children.length; i++)
+                  Container(
+                      key: ValueKey('monthly-column-separator-$i'),
+                      width: widget.width,
+                      decoration: BoxDecoration(
+                          border: Border(
+                              right: BorderSide(
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .outline
+                                      .withValues(alpha: .22),
+                                  width: 1))),
+                      child:
+                          Center(heightFactor: 1, child: widget.children[i])),
+                if (tail > 0) SizedBox(width: tail),
+              ])));
+    });
     return ScrollConfiguration(
         behavior: ScrollConfiguration.of(context)
             .copyWith(scrollbars: false, dragDevices: {
@@ -223,15 +430,94 @@ class _MonthlyDateStripState extends State<_MonthlyDateStrip> {
   }
 }
 
+/// Live stock is independent of the displayed historical month. Uses StockDao rules.
+class DesktopMonthlyStockSummary extends StatefulWidget {
+  const DesktopMonthlyStockSummary({super.key, required this.database});
+  final AppDatabase database;
+  @override
+  State<DesktopMonthlyStockSummary> createState() =>
+      _DesktopMonthlyStockSummaryState();
+}
+
+class _DesktopMonthlyStockSummaryState
+    extends State<DesktopMonthlyStockSummary> {
+  late Stream<QueryRow> stream;
+  @override
+  void initState() {
+    super.initState();
+    watch();
+  }
+
+  @override
+  void didUpdateWidget(DesktopMonthlyStockSummary oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.database != widget.database) watch();
+  }
+
+  void watch() {
+    final db = widget.database;
+    stream = db.customSelect('''
+      WITH movements AS (
+        SELECT batch_id, SUM(CASE WHEN type IN (${StockMovementType.initial.index}, ${StockMovementType.inAdjust.index})
+          THEN boxes ELSE -boxes END) AS delta FROM stock_movements GROUP BY batch_id
+      ), reserved AS (
+        SELECT oi.batch_id, SUM(oi.boxes) AS boxes FROM order_items oi
+        JOIN orders o ON o.id = oi.order_id WHERE o.status != ${OrderStatus.done.index} GROUP BY oi.batch_id
+      ), stock AS (
+        SELECT b.initial_boxes + COALESCE(m.delta, 0) AS physical,
+          MAX(b.initial_boxes + COALESCE(m.delta, 0) - b.frozen_boxes - COALESCE(r.boxes, 0), 0) AS available,
+          p.pieces_per_box FROM batches b JOIN products p ON p.id = b.product_id
+          LEFT JOIN movements m ON m.batch_id = b.id LEFT JOIN reserved r ON r.batch_id = b.id
+      )
+      SELECT COALESCE(SUM(physical), 0) AS boxes, COALESCE(SUM(physical * pieces_per_box), 0) AS pieces,
+        COALESCE(SUM(available), 0) AS available_boxes,
+        COALESCE(SUM(available * pieces_per_box), 0) AS available_pieces FROM stock
+    ''', readsFrom: {
+      db.batches,
+      db.products,
+      db.stockMovements,
+      db.orderItems,
+      db.orders
+    }).watchSingle();
+  }
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder<QueryRow>(
+      stream: stream,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) return const Text('库存读取失败');
+        final row = snapshot.data;
+        if (row == null) return const Text('库存读取中…');
+        return Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 20,
+            runSpacing: 4,
+            children: [
+              Text(
+                  '实时库存 ${row.read<int>('boxes')} 箱 / ${row.read<int>('pieces')} 件',
+                  key: const ValueKey('monthly-stock-current')),
+              Text(
+                  '可用库存 ${row.read<int>('available_boxes')} 箱 / ${row.read<int>('available_pieces')} 件',
+                  key: const ValueKey('monthly-stock-available')),
+            ]);
+      });
+}
+
 class DesktopMonthlyReport extends StatefulWidget {
   const DesktopMonthlyReport(
       {super.key,
       required this.database,
       required this.initialMonth,
-      required this.onOpenOrder});
+      required this.onOpenOrder,
+      this.preferenceStore,
+      this.preferenceKey = 'monthly-report',
+      this.stockInHeader = false});
   final AppDatabase database;
   final DateTime initialMonth;
   final ValueChanged<int> onOpenOrder;
+  final DesktopPreferenceStore? preferenceStore;
+  final String preferenceKey;
+  final bool stockInHeader;
   @override
   State<DesktopMonthlyReport> createState() => _DesktopMonthlyReportState();
 }
@@ -247,12 +533,70 @@ class _DesktopMonthlyReportState extends State<DesktopMonthlyReport> {
   final group = _MonthlyScrollGroup();
   final expanded = <int, int?>{};
   final vertical = ScrollController();
+  Future<void> writes = Future.value();
+  String? preferenceError;
+  bool preferencesLoaded = false;
+  double zoom = 1;
+  double fitZoom = 1;
   @override
   void initState() {
     super.initState();
     month = DateTime(widget.initialMonth.year, widget.initialMonth.month);
     requestedMonth = month;
-    loadMonth(month);
+    group.month = month.toIso8601String();
+    group.onSettled = savePosition;
+    restorePosition();
+  }
+
+  Future<void> restorePosition() async {
+    try {
+      final raw = await widget.preferenceStore?.read(widget.preferenceKey);
+      if (!mounted) return;
+      if (raw != null) {
+        final data = jsonDecode(raw) as Map<String, dynamic>;
+        final savedMonth = DateTime.tryParse(data['month'] as String? ?? '');
+        if (savedMonth != null) {
+          month = DateTime(savedMonth.year, savedMonth.month);
+        }
+        final positions = data['positions'];
+        if (positions is Map) {
+          for (final entry in positions.entries) {
+            if (entry.key is! String || entry.value is! Map) continue;
+            final values = <String, double>{};
+            for (final item in (entry.value as Map).entries) {
+              if (item.key is String && item.value is num) {
+                final value = (item.value as num).toDouble();
+                if (value.isFinite && value >= 0 && value <= 30) {
+                  values[item.key] = value.roundToDouble();
+                }
+              }
+            }
+            group.positions[entry.key] = values;
+          }
+        }
+      }
+    } catch (_) {
+      preferenceError = '日期位置读取失败';
+    }
+    if (!mounted) return;
+    group.month = month.toIso8601String();
+    setState(() {
+      preferencesLoaded = true;
+      loadMonth(month);
+    });
+  }
+
+  void savePosition() {
+    final store = widget.preferenceStore;
+    if (store == null || !preferencesLoaded) return;
+    final data = jsonEncode(
+        {'month': month.toIso8601String(), 'positions': group.positions});
+    // Serialize writes: the file store uses a shared temporary file per document.
+    writes = writes
+        .then((_) => store.write(widget.preferenceKey, data))
+        .catchError((Object failure) {
+      if (mounted) setState(() => preferenceError = '日期位置保存失败');
+    });
   }
 
   @override
@@ -266,6 +610,8 @@ class _DesktopMonthlyReportState extends State<DesktopMonthlyReport> {
 
   @override
   void dispose() {
+    savePosition();
+    group.onSettled = null;
     request++;
     subscription?.cancel();
     vertical.dispose();
@@ -283,12 +629,16 @@ class _DesktopMonthlyReportState extends State<DesktopMonthlyReport> {
         watchDesktopMonthlyReport(widget.database, target).listen((data) {
       if (!mounted || token != request) return;
       setState(() {
-        if (month != target) expanded.clear();
+        if (month != target) {
+          expanded.clear();
+          group.month = target.toIso8601String();
+        }
         month = target;
         rows = data;
         loading = false;
         error = null;
       });
+      savePosition();
     }, onError: (Object failure) {
       if (!mounted || token != request) return;
       setState(() {
@@ -362,73 +712,129 @@ class _DesktopMonthlyReportState extends State<DesktopMonthlyReport> {
 
   @override
   Widget build(BuildContext context) {
+    if (!preferencesLoaded) {
+      return const Center(child: CircularProgressIndicator());
+    }
     final total = rows.fold(MonthlyQuantity.zero, (a, b) => a + b.total);
-    return Column(key: const ValueKey('desktop-monthly-report'), children: [
-      Padding(
-          padding: const EdgeInsets.all(8),
-          child: Wrap(
-              spacing: 4,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                IconButton(
-                    key: const ValueKey('monthly-previous'),
-                    tooltip: '上个月',
-                    onPressed: () => changeMonth(DateTime(
-                        requestedMonth.year, requestedMonth.month - 1)),
-                    icon: const Icon(Icons.chevron_left)),
-                TextButton(
-                    key: const ValueKey('monthly-month'),
-                    onPressed: pickMonth,
-                    child: Text('${month.year}年 ${month.month}月')),
-                IconButton(
-                    key: const ValueKey('monthly-next'),
-                    tooltip: '下个月',
-                    onPressed: () => changeMonth(DateTime(
-                        requestedMonth.year, requestedMonth.month + 1)),
-                    icon: const Icon(Icons.chevron_right)),
-                Text(total.text,
-                    key: const ValueKey('monthly-total'),
-                    style: Theme.of(context).textTheme.titleMedium),
-              ])),
-      SizedBox(
-          height: 3, child: loading ? const LinearProgressIndicator() : null),
-      if (error != null)
+    return LayoutBuilder(builder: (context, bounds) {
+      return Column(key: const ValueKey('desktop-monthly-report'), children: [
+        if (!widget.stockInHeader ||
+            bounds.maxWidth <
+                900 * MediaQuery.textScalerOf(context).scale(14) / 14)
+          Padding(
+              padding: const EdgeInsets.all(8),
+              child: DesktopMonthlyStockSummary(database: widget.database)),
         Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
+            padding: const EdgeInsets.all(8),
             child: Wrap(
+                spacing: 4,
                 crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 8,
                 children: [
-                  const Text('月报读取失败'),
+                  IconButton(
+                      key: const ValueKey('monthly-previous'),
+                      tooltip: '上个月',
+                      onPressed: () => changeMonth(DateTime(
+                          requestedMonth.year, requestedMonth.month - 1)),
+                      icon: const Icon(Icons.chevron_left)),
                   TextButton(
-                      onPressed: () => changeMonth(requestedMonth),
-                      child: const Text('重试')),
+                      key: const ValueKey('monthly-month'),
+                      onPressed: pickMonth,
+                      child: Text('${month.year}年 ${month.month}月')),
+                  IconButton(
+                      key: const ValueKey('monthly-next'),
+                      tooltip: '下个月',
+                      onPressed: () => changeMonth(DateTime(
+                          requestedMonth.year, requestedMonth.month + 1)),
+                      icon: const Icon(Icons.chevron_right)),
+                  TextButton(
+                      key: const ValueKey('monthly-fit'),
+                      onPressed: () => setState(() => zoom = fitZoom),
+                      child: const Text('显示全月')),
+                  TextButton(
+                      key: const ValueKey('monthly-zoom'),
+                      onPressed: () => setState(() => zoom = 1),
+                      child: Text('${(zoom * 100).round()}%')),
+                  Text(total.text,
+                      key: const ValueKey('monthly-total'),
+                      style: Theme.of(context).textTheme.titleMedium),
                 ])),
-      Expanded(
-          child: Stack(children: [
-        Positioned.fill(
-            child: AbsorbPointer(
-                absorbing: loading,
-                child: LayoutBuilder(
-                    builder: (context, bounds) =>
-                        table(context, bounds, rows)))),
-        if (loading)
-          Positioned(
-              right: 12,
-              bottom: 12,
-              child: IgnorePointer(
-                  child: DecoratedBox(
-                decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.surfaceContainerLow,
-                    borderRadius: BorderRadius.circular(8)),
-                child: Padding(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    child: Text(
-                        '正在读取 ${requestedMonth.year}年 ${requestedMonth.month}月')),
-              ))),
-      ])),
-    ]);
+        SizedBox(
+            height: 3, child: loading ? const LinearProgressIndicator() : null),
+        if (preferenceError != null) Text(preferenceError!),
+        if (error != null)
+          Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  children: [
+                    const Text('月报读取失败'),
+                    TextButton(
+                        onPressed: () => changeMonth(requestedMonth),
+                        child: const Text('重试')),
+                  ])),
+        Expanded(
+            child: Stack(children: [
+          Positioned.fill(
+              child: AbsorbPointer(
+                  absorbing: loading,
+                  child: LayoutBuilder(builder: (context, bounds) {
+                    final textScale =
+                        MediaQuery.textScalerOf(context).scale(14) / 14;
+                    final days = DateTime(month.year, month.month + 1, 0).day;
+                    fitZoom = math.min(
+                        1.0,
+                        bounds.maxWidth /
+                            ((264 + 128 + 112 * days) * textScale));
+                    final currentZoom = zoom.clamp(math.min(.15, fitZoom), 1.5);
+                    return Listener(
+                        onPointerSignal: (event) {
+                          if (event is PointerScrollEvent &&
+                              HardwareKeyboard.instance.isControlPressed) {
+                            GestureBinding.instance.pointerSignalResolver
+                                .register(event, (_) {
+                              setState(() => zoom = (currentZoom *
+                                      (event.scrollDelta.dy > 0 ? .9 : 1 / .9))
+                                  .clamp(math.min(.15, fitZoom), 1.5));
+                            });
+                          }
+                        },
+                        child: ClipRect(
+                            child: OverflowBox(
+                                alignment: Alignment.topLeft,
+                                minWidth: bounds.maxWidth / currentZoom,
+                                maxWidth: bounds.maxWidth / currentZoom,
+                                minHeight: bounds.maxHeight / currentZoom,
+                                maxHeight: bounds.maxHeight / currentZoom,
+                                child: Transform.scale(
+                                    key: const ValueKey('monthly-table-scale'),
+                                    scale: currentZoom.toDouble(),
+                                    alignment: Alignment.topLeft,
+                                    child: table(
+                                        context,
+                                        BoxConstraints.tight(Size(
+                                            bounds.maxWidth / currentZoom,
+                                            bounds.maxHeight / currentZoom)),
+                                        rows)))));
+                  }))),
+          if (loading)
+            Positioned(
+                right: 12,
+                bottom: 12,
+                child: IgnorePointer(
+                    child: DecoratedBox(
+                  decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.surfaceContainerLow,
+                      borderRadius: BorderRadius.circular(8)),
+                  child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 8),
+                      child: Text(
+                          '正在读取 ${requestedMonth.year}年 ${requestedMonth.month}月')),
+                ))),
+        ])),
+      ]);
+    });
   }
 
   Widget table(
@@ -447,13 +853,16 @@ class _DesktopMonthlyReportState extends State<DesktopMonthlyReport> {
       }
     }
     Widget strip(List<Widget> children,
-            {bool scrollbar = false, bool independent = false}) =>
+            {String id = 'global',
+            bool scrollbar = false,
+            bool independent = false}) =>
         _MonthlyDateStrip(
+            key: ValueKey('${group.month}-$id-${scrollbar ? 'bar' : 'strip'}'),
             group: group,
+            id: id,
             width: dayWidth,
             scrollbar: scrollbar,
             independent: independent,
-            month: month.month,
             children: children);
     Widget split(Widget identity, Widget dates, Widget total) => compact
         ? Column(children: [
@@ -533,15 +942,21 @@ class _DesktopMonthlyReportState extends State<DesktopMonthlyReport> {
                 for (var day = 1; day <= count; day++)
                   Padding(
                       padding: const EdgeInsets.all(8),
-                      child: Text('${month.month}.$day',
-                          key: ValueKey('monthly-day-$day'),
-                          textAlign: TextAlign.center))
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                        Text('${month.month}.$day',
+                            key: ValueKey('monthly-day-$day'),
+                            textAlign: TextAlign.center),
+                        Text(
+                            '星期${'一二三四五六日'[DateTime(month.year, month.month, day).weekday - 1]}',
+                            key: ValueKey('monthly-weekday-$day'),
+                            style: Theme.of(context).textTheme.bodySmall),
+                      ]))
               ]),
               const Padding(
                   padding: EdgeInsets.all(8),
                   child: Text('月合计\n箱 / 件', textAlign: TextAlign.center)))),
       split(
-          const Padding(padding: EdgeInsets.all(8), child: Text('每日合计')),
+          SizedBox(height: height, child: const Center(child: Text('每日合计'))),
           strip([
             for (var day = 1; day <= count; day++)
               SizedBox(
@@ -551,11 +966,21 @@ class _DesktopMonthlyReportState extends State<DesktopMonthlyReport> {
                           emptyDash: true,
                           key: ValueKey('monthly-day-total-$day'))))
           ]),
-          quantity(rows.fold(MonthlyQuantity.zero, (a, b) => a + b.total))),
+          SizedBox(
+              height: height,
+              child: Center(
+                  child: quantity(rows.fold(
+                      MonthlyQuantity.zero, (a, b) => a + b.total))))),
+      Divider(
+          key: const ValueKey('monthly-summary-divider'),
+          height: 1,
+          thickness: 1,
+          color: Theme.of(context).colorScheme.outline.withValues(alpha: .35)),
       Expanded(
           child: rows.isEmpty
               ? Center(child: Text(loading ? '' : '本月无出库记录'))
               : ListView.builder(
+                  physics: const _MonthlyWheelPhysics(),
                   controller: vertical,
                   itemCount: rows.length,
                   itemBuilder: (context, index) {
@@ -603,39 +1028,47 @@ class _DesktopMonthlyReportState extends State<DesktopMonthlyReport> {
                                         Padding(
                                             padding: const EdgeInsets.symmetric(
                                                 vertical: 5),
-                                            child: Text('${month.month}.$d',
+                                            child: Column(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Text('${month.month}.$d',
+                                                      key: ValueKey(
+                                                          'monthly-row-date-$id-$d'),
+                                                      style: Theme.of(context)
+                                                          .textTheme
+                                                          .bodySmall),
+                                                  Text(
+                                                      '星期${'一二三四五六日'[DateTime(month.year, month.month, d).weekday - 1]}',
+                                                      style: Theme.of(context)
+                                                          .textTheme
+                                                          .bodySmall),
+                                                ])),
+                                        _MonthlyOrderHover(
+                                            sources: row.sources
+                                                .where((s) => s.date.day == d)
+                                                .toList(),
+                                            child: Container(
                                                 key: ValueKey(
-                                                    'monthly-row-date-$id-$d'),
-                                                style: Theme.of(context)
-                                                    .textTheme
-                                                    .bodySmall)),
-                                        Container(
-                                            key: ValueKey(
-                                                'monthly-filled-$id-$d'),
-                                            width: double.infinity,
-                                            height: height,
-                                            decoration: BoxDecoration(
-                                                color: (row.days[d]?.boxes ?? 0) == 0 &&
-                                                        (row.days[d]?.pieces ?? 0) ==
-                                                            0
-                                                    ? null
-                                                    : const Color(0xfffff3b0)),
-                                            child: Center(
-                                                child: DefaultTextStyle.merge(
-                                                    style: TextStyle(
-                                                        fontWeight: (row.days[d]?.boxes ?? 0) == 0 && (row.days[d]?.pieces ?? 0) == 0
-                                                            ? FontWeight.normal
-                                                            : FontWeight.w600,
-                                                        color: row.days.containsKey(d)
-                                                            ? Colors.black87
-                                                            : Theme.of(context)
-                                                                .colorScheme
-                                                                .onSurface),
-                                                    child: quantity(
-                                                        row.days[d] ?? MonthlyQuantity.zero,
-                                                        emptyDash: true))))
+                                                    'monthly-filled-$id-$d'),
+                                                width: double.infinity,
+                                                height: height,
+                                                decoration: BoxDecoration(
+                                                    color:
+                                                        (row.days[d]?.boxes ?? 0) == 0 && (row.days[d]?.pieces ?? 0) == 0
+                                                            ? null
+                                                            : const Color(
+                                                                0xfffff3b0)),
+                                                child: Center(
+                                                    child: DefaultTextStyle.merge(
+                                                        style: TextStyle(
+                                                            fontWeight: (row.days[d]?.boxes ?? 0) == 0 &&
+                                                                    (row.days[d]?.pieces ?? 0) == 0
+                                                                ? FontWeight.normal
+                                                                : FontWeight.w600,
+                                                            color: row.days.containsKey(d) ? Colors.black87 : Theme.of(context).colorScheme.onSurface),
+                                                        child: quantity(row.days[d] ?? MonthlyQuantity.zero, emptyDash: true)))))
                                       ]))
-                              ], independent: true),
+                              ], id: id, independent: true),
                               InkWell(
                                   key: ValueKey('monthly-row-total-$id'),
                                   onTap: () => toggle(row.batchId, null),

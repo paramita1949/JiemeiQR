@@ -52,7 +52,7 @@ void main() {
             .batch
             .layout
             .fontSize('merchant'),
-        23);
+        19);
     await t.ensureVisible(key('label-undo'));
     await t.tap(key('label-undo'));
     await t.pumpAndSettle();
@@ -62,7 +62,7 @@ void main() {
             .batch
             .layout
             .fontSize('merchant'),
-        22);
+        18);
     await t.tap(key('label-redo'));
     await t.pumpAndSettle();
     expect(
@@ -71,7 +71,7 @@ void main() {
             .batch
             .layout
             .fontSize('merchant'),
-        23);
+        19);
     await t.ensureVisible(element);
     await t.tap(element);
     await t.pump(const Duration(milliseconds: 70));
@@ -92,61 +92,49 @@ void main() {
     expect(t.widget<GestureDetector>(element).onDoubleTap, isNull);
     await captureDesktopUi(t, 'label-edit-result');
     print(
-        'WHEEL=23;UNDO=22;REDO=23;TEXT_OVERRIDE_ONLY=true;LOCK_PROTECTED=true');
+        'WHEEL=19;UNDO=18;REDO=19;TEXT_OVERRIDE_ONLY=true;LOCK_PROTECTED=true');
   });
-  testWidgets('page properties cancel validate save and restore', (t) async {
+  testWidgets('page offsets cancel validate save and restore', (t) async {
     final store = MemoryDesktopStore();
     await t.pumpWidget(app(store));
     await t.pumpAndSettle();
     await t.tap(key('label-properties'));
     await t.pumpAndSettle();
-    await t.enterText(key('label-page-widthMm'), '45');
-    await t.tap(find.text('取消'));
+    await t.enterText(key('label-page-leftHorizontalMm'), '-5');
+    await t.pumpAndSettle();
+    await t.tap(find.text('取消').last);
     await t.pumpAndSettle();
     expect(
         t
             .widget<DesktopLabelPreview>(find.byType(DesktopLabelPreview))
             .batch
             .page
-            .widthMm,
-        40);
+            .leftHorizontalMm,
+        0);
     await t.tap(key('label-properties'));
     await t.pumpAndSettle();
-    await t.enterText(key('label-page-columns'), '1.5');
+    await t.enterText(key('label-page-rightVerticalMm'), 'NaN');
+    await t.pumpAndSettle();
+    expect(t.widget<FilledButton>(key('label-page-save')).onPressed, isNull);
+    await t.enterText(key('label-page-rightVerticalMm'), '-1.5');
+    await t.enterText(key('label-page-leftHorizontalMm'), '2');
+    await t.pumpAndSettle();
     await t.tap(key('label-page-save'));
     await t.pumpAndSettle();
-    expect(find.byType(DesktopLabelPageDialog), findsOneWidget);
-    await t.enterText(key('label-page-columns'), '2');
-    await t.enterText(key('label-page-widthMm'), '45');
-    await t.enterText(key('label-page-heightMm'), '35');
-    await t.tap(key('label-page-save'));
-    await t.pumpAndSettle();
-    expect(
-        t
-            .widget<DesktopLabelPreview>(find.byType(DesktopLabelPreview))
-            .batch
-            .page
-            .widthMm,
-        45);
     await t.pumpWidget(const SizedBox());
     await t.pumpAndSettle();
     await t.pumpWidget(app(store));
     await t.pumpAndSettle();
-    expect(
-        t
-            .widget<DesktopLabelPreview>(find.byType(DesktopLabelPreview))
-            .batch
-            .page
-            .heightMm,
-        35);
-    expect(
-        t
-            .widget<DesktopLabelPreview>(find.byType(DesktopLabelPreview))
-            .batch
-            .page
-            .widthMm,
-        45);
-    print('PAGE_CANCEL=40;FRACTIONAL_COLUMNS_REJECTED=true;PAGE_REOPEN=45x35');
+    final page = t
+        .widget<DesktopLabelPreview>(find.byType(DesktopLabelPreview))
+        .batch
+        .page;
+    expect(page.rightVerticalMm, -1.5);
+    expect(page.leftHorizontalMm, 2);
+    expect(page.widthMm, 40);
+    expect(page.heightMm, 30);
+    print(
+        'OFFSET_CANCEL=0;NON_FINITE_REJECTED=true;PAGE_REOPEN=left(2,0),right(0,-1.5)');
   });
   testWidgets('unavailable saved printer neither falls back nor forgets',
       (t) async {
@@ -169,15 +157,40 @@ void main() {
     print('OFFLINE_PRINTER_RETAINED=true;NO_FALLBACK=true;PRINT_DISABLED=true');
   });
   testWidgets('dynamic overrides stay with their order only', (t) async {
-    final store=MemoryDesktopStore();
-    final order=DesktopLabelOrder.fromDetail(fixture(1000));
-    final layout=DesktopLabelLayout.defaults.copyWith(textOverrides:{'merchant':'诗雨日用','waybill':'1692625','warehouse':'浙江洁美花露水库'});
-    await store.write('order_label_current',jsonEncode({...layout.toJson(),'orderFingerprint':order.fingerprint}));
-    await t.pumpWidget(app(store));await t.pumpAndSettle();expect(t.widget<DesktopLabelPreview>(find.byType(DesktopLabelPreview)).batch.layout.textOverrides['merchant'],'诗雨日用');
-    await t.pumpWidget(const SizedBox());await t.pumpAndSettle();
-    await t.pumpWidget(MaterialApp(home:Scaffold(body:DesktopOrderLabelsDialog(detail:fixture(500),services:services(store)))));await t.pumpAndSettle();
-    final current=t.widget<DesktopLabelPreview>(find.byType(DesktopLabelPreview)).batch.layout;
-    expect(current.textOverrides.containsKey('merchant'),isFalse);expect(current.textOverrides.containsKey('waybill'),isFalse);expect(current.textOverrides['warehouse'],'浙江洁美花露水库');
+    final store = MemoryDesktopStore();
+    final order = DesktopLabelOrder.fromDetail(fixture(1000));
+    final layout = DesktopLabelLayout.defaults.copyWith(textOverrides: {
+      'merchant': '诗雨日用',
+      'waybill': '1692625',
+      'warehouse': '浙江洁美花露水库'
+    });
+    await store.write(
+        'order_label_current',
+        jsonEncode(
+            {...layout.toJson(), 'orderFingerprint': order.fingerprint}));
+    await t.pumpWidget(app(store));
+    await t.pumpAndSettle();
+    expect(
+        t
+            .widget<DesktopLabelPreview>(find.byType(DesktopLabelPreview))
+            .batch
+            .layout
+            .textOverrides['merchant'],
+        '诗雨日用');
+    await t.pumpWidget(const SizedBox());
+    await t.pumpAndSettle();
+    await t.pumpWidget(MaterialApp(
+        home: Scaffold(
+            body: DesktopOrderLabelsDialog(
+                detail: fixture(500), services: services(store)))));
+    await t.pumpAndSettle();
+    final current = t
+        .widget<DesktopLabelPreview>(find.byType(DesktopLabelPreview))
+        .batch
+        .layout;
+    expect(current.textOverrides.containsKey('merchant'), isFalse);
+    expect(current.textOverrides.containsKey('waybill'), isFalse);
+    expect(current.textOverrides['warehouse'], '浙江洁美花露水库');
     print('DYNAMIC_OVERRIDES_ORDER_SCOPED=true;FIXED_TEXT_PRESERVED=true');
   });
   test('native file store survives new instances', () async {
@@ -247,7 +260,7 @@ void main() {
             .length,
         2);
     print(
-        'PDF_DEFAULT=80x30;FONT_TARGETS=11/22/10;GRID=94x77;PAGE_COUNT=2;TAIL_BLANK=true');
+        'PDF_DEFAULT=80x30;FONT_TARGETS=11/18/10;GRID=94x77;PAGE_COUNT=2;TAIL_BLANK=true');
   });
   testWidgets('short three line label visual and summary actual center',
       (t) async {

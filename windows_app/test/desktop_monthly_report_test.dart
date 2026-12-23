@@ -193,6 +193,10 @@ void main() {
           final (_, batch) =
               await mount(t, width: width, height: height, scale: scale);
           final identity = find.byKey(ValueKey('monthly-identity-$batch'));
+          // Small, text-scaled cards intentionally scroll vertically. Exercise
+          // the reachable row instead of tapping outside the physical viewport.
+          await t.ensureVisible(identity);
+          await t.pumpAndSettle();
           final before = t.getRect(identity);
           await t.tap(identity);
           await t.pumpAndSettle();
@@ -221,6 +225,8 @@ void main() {
     testWidgets('local breakpoint $width', (t) async {
       final (_, batch) = await mount(t,
           width: width, height: 600, scale: width > 700 ? 1.5 : 1);
+      await t.ensureVisible(find.byKey(ValueKey('monthly-identity-$batch')));
+      await t.pumpAndSettle();
       await t.tap(find.byKey(ValueKey('monthly-identity-$batch')));
       await t.pumpAndSettle();
       expect(t.takeException(), isNull);

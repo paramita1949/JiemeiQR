@@ -45,11 +45,13 @@ class DesktopCanvas extends StatefulWidget {
       required this.componentBuilder,
       this.compactCards = false,
       this.contentRevision,
-      this.componentTitles = const {}});
+      this.componentTitles = const {},
+      this.componentHeaderCenters = const {}});
   final DesktopWorkspace workspace;
   final bool compactCards;
   final Object? contentRevision;
   final Map<String, String> componentTitles;
+  final Map<String, Widget> componentHeaderCenters;
   final Widget Function(DesktopWidgetConfig) componentBuilder;
   @override
   State<DesktopCanvas> createState() => _DesktopCanvasState();
@@ -482,39 +484,58 @@ class _DesktopCanvasState extends State<DesktopCanvas> {
                                     border: Border(
                                         bottom: BorderSide(
                                             color: colors.outlineVariant))),
-                                child: Row(children: [
-                                  Icon(desktopComponentIcon(c.type),
-                                      size: 18, color: colors.primary),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                      child: Text(
-                                          widget.componentTitles[c.type] ??
-                                              c.title,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                              fontSize: 16,
-                                              fontWeight: FontWeight.w600))),
-                                  if (w.editing &&
-                                      (selected || r.width >= 300)) ...[
-                                    _icon(c, 'edit', '编辑', Icons.edit_outlined,
-                                        () => _edit(c)),
-                                    _icon(
-                                        c,
-                                        'lock',
-                                        c.positionLocked ? '解锁' : '锁定',
-                                        c.positionLocked
-                                            ? Icons.lock
-                                            : Icons.lock_open,
-                                        () => w.togglePositionLock(c.id)),
-                                    _icon(c, 'delete', '删除', Icons.close, () {
-                                      w.remove(c.id);
-                                    }),
-                                  ] else if (c.positionLocked)
-                                    const Padding(
-                                        padding: EdgeInsets.all(8),
-                                        child:
-                                            Icon(Icons.lock_outline, size: 16)),
+                                child: Stack(children: [
+                                  Row(children: [
+                                    Icon(desktopComponentIcon(c.type),
+                                        size: 18, color: colors.primary),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                        child: Text(
+                                            widget.componentTitles[c.type] ??
+                                                c.title,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                                fontSize: 16,
+                                                fontWeight: FontWeight.w600))),
+                                    if (w.editing &&
+                                        (selected || r.width >= 300)) ...[
+                                      _icon(c, 'edit', '编辑',
+                                          Icons.edit_outlined, () => _edit(c)),
+                                      _icon(
+                                          c,
+                                          'lock',
+                                          c.positionLocked ? '解锁' : '锁定',
+                                          c.positionLocked
+                                              ? Icons.lock
+                                              : Icons.lock_open,
+                                          () => w.togglePositionLock(c.id)),
+                                      _icon(c, 'delete', '删除', Icons.close, () {
+                                        w.remove(c.id);
+                                      }),
+                                    ] else if (c.positionLocked)
+                                      const Padding(
+                                          padding: EdgeInsets.all(8),
+                                          child: Icon(Icons.lock_outline,
+                                              size: 16)),
+                                  ]),
+                                  if (!w.editing &&
+                                      r.width >=
+                                          900 *
+                                              MediaQuery.textScalerOf(context)
+                                                  .scale(14) /
+                                              14 &&
+                                      widget.componentHeaderCenters
+                                          .containsKey(c.type))
+                                    Positioned(
+                                        left: 164,
+                                        right: 172,
+                                        top: 0,
+                                        bottom: 0,
+                                        child: Center(
+                                            child:
+                                                widget.componentHeaderCenters[
+                                                    c.type]!)),
                                 ]))),
                         Expanded(
                             child: AbsorbPointer(

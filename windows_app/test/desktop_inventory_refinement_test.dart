@@ -39,6 +39,9 @@ void main() {
         debugShowCheckedModeBanner: false,
         home: Scaffold(body: DesktopInventory(database: db)))));
     await t.pumpAndSettle();
+    expect(find.text('失效日期'), findsOneWidget);
+    expect(find.text('日期批号'), findsNothing);
+    expect(find.text('2029.1.8'), findsWidgets);
     final header = find.byKey(const ValueKey('inventory-header-name'));
     final old = t.getRect(header);
     expect(

@@ -132,6 +132,10 @@ void main() {
                     saveResume: (_, __) async {})))));
     await t.pumpAndSettle();
     expect(find.textContaining('每张40 × 30mm'), findsNothing);
-    expect(find.textContaining('40 × 30mm · 2列'), findsOneWidget);
+    expect(find.textContaining('40 × 30mm · 2列'), findsNothing);
+    final preview = t.widget<DesktopLabelPreview>(find.byType(DesktopLabelPreview));
+    expect(preview.batch.page.widthMm, 40);
+    expect(preview.batch.page.heightMm, 30);
+    expect(preview.batch.page.columns, 2);
   });
 }

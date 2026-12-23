@@ -70,7 +70,7 @@ void main() {
             const Printer(url: 'test://R32P', name: 'R32P'), batch(), font,
             onFormat: observed.add),
         isTrue);
-    expect(probe.printers.single!.url, 'test://R32P');
+    expect(probe.printers.single, isNull);
     expect(observed, probe.formats);
     expect(probe.documents.length, 2);
     for (var i = 0; i < probe.documents.length; i++) {

@@ -15,6 +15,9 @@ Future<void> loadCaptureFonts() async {
   if (Platform.environment['QRSCAN_UI_CAPTURE_DIR'] == null) return;
   for (final entry in [
     ('Microsoft YaHei UI', 'C:/Windows/Fonts/msyh.ttc'),
+    ('Microsoft YaHei', 'C:/Windows/Fonts/msyh.ttc'),
+    ('SimSun', 'C:/Windows/Fonts/simsun.ttc'),
+    ('Calibri', 'C:/Windows/Fonts/calibri.ttf'),
     ('Consolas', 'C:/Windows/Fonts/consola.ttf'),
     (
       'MaterialIcons',

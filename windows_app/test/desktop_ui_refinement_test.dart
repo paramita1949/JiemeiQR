@@ -287,15 +287,15 @@ void main() {
     expect(bar.scrollbarOrientation, ScrollbarOrientation.bottom);
     expect(bar.thumbVisibility, isTrue);
     expect(bar.controller!.position.maxScrollExtent, greaterThan(120));
-    final rowAfterLocalScroll = t.getCenter(key('monthly-cell-1-4')).dx;
-    bar.controller!.jumpTo(120);
+    final dayWidth = t.getSize(key('monthly-column-separator-3').first).width;
+    bar.controller!.jumpTo(dayWidth);
     await t.pumpAndSettle();
     expect(
-        t.getCenter(key('monthly-day-4')).dx, closeTo(h.center.dx - 120, .1));
+        t.getCenter(key('monthly-day-4')).dx, closeTo(h.center.dx - dayWidth, .1));
     expect(t.getCenter(key('monthly-day-total-4')).dx,
-        closeTo(total.center.dx - 120, .1));
+        closeTo(total.center.dx - dayWidth, .1));
     expect(t.getCenter(key('monthly-cell-1-4')).dx,
-        closeTo(rowAfterLocalScroll - 120, .1));
+        closeTo(h.center.dx - dayWidth, .1));
     expect(t.takeException(), isNull);
     print(
         'MONTHLY_CELL_CENTERS=true; COLUMN_SEPARATORS=true; BLANKS_EMPTY=true; '

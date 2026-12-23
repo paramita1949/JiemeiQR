@@ -116,7 +116,7 @@ enum _InventoryColumn {
   code('产品码', 104),
   name('品名', 160),
   batch('批号', 150),
-  date('日期批号', 130),
+  date('失效日期', 130),
   received('入库日期', 140),
   initial('入库数（箱）', 120, number: true),
   total('实物件', 96, number: true),
