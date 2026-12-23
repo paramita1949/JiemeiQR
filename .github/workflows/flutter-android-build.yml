@@ -25,6 +25,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: write
     defaults:
       run:
         working-directory: flutter_app
@@ -142,28 +143,51 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Publish GitHub release (auto on main push)
-        if: github.event_name == 'push'
-        uses: softprops/action-gh-release@v3
-        with:
-          repository: Booyong/JIEMEI
-          token: ${{ secrets.JIEMEI_RELEASE_TOKEN }}
-          tag_name: ${{ steps.meta.outputs.tag_name }}
-          name: ${{ steps.meta.outputs.release_name }}
-          body_path: ${{ steps.meta.outputs.release_body_file }}
-          prerelease: false
-          target_commitish: main
-          files: ${{ steps.meta.outputs.apk_path }}
+      - name: Publish compiled APK to JIEMEI
+        env:
+          GH_TOKEN: ${{ secrets.JIEMEI_RELEASE_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "$GH_TOKEN" ]; then
+            echo "JIEMEI_RELEASE_TOKEN is required with contents:write on Booyong/JIEMEI." >&2
+            exit 1
+          fi
+          prerelease_flag=""
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.prerelease }}" = "true" ]; then
+            prerelease_flag="--prerelease"
+          fi
+          tag="${{ steps.meta.outputs.tag_name }}"
+          if gh release view "$tag" --repo Booyong/JIEMEI >/dev/null 2>&1; then
+            gh release edit "$tag" --repo Booyong/JIEMEI \
+              --title "${{ steps.meta.outputs.release_name }}" \
+              --notes-file "${{ steps.meta.outputs.release_body_file }}" \
+              $prerelease_flag
+            gh release upload "$tag" "${{ steps.meta.outputs.apk_path }}" --repo Booyong/JIEMEI --clobber
+          else
+            gh release create "$tag" "${{ steps.meta.outputs.apk_path }}" \
+              --repo Booyong/JIEMEI \
+              --title "${{ steps.meta.outputs.release_name }}" \
+              --notes-file "${{ steps.meta.outputs.release_body_file }}" \
+              --target main \
+              $prerelease_flag
+          fi
 
-      - name: Publish GitHub release (manual dispatch)
-        if: github.event_name == 'workflow_dispatch'
-        uses: softprops/action-gh-release@v3
-        with:
-          repository: Booyong/JIEMEI
-          token: ${{ secrets.JIEMEI_RELEASE_TOKEN }}
-          tag_name: ${{ steps.meta.outputs.tag_name }}
-          name: ${{ steps.meta.outputs.release_name }}
-          body_path: ${{ steps.meta.outputs.release_body_file }}
-          prerelease: ${{ inputs.prerelease }}
-          target_commitish: main
-          files: ${{ steps.meta.outputs.apk_path }}
+      - name: Clear QRJJMM releases and completed workflow history
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          source_repo="paramita1949/QRJJMM"
+          release_tags="$(gh api --paginate "repos/$source_repo/releases?per_page=100" --jq '.[].tag_name')"
+          while IFS= read -r tag; do
+            [ -z "$tag" ] && continue
+            gh release delete "$tag" --repo "$source_repo" --cleanup-tag --yes
+          done <<< "$release_tags"
+
+          run_ids="$(gh api --paginate "repos/$source_repo/actions/runs?per_page=100" --jq '.workflow_runs[] | select(.conclusion != null) | .id')"
+          while IFS= read -r run_id; do
+            [ -z "$run_id" ] && continue
+            gh api --method DELETE "repos/$source_repo/actions/runs/$run_id"
+          done <<< "$run_ids"

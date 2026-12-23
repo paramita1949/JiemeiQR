@@ -15,6 +15,7 @@ jobs:
     runs-on: windows-latest
     permissions:
       contents: write
+      actions: write
     defaults:
       run:
         working-directory: windows_app
@@ -63,11 +64,12 @@ jobs:
           name: jiemei-windows-x64
           path: windows-output/*.zip
       - name: Publish independent Windows release
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ secrets.JIEMEI_RELEASE_TOKEN }}
           GH_REPO: Booyong/JIEMEI
         run: |
+          if ([string]::IsNullOrWhiteSpace($env:GH_TOKEN)) { throw 'JIEMEI_RELEASE_TOKEN is required with contents:write on Booyong/JIEMEI.' }
           $version = ((Get-Content pubspec.yaml | Where-Object { $_.StartsWith('version:') }).Split(':',2)[1]).Trim().Split('+')[0]
           $tag = 'windows-v' + $version
           $zip = Get-ChildItem ../windows-output -Filter '*.zip' | Select-Object -First 1
@@ -86,3 +88,22 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Windows release asset upload failed' }
           python ../tool/publish_windows_channel.py --out ../windows-output/windows-update.json
           if ($LASTEXITCODE -ne 0) { throw 'Windows release channel publication failed' }
+
+      - name: Clear QRJJMM releases and completed workflow history
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $sourceRepo = 'paramita1949/QRJJMM'
+          $releaseTags = gh api --paginate "repos/$sourceRepo/releases?per_page=100" --jq '.[].tag_name'
+          if ($LASTEXITCODE -ne 0) { throw 'QRJJMM release listing failed' }
+          foreach ($tag in $releaseTags) {
+            gh release delete $tag --repo $sourceRepo --cleanup-tag --yes
+            if ($LASTEXITCODE -ne 0) { throw "QRJJMM release deletion failed: $tag" }
+          }
+          $runIds = gh api --paginate "repos/$sourceRepo/actions/runs?per_page=100" --jq '.workflow_runs[] | select(.conclusion != null) | .id'
+          if ($LASTEXITCODE -ne 0) { throw 'QRJJMM workflow-run listing failed' }
+          foreach ($runId in $runIds) {
+            gh api --method DELETE "repos/$sourceRepo/actions/runs/$runId"
+            if ($LASTEXITCODE -ne 0) { throw "QRJJMM workflow-run deletion failed: $runId" }
+          }
