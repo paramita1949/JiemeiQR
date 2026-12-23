@@ -16,6 +16,38 @@ class FileDesktopPreferenceStore implements DesktopPreferenceStore {
       : _directory = directory ?? appDocumentsDirectory;
 
   final Future<Directory> Function() _directory;
+  // Different mounted workspaces can own separate stores for the same file.
+  // Serialize by resolved path, not by widget/store instance or temporary name.
+  static final _operations = <String, Future<void>>{};
+
+  Future<T> _serialized<T>(File file, Future<T> Function() action) {
+    final path = Platform.isWindows
+        ? file.absolute.path.toLowerCase()
+        : file.absolute.path;
+    final operation =
+        (_operations[path] ?? Future<void>.value()).then((_) => action());
+    final tail =
+        operation.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    _operations[path] = tail;
+    tail.then((_) {
+      if (identical(_operations[path], tail)) _operations.remove(path);
+    });
+    return operation;
+  }
+
+  Future<T> _retrySharing<T>(Future<T> Function() action) async {
+    for (var attempt = 0;; attempt++) {
+      try {
+        return await action();
+      } on FileSystemException catch (error) {
+        final code = error.osError?.errorCode;
+        if (!Platform.isWindows || (code != 32 && code != 33) || attempt >= 4) {
+          rethrow;
+        }
+        await Future<void>.delayed(Duration(milliseconds: 40 * (attempt + 1)));
+      }
+    }
+  }
 
   Future<File> _file(String name) async {
     final root = await _directory();
@@ -27,26 +59,36 @@ class FileDesktopPreferenceStore implements DesktopPreferenceStore {
   @override
   Future<String?> read(String name) async {
     final file = await _file(name);
-    if (await file.exists()) return file.readAsString();
-    final backup = File('${file.path}.bak');
-    return await backup.exists() ? backup.readAsString() : null;
+    // Reads use the current/backup document directly. They must not wait on a
+    // caller-zone write continuation (for example a widget lifecycle save).
+    return _retrySharing(() async {
+      if (await file.exists()) return file.readAsString();
+      final backup = File('${file.path}.bak');
+      return await backup.exists() ? backup.readAsString() : null;
+    });
   }
 
   @override
   Future<void> write(String name, String json) async {
     final file = await _file(name);
+    await _serialized(file, () => _write(file, json));
+  }
+
+  Future<void> _write(File file, String json) async {
     final temporary = File('${file.path}.tmp');
     final backup = File('${file.path}.bak');
-    await temporary.writeAsString(json, flush: true);
+    await _retrySharing(() => temporary.writeAsString(json, flush: true));
     // Windows cannot reliably rename over an existing file. Keep recoverable
     // bytes until the new document has been moved into place.
-    if (await backup.exists()) await backup.delete();
+    if (await backup.exists()) await _retrySharing(backup.delete);
     final existed = await file.exists();
-    if (existed) await file.rename(backup.path);
+    if (existed) await _retrySharing(() => file.rename(backup.path));
     try {
-      await temporary.rename(file.path);
+      await _retrySharing(() => temporary.rename(file.path));
     } catch (_) {
-      if (existed && await backup.exists()) await backup.rename(file.path);
+      if (existed && await backup.exists()) {
+        await _retrySharing(() => backup.rename(file.path));
+      }
       rethrow;
     }
     // A cleanup failure must not report a successfully persisted write as

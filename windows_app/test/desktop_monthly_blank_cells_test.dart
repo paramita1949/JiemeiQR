@@ -68,8 +68,8 @@ void main() {
     final bar = t.widget<Scrollbar>(barFinder);
     final box = t.getRect(barFinder);
     print('BAR thickness=${bar.thickness} height=${box.height}');
-    expect(bar.thickness ?? 0, greaterThanOrEqualTo(14));
-    expect(box.height, greaterThanOrEqualTo(28));
+    expect(bar.thickness, 20);
+    expect(box.height, 24);
     final raw = find
         .descendant(
             of: barFinder,

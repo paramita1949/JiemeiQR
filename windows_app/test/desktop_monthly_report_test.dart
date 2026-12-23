@@ -395,7 +395,7 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('月报读取失败'), findsOneWidget);
     await db.customStatement(
-        'CREATE TABLE order_items (order_id INTEGER, batch_id INTEGER, pieces_per_box INTEGER)');
+        'CREATE TABLE order_items (order_id INTEGER, batch_id INTEGER, pieces_per_box INTEGER, boxes_per_board INTEGER)');
     await t.tap(find.text('重试'));
     await t.pumpAndSettle();
     expect(find.text('5 箱 / 120 件'), findsOneWidget);
