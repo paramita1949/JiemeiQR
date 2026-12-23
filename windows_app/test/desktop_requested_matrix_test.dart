@@ -64,6 +64,12 @@ void main() {
           await t.pumpAndSettle();
           expect(t.widget<CheckboxListTile>(key('label-select-all')).value,
               isTrue);
+          final preview = t
+              .widget<DesktopLabelPreview>(find.byType(DesktopLabelPreview))
+              .batch;
+          expect(preview.order.productCode, '72067');
+          expect(preview.showProductCode, isTrue);
+          expect(preview.continuousNumbering, isTrue);
           await t.ensureVisible(key('label-sequence-30004'));
           expect(t.takeException(), isNull);
           print(

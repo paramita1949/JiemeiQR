@@ -1078,6 +1078,7 @@ class _DesktopOrderLabelsDialogState extends State<DesktopOrderLabelsDialog> {
 
   DesktopLabelBatch? get _batch {
     try {
+      if (_sequential) return _sequenceBatches.firstOrNull;
       return DesktopLabelBatch(
           order: _order,
           groups: int.tryParse(_groups.text) ?? 0,
@@ -1245,6 +1246,7 @@ class _DesktopOrderLabelsDialogState extends State<DesktopOrderLabelsDialog> {
         }
         setState(() {
           _submittedProducts.add(batch.order.productCode!);
+          _page = 0;
           _notice = '${batch.order.productCode} 已发送 ${batch.labelCount} 张';
         });
         try {
@@ -1613,7 +1615,8 @@ class _DesktopOrderLabelsDialogState extends State<DesktopOrderLabelsDialog> {
                           : Icons.lock_outline_rounded)),
                 ])
               ]),
-          Text('箱数 ${_order.boxes}    组数 ${_order.totalGroups}',
+          Text(
+              '箱数 ${batch?.order.boxes ?? _order.boxes}    组数 ${batch?.order.totalGroups ?? _order.totalGroups}',
               key: const ValueKey('label-quantity-summary'),
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.titleLarge?.copyWith(
@@ -1669,14 +1672,19 @@ class _DesktopOrderLabelsDialogState extends State<DesktopOrderLabelsDialog> {
                   icon: const Icon(Icons.chevron_right))
             ]),
             const SizedBox(height: 8),
-            Text('本次 ${batch.groups}组 · 接续编号 ${batch.nextNumber}',
+            Text(
+                _sequential
+                    ? '${batch.order.productCode}：1–${batch.order.boxes}'
+                    : '本次 ${batch.groups}组 · 接续编号 ${batch.nextNumber}',
                 textAlign: TextAlign.center,
                 style: Theme.of(context)
                     .textTheme
                     .bodyMedium
                     ?.copyWith(color: colors.onSurfaceVariant)),
           ] else
-            const Text('请输入有效组数、起始编号，不超过剩余箱数。'),
+            Text(_sequential
+                ? (_selectedProducts.isEmpty ? '请选择产品' : '所选产品已发送')
+                : '请输入有效组数、起始编号，不超过剩余箱数。'),
         ]));
     return PopScope(
         canPop: !_busy,
