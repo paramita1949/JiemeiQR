@@ -39,7 +39,7 @@ void main() {
         findsOneWidget);
     expect(
         find.descendant(
-            of: area, matching: find.text('箱数 2000 · 标签数 2000 · 总组数 1000')),
+            of: area, matching: find.text('箱数 2000    组数 1000')),
         findsOneWidget);
     final panel = t.getRect(key('order-label-panel')),
         settings = t.getRect(key('label-studio-settings'));

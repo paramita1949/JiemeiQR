@@ -243,7 +243,7 @@ void main() {
     for (final scale in [1.0, 1.25, 1.5]) {
       testWidgets('bounded preview width $width scale $scale', (t) async {
         await mount(t, width: width, scale: scale);
-        expect(find.text('箱数 1000 · 标签数 1000 · 总组数 500'), findsOneWidget);
+        expect(find.text('箱数 1000    组数 500'), findsOneWidget);
         expect(t.getSize(find.byKey(const ValueKey('order-label-panel'))).width,
             lessThanOrEqualTo(1120));
         expect(find.byType(DesktopLabelPreview), findsOneWidget);
@@ -267,7 +267,7 @@ void main() {
     await t.enterText(find.byKey(const ValueKey('label-start')), '5');
     await t.pumpAndSettle();
     expect(find.text('浙江洁美花露水库'), findsOneWidget);
-    expect(find.text('本次 1组 / 1张 · 接续编号 6'), findsOneWidget);
+    expect(find.text('本次 1组 · 接续编号 6'), findsOneWidget);
     t.view.physicalSize = const Size(1920, 600);
     await t.pumpAndSettle();
     expect(

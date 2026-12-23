@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'package:flutter/gestures.dart';
 import 'dart:math' as math;
-import 'package:drift/drift.dart' hide Column;
+import 'package:drift/drift.dart' hide Column, Table;
 import 'package:flutter/material.dart';
 import 'package:qrscan_windows/data/app_database.dart';
 import 'desktop_dates.dart';
@@ -200,7 +200,7 @@ class _MonthlyDateStripState extends State<_MonthlyDateStrip> {
                             color: Theme.of(context)
                                 .colorScheme
                                 .outline
-                                .withValues(alpha: .85),
+                                .withValues(alpha: .22),
                             width: 1))),
                 child: Center(heightFactor: 1, child: widget.children[i]))
         ]));
@@ -467,7 +467,7 @@ class _DesktopMonthlyReportState extends State<DesktopMonthlyReport> {
                               color: Theme.of(context)
                                   .colorScheme
                                   .outline
-                                  .withValues(alpha: .85),
+                                  .withValues(alpha: .22),
                               width: 1))),
                   child: total)
             ]),
@@ -482,7 +482,7 @@ class _DesktopMonthlyReportState extends State<DesktopMonthlyReport> {
                             color: Theme.of(context)
                                 .colorScheme
                                 .outline
-                                .withValues(alpha: .85),
+                                .withValues(alpha: .22),
                             width: 1))),
                 child: identity),
             Expanded(child: dates),
@@ -494,7 +494,7 @@ class _DesktopMonthlyReportState extends State<DesktopMonthlyReport> {
                             color: Theme.of(context)
                                 .colorScheme
                                 .outline
-                                .withValues(alpha: .85),
+                                .withValues(alpha: .22),
                             width: 1))),
                 child: total)
           ]);
@@ -548,6 +548,7 @@ class _DesktopMonthlyReportState extends State<DesktopMonthlyReport> {
                   height: height,
                   child: Center(
                       child: quantity(totals[day] ?? MonthlyQuantity.zero,
+                          emptyDash: true,
                           key: ValueKey('monthly-day-total-$day'))))
           ]),
           quantity(rows.fold(MonthlyQuantity.zero, (a, b) => a + b.total))),
@@ -598,28 +599,42 @@ class _DesktopMonthlyReportState extends State<DesktopMonthlyReport> {
                                   InkWell(
                                       key: ValueKey('monthly-cell-$id-$d'),
                                       onTap: () => toggle(row.batchId, d),
-                                      child: Container(
-                                          key:
-                                              ValueKey('monthly-filled-$id-$d'),
-                                          width: double.infinity,
-                                          height: height,
-                                          decoration: BoxDecoration(
-                                              color: (row.days[d]?.boxes ?? 0) == 0 && (row.days[d]?.pieces ?? 0) == 0
-                                                  ? null
-                                                  : Theme.of(context)
-                                                      .colorScheme
-                                                      .primaryContainer
-                                                      .withValues(alpha: .65)),
-                                          child: Center(
-                                              child: DefaultTextStyle.merge(
-                                                  style: TextStyle(
-                                                      fontWeight: (row.days[d]?.boxes ?? 0) == 0 && (row.days[d]?.pieces ?? 0) == 0
-                                                          ? FontWeight.normal
-                                                          : FontWeight.w600,
-                                                      color: Theme.of(context)
-                                                          .colorScheme
-                                                          .onSurface),
-                                                  child: quantity(row.days[d] ?? MonthlyQuantity.zero, emptyDash: true)))))
+                                      child: Column(children: [
+                                        Padding(
+                                            padding: const EdgeInsets.symmetric(
+                                                vertical: 5),
+                                            child: Text('${month.month}.$d',
+                                                key: ValueKey(
+                                                    'monthly-row-date-$id-$d'),
+                                                style: Theme.of(context)
+                                                    .textTheme
+                                                    .bodySmall)),
+                                        Container(
+                                            key: ValueKey(
+                                                'monthly-filled-$id-$d'),
+                                            width: double.infinity,
+                                            height: height,
+                                            decoration: BoxDecoration(
+                                                color: (row.days[d]?.boxes ?? 0) == 0 &&
+                                                        (row.days[d]?.pieces ?? 0) ==
+                                                            0
+                                                    ? null
+                                                    : const Color(0xfffff3b0)),
+                                            child: Center(
+                                                child: DefaultTextStyle.merge(
+                                                    style: TextStyle(
+                                                        fontWeight: (row.days[d]?.boxes ?? 0) == 0 && (row.days[d]?.pieces ?? 0) == 0
+                                                            ? FontWeight.normal
+                                                            : FontWeight.w600,
+                                                        color: row.days.containsKey(d)
+                                                            ? Colors.black87
+                                                            : Theme.of(context)
+                                                                .colorScheme
+                                                                .onSurface),
+                                                    child: quantity(
+                                                        row.days[d] ?? MonthlyQuantity.zero,
+                                                        emptyDash: true))))
+                                      ]))
                               ], independent: true),
                               InkWell(
                                   key: ValueKey('monthly-row-total-$id'),
@@ -635,9 +650,14 @@ class _DesktopMonthlyReportState extends State<DesktopMonthlyReport> {
                           color: Theme.of(context)
                               .colorScheme
                               .outline
-                              .withValues(alpha: .85)),
+                              .withValues(alpha: .22)),
                     ]);
                   })),
+      split(
+          const SizedBox.shrink(),
+          strip([for (var d = 1; d <= count; d++) const SizedBox(height: 22)],
+              scrollbar: true),
+          const SizedBox.shrink()),
     ]);
     final minimumHeight = (compact ? 440 : 300) * scale;
     if (bounds.maxHeight < minimumHeight) {
@@ -686,22 +706,67 @@ class _DesktopMonthlyReportState extends State<DesktopMonthlyReport> {
                       if (sources.isEmpty)
                         const Padding(
                             padding: EdgeInsets.all(8), child: Text('当日无出库记录')),
-                      for (final source in sources)
-                        InkWell(
-                            onTap: source.orderId == null ||
-                                    source.waybill == '订单来源已缺失'
-                                ? null
-                                : () => widget.onOpenOrder(source.orderId!),
-                            child: Padding(
-                                padding:
-                                    const EdgeInsets.symmetric(vertical: 10),
-                                child:
-                                    Wrap(spacing: 16, runSpacing: 6, children: [
-                                  Text(desktopDate(source.date)),
-                                  Text(source.merchant),
-                                  Text(source.waybill),
-                                  Text(source.quantity.text),
-                                ]))),
+                      LayoutBuilder(builder: (context, bounds) {
+                        final scale =
+                            MediaQuery.textScalerOf(context).scale(14) / 14;
+                        Widget cell(String text, {bool header = false}) =>
+                            Padding(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 6, vertical: 10),
+                                child: Text(text,
+                                    style: header
+                                        ? const TextStyle(
+                                            fontWeight: FontWeight.w600)
+                                        : null));
+                        return SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: SizedBox(
+                                width: math.max(bounds.maxWidth, 620 * scale),
+                                child: Table(
+                                    defaultVerticalAlignment:
+                                        TableCellVerticalAlignment.middle,
+                                    columnWidths: const {
+                                      0: FlexColumnWidth(1.1),
+                                      1: FlexColumnWidth(1.8),
+                                      2: FlexColumnWidth(1.5),
+                                      3: FlexColumnWidth(1.8)
+                                    },
+                                    children: [
+                                      TableRow(
+                                          key: ValueKey(
+                                              'monthly-source-header-${row.batchId}'),
+                                          decoration: BoxDecoration(
+                                              color: Theme.of(context)
+                                                  .colorScheme
+                                                  .surfaceContainerLow),
+                                          children: [
+                                            for (final title in [
+                                              '日期',
+                                              '客户',
+                                              '订单号',
+                                              '出库数量'
+                                            ])
+                                              cell(title, header: true)
+                                          ]),
+                                      for (final source in sources)
+                                        TableRow(children: [
+                                          for (final text in [
+                                            desktopDate(source.date),
+                                            source.merchant,
+                                            source.waybill,
+                                            source.quantity.text
+                                          ])
+                                            InkWell(
+                                                onTap: source.orderId == null ||
+                                                        source.waybill ==
+                                                            '订单来源已缺失'
+                                                    ? null
+                                                    : () => widget.onOpenOrder(
+                                                        source.orderId!),
+                                                child: cell(text))
+                                        ])
+                                    ])));
+                      }),
                     ]))));
   }
 }

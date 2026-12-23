@@ -12,7 +12,7 @@ import 'desktop_ui_capture.dart';
 
 void main() {
   setUpAll(loadCaptureFonts);
-  testWidgets('no visible horizontal bars with pinned header',
+  testWidgets('one bottom horizontal bar with pinned header',
       (t) async {
     final db = AppDatabase.forTesting(NativeDatabase.memory());
     await monthly.seed(db, rows: 45);
@@ -28,14 +28,14 @@ void main() {
                 initialMonth: DateTime(2026, 7),
                 onOpenOrder: (_) {})))));
     await t.pumpAndSettle();
-    expect(find.byType(Scrollbar), findsNothing);
+    expect(find.byType(Scrollbar), findsOneWidget);
     final header = find.byKey(const ValueKey('monthly-day-1'));
     final before = t.getRect(header);
     await t.drag(find.byType(ListView), const Offset(0, -500));
     await t.pumpAndSettle();
     expect(t.getRect(header), before);
     await captureDesktopUi(t, 'monthly-one-bar-scrolled');
-    print('HORIZONTAL_BARS=0; INTERNAL_VERTICAL_HEADER_FIXED=true');
+    print('HORIZONTAL_BARS=1; INTERNAL_VERTICAL_HEADER_FIXED=true');
     await t.pumpWidget(const SizedBox());
     await t.pumpAndSettle();
     await db.close();

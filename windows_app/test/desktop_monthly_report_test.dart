@@ -238,7 +238,8 @@ void main() {
       await unmount(t);
     });
   }
-  testWidgets('product scroll stays local and daily totals move all strips', (t) async {
+  testWidgets('product scroll stays local and daily totals move all strips',
+      (t) async {
     final (_, batch) = await mount(t);
     final identity = find.byKey(ValueKey('monthly-identity-$batch'));
     final before = t.getRect(identity);
@@ -299,7 +300,12 @@ void main() {
         movementDate: DateTime(2026, 7, 2)));
     await t.pumpAndSettle();
     expect(find.text('226 箱 / 2724 件'), findsOneWidget);
-    await t.drag(find.byType(ListView), const Offset(0, -10000));
+    await t.scrollUntilVisible(
+        find.byKey(ValueKey('monthly-identity-${batch + 44}')), 500,
+        scrollable: find
+            .descendant(
+                of: find.byType(ListView), matching: find.byType(Scrollable))
+            .first);
     await t.pumpAndSettle();
     expect(
         find.byKey(ValueKey('monthly-identity-${batch + 44}')), findsOneWidget);

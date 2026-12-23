@@ -134,12 +134,12 @@ void main() {
                     listPrinters: () async => [],
                     readResume: (_) async => null)))));
     await t.pumpAndSettle();
-    expect(find.text('箱数 1075 · 标签数 1075 · 总组数 538'), findsOneWidget);
+    expect(find.text('箱数 1075    组数 538'), findsOneWidget);
     await t.tap(find.byKey(const ValueKey('label-product-all')));
     await t.pumpAndSettle();
     await t.tap(find.text('72067').last);
     await t.pumpAndSettle();
-    expect(find.text('箱数 75 · 标签数 75 · 总组数 38'), findsOneWidget);
+    expect(find.text('箱数 75    组数 38'), findsOneWidget);
     await t.tap(find.byKey(const ValueKey('label-show-product')));
     await t.pumpAndSettle();
     var batch =
@@ -221,7 +221,7 @@ void main() {
     await t.pumpWidget(const SizedBox());
     await t.pumpAndSettle();
     await mount();
-    await t.tap(find.byKey(const ValueKey('label-layout-默认方案')));
+    await t.tap(find.byKey(const ValueKey('label-layout-方案2')));
     await t.pumpAndSettle();
     await t.tap(find.text('方案1').last);
     await t.pumpAndSettle();
@@ -351,7 +351,7 @@ void main() {
     expect(t.getTopLeft(header).dx, hx);
     expect(t.getTopLeft(other).dx, ox);
     expect(t.getRect(identity), before);
-    expect(find.byType(Scrollbar), findsNothing);
+    expect(find.byType(Scrollbar), findsOneWidget);
     expect(t.takeException(), isNull);
     await captureDesktopUi(t, 'requirements-monthly-pinned-row');
     await t.pumpWidget(const SizedBox());
