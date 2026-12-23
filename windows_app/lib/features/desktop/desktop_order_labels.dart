@@ -226,9 +226,6 @@ Future<Uint8List> buildDesktopOrderLabelPdf(DesktopLabelBatch batch,
     int? previewGroup,
     PdfPageFormat? printerFormat}) async {
   _validatePrintableText(batch.order);
-  final geometry = printerFormat == null
-      ? null
-      : DesktopLabelPrintGeometry.forPrinter(batch, printerFormat);
   final font = pw.Font.ttf(
       ByteData.sublistView(fontBytes ?? await loadDesktopLabelFont()));
   final document = pw.Document(
@@ -336,20 +333,9 @@ Future<Uint8List> buildDesktopOrderLabelPdf(DesktopLabelBatch batch,
           label(pair.$2)
         ]));
     document.addPage(pw.Page(
-        pageFormat: printerFormat ?? batch.pageFormat,
+        pageFormat: batch.pageFormat,
         margin: pw.EdgeInsets.zero,
-        build: (_) => geometry == null
-            ? row
-            : pw.Stack(children: [
-                pw.Positioned(
-                    left: geometry.left,
-                    top: geometry.top,
-                    child: geometry.quarterTurns == 0
-                        ? row
-                        : pw.Transform.rotateBox(
-                            angle: -geometry.quarterTurns * math.pi / 2,
-                            child: row))
-              ])));
+        build: (_) => row));
   }
   return document.save();
 }
@@ -360,48 +346,6 @@ typedef DesktopLabelPdfBuilder = Future<Uint8List> Function(
     DesktopLabelBatch batch, Uint8List font);
 typedef DesktopLabelNativePrint = Future<bool> Function(
     Printer printer, LayoutCallback onLayout, PdfPageFormat hint);
-
-/// A document's millimetres never stretch to fill a driver's paper size.
-/// Driver dimensions are already oriented; only turn the row if needed to fit.
-class DesktopLabelPrintGeometry {
-  const DesktopLabelPrintGeometry(this.left, this.top, this.quarterTurns);
-  final double left, top;
-  final int quarterTurns;
-  factory DesktopLabelPrintGeometry.forPrinter(
-      DesktopLabelBatch batch, PdfPageFormat format) {
-    final values = [
-      format.width,
-      format.height,
-      format.marginLeft,
-      format.marginRight,
-      format.marginTop,
-      format.marginBottom
-    ];
-    if (values.any((v) => !v.isFinite || v < 0) ||
-        format.availableWidth <= 0 ||
-        format.availableHeight <= 0) {
-      throw StateError('打印机未返回有效纸张尺寸，请检查系统打印首选项');
-    }
-    final width = batch.pageFormat.width, height = batch.pageFormat.height;
-    // Allow only floating point roundoff, never a printable-area shrink.
-    const tolerance = .01;
-    int turn;
-    if (width <= format.availableWidth + tolerance &&
-        height <= format.availableHeight + tolerance) {
-      turn = 0;
-    } else if (height <= format.availableWidth + tolerance &&
-        width <= format.availableHeight + tolerance) {
-      turn = 1;
-    } else {
-      throw StateError('驱动可打印区域不足以容纳双列40×30mm标签，未缩放或裁切；请核对纸张和方向');
-    }
-    final across = turn == 0 ? width : height;
-    return DesktopLabelPrintGeometry(
-        format.marginLeft + math.max(0, (format.availableWidth - across) / 2),
-        format.marginTop,
-        turn);
-  }
-}
 
 /// All device operations are injectable. Tests supply callbacks, never printers.
 class DesktopLabelServices {
@@ -435,11 +379,10 @@ class DesktopLabelServices {
       return _injectedPrint(
           printer, await pdfBuilder(batch, font), batch.pageFormat);
     }
-    // Generate after the driver returns its effective paper and margins.
+    // Render label pages only; paper, orientation and feed belong to the driver.
     return nativePrint(printer, (format) {
       onFormat?.call(format);
-      return buildDesktopOrderLabelPdf(batch,
-          fontBytes: font, printerFormat: format);
+      return buildDesktopOrderLabelPdf(batch, fontBytes: font);
     }, batch.pageFormat);
   }
 
@@ -520,7 +463,6 @@ class _DesktopOrderLabelsDialogState extends State<DesktopOrderLabelsDialog> {
   int _page = 0;
   String? _notice;
   Uint8List? _font;
-  PdfPageFormat? _driverFormat;
   @override
   void initState() {
     super.initState();
@@ -645,10 +587,7 @@ class _DesktopOrderLabelsDialogState extends State<DesktopOrderLabelsDialog> {
     try {
       final font = await _fontBytes();
       if (!mounted) return;
-      final ok =
-          await _services.printBatch(printer, batch, font, onFormat: (format) {
-        if (mounted) setState(() => _driverFormat = format);
-      });
+      final ok = await _services.printBatch(printer, batch, font);
       if (!ok) throw StateError('打印未成功返回，参数已保留，请核对队列后重试');
       // Advance once, only after true. Persistence failure must not suggest
       // retrying an already submitted job (which would duplicate labels).
@@ -820,7 +759,6 @@ class _DesktopOrderLabelsDialogState extends State<DesktopOrderLabelsDialog> {
                 onChanged: enabled
                     ? (p) => setState(() {
                           _printer = p;
-                          _driverFormat = null;
                         })
                     : null),
             if (!_loading && _printers.isEmpty)
@@ -836,13 +774,6 @@ class _DesktopOrderLabelsDialogState extends State<DesktopOrderLabelsDialog> {
               Padding(
                   padding: const EdgeInsets.only(top: 12),
                   child: Text('标签 40 × 30mm · 2列\n纸张与方向使用系统打印首选项',
-                      style: Theme.of(context).textTheme.bodySmall)),
-            if (_driverFormat != null)
-              Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Text(
-                      '驱动返回 ${(_driverFormat!.width / PdfPageFormat.mm).toStringAsFixed(1)} × '
-                      '${(_driverFormat!.height / PdfPageFormat.mm).toStringAsFixed(1)}mm',
                       style: Theme.of(context).textTheme.bodySmall)),
             ExpansionTile(
                 key: const ValueKey('label-paper-calibration'),
@@ -1173,7 +1104,7 @@ class _DesktopLabelPreviewState extends State<DesktopLabelPreview> {
                     padding: const EdgeInsets.only(bottom: 10),
                     child: Text(
                         widget.singleLabel
-                            ? '40 × 30mm · 共用模板'
+                            ? '40 mm'
                             : side == 0
                                 ? '左侧标签'
                                 : '同步预览',
@@ -1390,10 +1321,22 @@ class _DesktopLabelPreviewState extends State<DesktopLabelPreview> {
                                     ])))),
               ]);
         }));
-    final row = Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      label(pair.$1, 0),
-      if (!widget.singleLabel) ...[const SizedBox(width: 16), label(pair.$2, 1)]
-    ]);
+    final row = LayoutBuilder(builder: (context, bounds) {
+      final gap = widget.singleLabel
+          ? 0.0
+          : bounds.maxWidth * widget.batch.gapMm / (80 + widget.batch.gapMm);
+      return Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+        if (widget.singleLabel) ...[
+          RotatedBox(
+              quarterTurns: 3,
+              child:
+                  Text('30 mm', style: Theme.of(context).textTheme.bodySmall)),
+          const SizedBox(width: 8)
+        ],
+        label(pair.$1, 0),
+        if (!widget.singleLabel) ...[SizedBox(width: gap), label(pair.$2, 1)]
+      ]);
+    });
     return widget.singleLabel
         ? Align(
             alignment: Alignment.topCenter,

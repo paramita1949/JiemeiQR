@@ -23,7 +23,6 @@ class DriverProbe extends PrintingPlatform {
       bool forceCustomPrintPaper) async {
     printers.add(printer);
     expect(usePrinterSettings, isTrue);
-    expect(dynamicLayout, isTrue);
     if (!completed) return false;
     for (final effective in formats) {
       documents.add(await onLayout(effective));
@@ -43,10 +42,22 @@ DesktopLabelBatch batch({double gap = 0}) => DesktopLabelBatch(
 PdfPageFormat paper(double w, double h) =>
     PdfPageFormat(w * PdfPageFormat.mm, h * PdfPageFormat.mm, marginAll: 0);
 
+void expectLabelPages(Uint8List bytes, {double gap = 0}) {
+  final text = String.fromCharCodes(bytes);
+  expect(RegExp(r'/Type\s*/Page\b').allMatches(text).length, 3);
+  final boxes = RegExp(r'/MediaBox\s*\[([^\]]+)\]').allMatches(text);
+  expect(boxes.length, 3);
+  for (final box in boxes) {
+    final values =
+        box[1]!.trim().split(RegExp(r'\s+')).map(double.parse).toList();
+    expect(values[2] - values[0], closeTo((80 + gap) * PdfPageFormat.mm, .001));
+    expect(values[3] - values[1], closeTo(30 * PdfPageFormat.mm, .001));
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  test(
-      'driver 80x60 retained without scaling single labels; 60x80 row turns once',
+  test('simplification: printer paper and direction never change label pages',
       () async {
     final font = await loadDesktopLabelFont();
     final probe = DriverProbe()..formats.addAll([paper(80, 60), paper(60, 80)]);
@@ -61,28 +72,31 @@ void main() {
         isTrue);
     expect(probe.printers.single!.url, 'test://R32P');
     expect(observed, probe.formats);
-    final a = DesktopLabelPrintGeometry.forPrinter(batch(), probe.formats[0]);
-    final b = DesktopLabelPrintGeometry.forPrinter(batch(), probe.formats[1]);
-    expect(a.quarterTurns, 0);
-    expect(a.left, closeTo(0, .01));
-    expect(a.top, 0);
-    expect(b.quarterTurns, 1);
-    expect(b.left, closeTo(15 * PdfPageFormat.mm, .01));
+    expect(probe.documents.length, 2);
     for (var i = 0; i < probe.documents.length; i++) {
-      final pdf = probe.documents[i];
-      expect(
-          RegExp(r'/Type\s*/Page\b')
-              .allMatches(String.fromCharCodes(pdf))
-              .length,
-          3);
+      expectLabelPages(probe.documents[i]);
       final dir = Platform.environment['QRSCAN_LABEL_ARTIFACT_DIR'];
       if (dir != null) {
-        await File('$dir/labels-driver-${i == 0 ? '80x60' : '60x80'}.pdf')
-            .writeAsBytes(pdf);
+        await File('$dir/labels-simple-${i == 0 ? '80x60' : '60x80'}.pdf')
+            .writeAsBytes(probe.documents[i]);
       }
     }
   });
-  test('column gap persists with scheme and never becomes a scaling factor',
+  test('simplification: print head margins are printer configuration only',
+      () async {
+    final font = await loadDesktopLabelFont();
+    for (final format in [
+      const PdfPageFormat(80 * PdfPageFormat.mm, 60 * PdfPageFormat.mm,
+          marginLeft: 20 * PdfPageFormat.mm,
+          marginRight: 20 * PdfPageFormat.mm),
+      paper(40, 30),
+      paper(double.infinity, 60)
+    ]) {
+      expectLabelPages(await buildDesktopOrderLabelPdf(batch(),
+          fontBytes: font, printerFormat: format));
+    }
+  });
+  test('column gap persists as physical spacing, not a scaling factor',
       () async {
     final layout = DesktopLabelLayout(
         name: 'gap',
@@ -91,44 +105,16 @@ void main() {
         columnGapMm: 3);
     expect(DesktopLabelLayout.fromJson(layout.toJson()).columnGapMm, 3);
     final doc = await buildDesktopOrderLabelPdf(batch(gap: 3),
-        fontBytes: await loadDesktopLabelFont(), printerFormat: paper(83, 60));
+        fontBytes: await loadDesktopLabelFont(), printerFormat: paper(80, 60));
+    expectLabelPages(doc, gap: 3);
     final dir = Platform.environment['QRSCAN_LABEL_ARTIFACT_DIR'];
-    if (dir != null) await File('$dir/labels-driver-gap.pdf').writeAsBytes(doc);
-    expect(
-        DesktopLabelPrintGeometry.forPrinter(batch(gap: 3), paper(83, 60))
-            .quarterTurns,
-        0);
-    expect(
-        () =>
-            DesktopLabelPrintGeometry.forPrinter(batch(gap: 3), paper(80, 60)),
-        throwsStateError);
+    if (dir != null) await File('$dir/labels-simple-gap.pdf').writeAsBytes(doc);
     expect(
         () => DesktopLabelLayout.fromJson(
             {...layout.toJson(), 'columnGapMm': -1}),
         throwsFormatException);
   });
-  test(
-      'printable margins honoured; undersized, infinite and zero paper refused',
-      () {
-    const f = PdfPageFormat(84 * PdfPageFormat.mm, 60 * PdfPageFormat.mm,
-        marginLeft: 2 * PdfPageFormat.mm,
-        marginRight: 2 * PdfPageFormat.mm,
-        marginTop: PdfPageFormat.mm);
-    final g = DesktopLabelPrintGeometry.forPrinter(batch(), f);
-    expect(g.left, closeTo(2 * PdfPageFormat.mm, .01));
-    expect(g.top, PdfPageFormat.mm);
-    for (final f in [
-      paper(40, 30),
-      paper(72, 60),
-      paper(double.infinity, 60)
-    ]) {
-      expect(() => DesktopLabelPrintGeometry.forPrinter(batch(), f),
-          throwsStateError);
-    }
-    expect(() => paper(0, 60), throwsAssertionError);
-  });
-  test('native dialog route uses driver settings; cancel builds no PDF',
-      () async {
+  test('native dialog uses driver settings; cancel builds no PDF', () async {
     final probe = DriverProbe()..completed = false;
     final old = PrintingPlatform.instance;
     PrintingPlatform.instance = probe;
