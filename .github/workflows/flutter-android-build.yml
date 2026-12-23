@@ -25,7 +25,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      actions: write
     defaults:
       run:
         working-directory: flutter_app
@@ -172,22 +171,3 @@ jobs:
               --target main \
               $prerelease_flag
           fi
-
-      - name: Clear QRJJMM releases and completed workflow history
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          source_repo="paramita1949/QRJJMM"
-          release_tags="$(gh api --paginate "repos/$source_repo/releases?per_page=100" --jq '.[].tag_name')"
-          while IFS= read -r tag; do
-            [ -z "$tag" ] && continue
-            gh release delete "$tag" --repo "$source_repo" --cleanup-tag --yes
-          done <<< "$release_tags"
-
-          run_ids="$(gh api --paginate "repos/$source_repo/actions/runs?per_page=100" --jq '.workflow_runs[] | select(.conclusion != null) | .id')"
-          while IFS= read -r run_id; do
-            [ -z "$run_id" ] && continue
-            gh api --method DELETE "repos/$source_repo/actions/runs/$run_id"
-          done <<< "$run_ids"
