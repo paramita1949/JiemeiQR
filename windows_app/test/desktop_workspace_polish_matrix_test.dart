@@ -18,7 +18,7 @@ import 'desktop_preferences_test.dart' show MemoryDesktopStore;
 
 void main() {
   setUpAll(loadCaptureFonts);
-  testWidgets('label canvas drag and wheel coexist with overflowing settings',
+  testWidgets('label drag, selected font wheel and workspace scroll coexist',
       (t) async {
     await studio.mountStudio(t, width: 1366, height: 600);
     final scrolling = t.state<ScrollableState>(find
@@ -34,12 +34,41 @@ void main() {
     await t.drag(element, const Offset(0, 25));
     await t.pumpAndSettle();
     expect(t.getRect(element).top, greaterThan(before.top));
+    final preview = find.byType(DesktopLabelPreview);
+    final fontBefore = t
+        .widget<DesktopLabelPreview>(preview)
+        .batch
+        .layout
+        .fontSize('merchant');
+    final scrollBefore = scrolling.position.pixels;
     await t.sendEventToBinding(PointerScrollEvent(
         position: t.getCenter(element), scrollDelta: const Offset(0, 40)));
     await t.pumpAndSettle();
-    expect(scrolling.position.pixels, greaterThan(0));
+    expect(
+        t
+            .widget<DesktopLabelPreview>(preview)
+            .batch
+            .layout
+            .fontSize('merchant'),
+        fontBefore - 1);
+    expect(scrolling.position.pixels, scrollBefore);
+    // The workspace padding is outside the selected text's wheel handler.
+    final workspace = find.byKey(const ValueKey('label-studio-scroll'));
+    await t.sendEventToBinding(PointerScrollEvent(
+        position: t.getTopLeft(workspace) + const Offset(4, 4),
+        scrollDelta: const Offset(0, 40)));
+    await t.pumpAndSettle();
+    expect(scrolling.position.pixels, greaterThan(scrollBefore));
+    expect(
+        t
+            .widget<DesktopLabelPreview>(preview)
+            .batch
+            .layout
+            .fontSize('merchant'),
+        fontBefore - 1);
     expect(t.takeException(), isNull);
-    print('LABEL_OVERFLOW_DRAG=true; WHEEL_SCROLL_IN_EDIT=true');
+    print('LABEL_OVERFLOW_DRAG=true; SELECTED_WHEEL_FONT=true; '
+        'PADDING_WHEEL_SCROLL=true; NO_DOUBLE_HANDLING=true');
     await fixture.close(t);
   });
   for (final scale in [1.0, 1.25, 1.5]) {

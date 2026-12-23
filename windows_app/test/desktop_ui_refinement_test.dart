@@ -279,11 +279,27 @@ void main() {
     await t.drag(key('monthly-cell-1-4'), const Offset(-200, 0));
     await t.pumpAndSettle();
     expect(t.getCenter(key('monthly-day-4')).dx, h.center.dx);
-    expect(t.getCenter(key('monthly-cell-1-4')).dx, lessThan(cell.center.dx - 100));
-    expect(find.byType(Scrollbar), findsNothing);
+    expect(t.getCenter(key('monthly-cell-1-4')).dx,
+        lessThan(cell.center.dx - 100));
+    final scrollbar = find.byType(Scrollbar);
+    expect(scrollbar, findsOneWidget);
+    final bar = t.widget<Scrollbar>(scrollbar);
+    expect(bar.scrollbarOrientation, ScrollbarOrientation.bottom);
+    expect(bar.thumbVisibility, isTrue);
+    expect(bar.controller!.position.maxScrollExtent, greaterThan(120));
+    final rowAfterLocalScroll = t.getCenter(key('monthly-cell-1-4')).dx;
+    bar.controller!.jumpTo(120);
+    await t.pumpAndSettle();
+    expect(
+        t.getCenter(key('monthly-day-4')).dx, closeTo(h.center.dx - 120, .1));
+    expect(t.getCenter(key('monthly-day-total-4')).dx,
+        closeTo(total.center.dx - 120, .1));
+    expect(t.getCenter(key('monthly-cell-1-4')).dx,
+        closeTo(rowAfterLocalScroll - 120, .1));
     expect(t.takeException(), isNull);
     print(
-        'MONTHLY_CELL_CENTERS=true; COLUMN_SEPARATORS=true; BLANKS_EMPTY=true; ROW_LOCAL=true; NO_SCROLLBAR=true');
+        'MONTHLY_CELL_CENTERS=true; COLUMN_SEPARATORS=true; BLANKS_EMPTY=true; '
+        'ROW_LOCAL=true; BOTTOM_SCROLLBAR=true; GLOBAL_SCROLL_ALIGNED=true');
     await captureDesktopUi(t, 'refinement-monthly-grid');
     await close(t);
   });
