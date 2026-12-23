@@ -300,11 +300,10 @@ class _DesktopScannerDropdownState extends State<DesktopScannerDropdown> {
           return width;
         }
 
-        final contentWidth = math.max(
-            measure('扫码枪') + 64,
+        final contentWidth =
             values.fold<double>(0, (width, v) => math.max(width, measure(v))) +
-                32);
-        final selectionWidth = contentWidth.clamp(112.0, 272.0);
+                32;
+        final selectionWidth = contentWidth.clamp(96.0, 272.0);
         final iconStyle = IconButton.styleFrom(
             minimumSize: const Size(40, 40),
             padding: const EdgeInsets.all(8),
@@ -321,28 +320,20 @@ class _DesktopScannerDropdownState extends State<DesktopScannerDropdown> {
                   child: Padding(
                       padding: const EdgeInsets.all(8),
                       child: Column(mainAxisSize: MainAxisSize.min, children: [
-                        Row(children: [
-                          const Expanded(
-                              child: Text('扫码枪',
-                                  style:
-                                      TextStyle(fontWeight: FontWeight.w600))),
-                          if (managing)
-                            IconButton(
-                                tooltip: '新增扫码枪',
-                                onPressed: busy
-                                    ? null
-                                    : () => setState(() {
-                                          editing = '';
-                                          draft = '';
-                                          error = null;
-                                        }),
-                                icon: const Icon(Icons.add, size: 18)),
-                          IconButton(
-                              tooltip: '关闭扫码枪面板',
-                              style: iconStyle,
-                              onPressed: menu.close,
-                              icon: const Icon(Icons.close, size: 18))
-                        ]),
+                        if (managing)
+                          Align(
+                              alignment: Alignment.centerRight,
+                              child: IconButton(
+                                  tooltip: '新增扫码枪',
+                                  style: iconStyle,
+                                  onPressed: busy
+                                      ? null
+                                      : () => setState(() {
+                                            editing = '';
+                                            draft = '';
+                                            error = null;
+                                          }),
+                                  icon: const Icon(Icons.add, size: 18))),
                         if (snapshot.hasError)
                           TextButton(
                               onPressed: () => setState(() => options =
@@ -415,7 +406,7 @@ class _DesktopScannerDropdownState extends State<DesktopScannerDropdown> {
                                                                 },
                                                           style: TextButton.styleFrom(
                                                               alignment: Alignment
-                                                                  .centerLeft,
+                                                                  .center,
                                                               foregroundColor:
                                                                   widget.selected == value
                                                                       ? colors
@@ -435,6 +426,7 @@ class _DesktopScannerDropdownState extends State<DesktopScannerDropdown> {
                                                           child: Tooltip(
                                                               message: value,
                                                               child: Text(value,
+                                                                  textAlign: TextAlign.center,
                                                                   semanticsLabel: widget.selected == value ? '$value, 已选择' : value,
                                                                   style: TextStyle(fontWeight: widget.selected == value ? FontWeight.w700 : FontWeight.w500),
                                                                   maxLines: 1,

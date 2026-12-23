@@ -1,5 +1,5 @@
+import 'package:flutter/services.dart';
 // ignore_for_file: avoid_print
-import 'dart:typed_data';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
@@ -82,7 +82,7 @@ void main() {
       expect(find.byType(Dialog), findsNothing);
       expect(t.takeException(), isNull);
       if (scale == 1) await captureDesktopUi(t, 'polish-scanner-inline');
-      await t.tap(find.byTooltip('关闭扫码枪面板'));
+      await t.sendKeyEvent(LogicalKeyboardKey.escape);
       await t.pumpAndSettle();
       expect(input, findsNothing);
       print(

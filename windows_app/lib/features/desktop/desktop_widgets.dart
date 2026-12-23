@@ -213,29 +213,47 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
       ]);
 
   void _measureDailyAnchor() {
-    final anchor = _dailyAnchor.currentContext?.findRenderObject();
+    var anchor = _dailyAnchor.currentContext?.findRenderObject();
+    _dailyAnchor.currentContext?.visitAncestorElements((element) {
+      final key = element.widget.key;
+      if (key is ValueKey<String> && key.value.startsWith('canvas-card-')) {
+        anchor = element.findRenderObject();
+        return false;
+      }
+      return true;
+    });
     final surface = _dashboardSurface.currentContext?.findRenderObject();
-    if (anchor is RenderBox && surface is RenderBox && anchor.hasSize) {
+    final box = anchor;
+    if (box is RenderBox && surface is RenderBox && box.hasSize) {
       _dailyAnchorRect =
-          anchor.localToGlobal(Offset.zero, ancestor: surface) & anchor.size;
+          box.localToGlobal(Offset.zero, ancestor: surface) & box.size;
     }
   }
 
   Widget _positionDailyPanel(BoxConstraints bounds) {
-    final anchor = _dailyAnchorRect ?? const Rect.fromLTWH(16, 0, 320, 0);
-    final rightSpace = bounds.maxWidth - anchor.right - 20;
-    final leftSpace = anchor.left - 20;
+    final anchor = _dailyAnchorRect ?? const Rect.fromLTWH(16, 8, 320, 620);
+    const gap = 8.0;
+    final rightSpace = bounds.maxWidth - anchor.right - gap - 8;
+    final leftSpace = anchor.left - gap - 8;
+    // Stay next to the source card; only flip sides when the right cannot fit.
     final onRight = rightSpace >= 320 || leftSpace < 320;
     final space = onRight ? rightSpace : leftSpace;
     final width = math
-        .min(560.0, math.max(320.0, space))
+        .min(480.0, math.max(320.0, space))
         .clamp(0.0, math.max(0.0, bounds.maxWidth - 16))
         .toDouble();
-    final left = (onRight ? anchor.right + 12 : anchor.left - width - 12)
+    final left = (onRight ? anchor.right + gap : anchor.left - width - gap)
         .clamp(8.0, math.max(8.0, bounds.maxWidth - width - 8))
         .toDouble();
+    final top =
+        anchor.top.clamp(8.0, math.max(8.0, bounds.maxHeight - 200)).toDouble();
     return Positioned(
-        left: left, top: 8, bottom: 8, width: width, child: _dailyView());
+        left: left,
+        top: top,
+        height: math.min(math.max(anchor.height, 480.0),
+            math.max(0.0, bounds.maxHeight - top - 8)),
+        width: width,
+        child: _dailyView());
   }
 
   void _selectDaily(DesktopDailyReportRow row, bool batchOnly) {

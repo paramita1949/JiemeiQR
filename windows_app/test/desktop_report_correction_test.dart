@@ -59,6 +59,14 @@ void main() {
       if (scale == 1) await captureDesktopUi(t, 'correction-scanner');
       expect(width, lessThanOrEqualTo(152));
       expect(
+          find.descendant(of: panel, matching: find.text('扫码枪')), findsNothing);
+      expect(find.byTooltip('关闭扫码枪面板'), findsNothing);
+      for (final name in ['1号', '3号', '4号']) {
+        final label = find.descendant(
+            of: key('desktop-scanner-option-$name'), matching: find.text(name));
+        expect(t.getCenter(label).dx, closeTo(t.getCenter(panel).dx, .5));
+      }
+      expect(
           find.descendant(
               of: key('desktop-scanner-option-1号'),
               matching: find.byType(Icon)),
@@ -130,7 +138,10 @@ void main() {
     expect(find.text('返回工作台'), findsNothing);
     final panel = key('desktop-daily-right-panel');
     expect(panel, findsOneWidget);
-    expect(t.getRect(panel).left, greaterThan(bounds.right));
+    expect(t.getRect(panel).left - bounds.right, closeTo(8, 1));
+    expect(t.getRect(panel).top, closeTo(bounds.top, 1));
+    print(
+        'ADJACENT_DAILY gap=${t.getRect(panel).left - bounds.right} top=${t.getRect(panel).top - bounds.top}');
     expect(t.getSize(panel).width, lessThanOrEqualTo(560));
     expect(find.text('WB-LONG-001'), findsOneWidget);
     await captureDesktopUi(t, 'correction-daily-right');

@@ -13,6 +13,7 @@ Use additional skills only when the request clearly matches them. Do not load ex
 ## UI And Design Skills
 When the task changes UI, interaction flow, screens, page structure, or visual design, additionally load the relevant skills:
 - For Windows UI, load the project skill at .agents/skills/qrscan-desktop-ui/SKILL.md before changing layout; apply its content-width budget, page patterns and responsive verification matrix.
+- For every Windows UI addition or correction (including buttons, menus and side panels), also load `ui-ux-pro-max` before implementation, not as an after-the-fact repair. Follow the project skill's approved alignment, content-width and source-anchored interaction rules; use only relevant UX/Flutter guidance.
 - `brainstorming` before creative UI work, behavior changes, or new components.
 - `web-design-guidelines` when reviewing UI, accessibility, visual quality, or interaction quality.
 - `figma` / `figma-implement-design` only when the user provides Figma URLs, node IDs, or asks to match a Figma design.

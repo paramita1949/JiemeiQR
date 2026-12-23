@@ -270,7 +270,7 @@ void main() {
     await t.pumpAndSettle();
     expect((await OrderDao(db).orderDetail(id)).order.scannerGun, isNull);
     expect(await OrderDao(db).scannerGunOptions(), isNot(contains('仓库B')));
-    await t.tap(find.byTooltip('关闭扫码枪面板'));
+    await t.tap(find.byKey(const ValueKey('desktop-scanner-menu')));
     await t.pumpAndSettle();
     await open();
     await t.tap(find.text('3号'));
