@@ -62,7 +62,7 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.byKey(const ValueKey('desktop-scanner-menu')));
       await t.pumpAndSettle();
-      await t.tap(find.text('管理扫码枪'));
+      await t.tap(find.byTooltip('管理扫码枪'));
       await t.pumpAndSettle();
       await t.tap(find.byTooltip('新增扫码枪'));
       await t.pumpAndSettle();

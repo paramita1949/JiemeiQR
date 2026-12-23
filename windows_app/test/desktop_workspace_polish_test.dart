@@ -69,7 +69,7 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(key('desktop-scanner-menu'));
     await t.pumpAndSettle();
-    await t.tap(find.text('管理扫码枪'));
+    await t.tap(find.byTooltip('管理扫码枪'));
     await t.pumpAndSettle();
     expect(find.byType(Dialog), findsNothing);
     await t.tap(find.byTooltip('新增扫码枪'));
@@ -91,7 +91,7 @@ void main() {
     await t.tap(find.text('确认删除'));
     await t.pumpAndSettle();
     expect(await dao.scannerGunOptions(), isNot(contains('仓库B')));
-    await t.tap(find.text('完成管理'));
+    await t.tap(find.byTooltip('完成管理'));
     await t.pumpAndSettle();
     await t.tap(find.text('1号'));
     await t.pumpAndSettle();

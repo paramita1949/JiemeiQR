@@ -65,8 +65,8 @@ void main() {
     expect(selected, '2号枪');
     await t.tap(find.byKey(const ValueKey('desktop-scanner-menu')));
     await t.pumpAndSettle();
-    expect(find.text('管理扫码枪'), findsOneWidget);
-    await t.tap(find.text('清除选择'));
+    expect(find.byTooltip('管理扫码枪'), findsOneWidget);
+    await t.tap(find.byTooltip('清除选择'));
     await t.pumpAndSettle();
     expect(selected, '');
     print('SCANNER_MENU_SELECT=true; CLEAR=true; NO_FORM_OR_GEAR=true');

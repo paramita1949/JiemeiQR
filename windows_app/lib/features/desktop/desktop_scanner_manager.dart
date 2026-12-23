@@ -295,7 +295,8 @@ class _DesktopScannerDropdownState extends State<DesktopScannerDropdown> {
                     borderRadius: BorderRadius.circular(12)))),
             menuChildren: [
               SizedBox(
-                  width: math.min(360, MediaQuery.sizeOf(context).width - 40),
+                  width: math.min(managing ? 320 : 240,
+                      MediaQuery.sizeOf(context).width - 40),
                   child: Padding(
                       padding: const EdgeInsets.all(12),
                       child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -408,7 +409,12 @@ class _DesktopScannerDropdownState extends State<DesktopScannerDropdown> {
                                                                   : Icons
                                                                       .qr_code_scanner,
                                                               size: 18),
-                                                          label: Text(value))),
+                                                          label: Tooltip(
+                                                              message: value,
+                                                              child: Text(value,
+                                                                  maxLines: 1,
+                                                                  overflow: TextOverflow
+                                                                      .ellipsis)))),
                                                   if (managing) ...[
                                                     IconButton(
                                                         tooltip: '编辑扫码枪 $value',
@@ -439,39 +445,53 @@ class _DesktopScannerDropdownState extends State<DesktopScannerDropdown> {
                                                 ],
                                               ),
                                               if (deleting == value)
-                                                Row(children: [
-                                                  const Expanded(
-                                                      child: Text('仅移除可选项')),
-                                                  TextButton(
-                                                      onPressed: busy
-                                                          ? null
-                                                          : () => setState(() =>
-                                                              deleting = null),
-                                                      child: const Text('取消')),
-                                                  TextButton(
-                                                      onPressed: busy
-                                                          ? null
-                                                          : () => remove(value),
-                                                      style:
-                                                          TextButton.styleFrom(
-                                                              foregroundColor:
-                                                                  colors.error),
-                                                      child: const Text('确认删除'))
-                                                ]),
+                                                Wrap(
+                                                    alignment:
+                                                        WrapAlignment.end,
+                                                    crossAxisAlignment:
+                                                        WrapCrossAlignment
+                                                            .center,
+                                                    spacing: 8,
+                                                    children: [
+                                                      const Text('仅移除可选项'),
+                                                      TextButton(
+                                                          onPressed: busy
+                                                              ? null
+                                                              : () => setState(
+                                                                  () =>
+                                                                      deleting =
+                                                                          null),
+                                                          child:
+                                                              const Text('取消')),
+                                                      TextButton(
+                                                          onPressed: busy
+                                                              ? null
+                                                              : () =>
+                                                                  remove(value),
+                                                          style: TextButton
+                                                              .styleFrom(
+                                                                  foregroundColor:
+                                                                      colors
+                                                                          .error),
+                                                          child: const Text(
+                                                              '确认删除'))
+                                                    ]),
                                             ])
                                     ]))),
                         const Divider(height: 16),
                         Row(children: [
-                          TextButton(
+                          IconButton(
+                              tooltip: '清除选择',
                               onPressed: busy
                                   ? null
                                   : () {
                                       widget.onChanged('');
                                       menu.close();
                                     },
-                              child: const Text('清除选择')),
+                              icon: const Icon(Icons.clear_all, size: 20)),
                           const Spacer(),
-                          TextButton(
+                          IconButton(
+                              tooltip: managing ? '完成管理' : '管理扫码枪',
                               onPressed: busy
                                   ? null
                                   : () => setState(() {
@@ -479,7 +499,8 @@ class _DesktopScannerDropdownState extends State<DesktopScannerDropdown> {
                                         editing = null;
                                         deleting = null;
                                       }),
-                              child: Text(managing ? '完成管理' : '管理扫码枪'))
+                              icon: Icon(managing ? Icons.check : Icons.tune,
+                                  size: 20))
                         ]),
                       ])))
             ],
