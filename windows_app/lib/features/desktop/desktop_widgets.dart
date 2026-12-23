@@ -852,7 +852,7 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
                 child: DesktopDatePanel(
                     value: _range,
                     title: '订单日期',
-                    immediateSelection: true,
+                    showInputs: false,
                     showDayNavigation: true,
                     createdDate: _createdDate,
                     onDateBasisChanged: (v) => setState(() {

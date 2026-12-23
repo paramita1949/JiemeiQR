@@ -100,7 +100,7 @@ void main() {
     print('DATE immediate=true calls=$calls previousDay=2026-06-30');
     await fixture.close(t);
   });
-  testWidgets('outbound owning page applies date immediately', (t) async {
+  testWidgets('outbound owning page applies date only after confirmation', (t) async {
     fixture.viewport(t, 1920);
     final db = AppDatabase.forTesting(NativeDatabase.memory());
     addTearDown(db.close);
@@ -120,9 +120,14 @@ void main() {
         .widget<CalendarDatePicker>(find.byType(CalendarDatePicker))
         .onDateChanged(DateTime(2026, 6, 3));
     await t.pumpAndSettle();
+    expect(task.dateRange!.start, DateTime(2026, 6, 4));
+    expect(fixture.key('desktop-date-start'), findsNothing);
+    expect(fixture.key('desktop-date-end'), findsNothing);
+    await t.tap(fixture.key('desktop-date-apply'));
+    await t.pumpAndSettle();
     expect(task.dateRange!.start, DateTime(2026, 6, 3));
-    expect(fixture.key('desktop-date-apply'), findsNothing);
-    print('OUTBOUND immediateSelected=2026-06-03');
+    expect(fixture.key('desktop-date-apply'), findsOneWidget);
+    print('OUTBOUND confirmedSelected=2026-06-03');
     await fixture.close(t);
   });
   for (final width in [800.0, 1024.0, 1219.0, 1220.0, 1366.0, 1920.0]) {

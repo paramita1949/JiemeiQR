@@ -119,7 +119,9 @@ class _DesktopDatePanelState extends State<DesktopDatePanel> {
       setState(() => _error = '开始日期不能晚于结束日期');
       return;
     }
-    widget.onApply(DateTimeRange(start: start, end: end));
+    final range = DateTimeRange(start: start, end: end);
+    setState(() => _set(range));
+    widget.onApply(range);
   }
 
   void _shiftDay(int amount) {
@@ -170,8 +172,9 @@ class _DesktopDatePanelState extends State<DesktopDatePanel> {
                           value: _draft,
                           title: widget.title,
                           allowAll: widget.allowAll,
+                          showInputs: widget.showInputs,
                           immediateSelection: widget.immediateSelection,
-                          applyQuickSelection: true,
+                          applyQuickSelection: widget.showInputs,
                           onCancel: () => Navigator.pop(context),
                           onApply: (value) {
                             range = value;
@@ -240,6 +243,51 @@ class _DesktopDatePanelState extends State<DesktopDatePanel> {
                         overflow: TextOverflow.ellipsis)))));
   }
 
+  Widget _presets(BuildContext context) =>
+      LayoutBuilder(builder: (context, bounds) {
+        final names = ['今天', '昨日', '近7天', '本月', if (widget.allowAll) '全部'];
+        // Keep each label whole; reflow the collection, never shrink the font.
+        var cellWidth = 48.0;
+        for (final name in names) {
+          final painter = TextPainter(
+              text: TextSpan(
+                  text: name, style: Theme.of(context).textTheme.labelLarge),
+              textDirection: Directionality.of(context),
+              textScaler: MediaQuery.textScalerOf(context))
+            ..layout();
+          if (painter.width + 12 > cellWidth) cellWidth = painter.width + 12;
+          painter.dispose();
+        }
+        final columns =
+            cellWidth * names.length + 4 * (names.length - 1) <= bounds.maxWidth
+                ? names.length
+                : (names.length / 2).ceil();
+        final width = (bounds.maxWidth - 4 * (columns - 1)) / columns;
+        return Wrap(
+            key: const ValueKey('desktop-date-presets'),
+            alignment: WrapAlignment.center,
+            spacing: 4,
+            runSpacing: 4,
+            children: [
+              for (final name in names)
+                SizedBox(
+                    width: width,
+                    child: TextButton(
+                        key: ValueKey('desktop-date-preset-$name'),
+                        style: TextButton.styleFrom(
+                            minimumSize: const Size(0, 40),
+                            padding: const EdgeInsets.symmetric(horizontal: 6)),
+                        onPressed: () {
+                          _quick(name);
+                          if (widget.applyQuickSelection ||
+                              widget.immediateSelection) {
+                            widget.onApply(_draft);
+                          }
+                        },
+                        child: Text(name, maxLines: 1, softWrap: false)))
+            ]);
+      });
+
   @override
   Widget build(BuildContext context) => LayoutBuilder(
       builder: (context, bounds) => CallbackShortcuts(
@@ -290,25 +338,7 @@ class _DesktopDatePanelState extends State<DesktopDatePanel> {
                                     icon: const Icon(Icons.chevron_right)),
                               ]),
                             const SizedBox(height: 12),
-                            Wrap(spacing: 4, runSpacing: 4, children: [
-                              for (final name in [
-                                '今天',
-                                '昨日',
-                                '近7天',
-                                '本月',
-                                if (widget.allowAll) '全部'
-                              ])
-                                TextButton(
-                                    key: ValueKey('desktop-date-preset-$name'),
-                                    onPressed: () {
-                                      _quick(name);
-                                      if (widget.applyQuickSelection ||
-                                          widget.immediateSelection) {
-                                        widget.onApply(_draft);
-                                      }
-                                    },
-                                    child: Text(name))
-                            ]),
+                            _presets(context),
                             const SizedBox(height: 12),
                             if (widget.showInputs)
                               Row(children: [
@@ -394,6 +424,8 @@ class _DesktopDatePanelState extends State<DesktopDatePanel> {
                                   runSpacing: 8,
                                   children: [
                                     TextButton(
+                                        key: const ValueKey(
+                                            'desktop-date-cancel'),
                                         onPressed: () {
                                           setState(() => _set(widget.value));
                                           widget.onCancel?.call();
@@ -418,6 +450,7 @@ class DesktopDateControl extends StatelessWidget {
       this.allowAll = true,
       this.compact = true,
       this.label = '日期范围',
+      this.showInputs = true,
       this.createdDate,
       this.immediateSelection = false,
       this.onDateBasisChanged});
@@ -425,6 +458,7 @@ class DesktopDateControl extends StatelessWidget {
   final ValueChanged<DateTimeRange?> onChanged;
   final String label;
   final bool compact;
+  final bool showInputs;
   final bool immediateSelection;
   final bool? createdDate;
   final ValueChanged<bool>? onDateBasisChanged;
@@ -439,7 +473,7 @@ class DesktopDateControl extends StatelessWidget {
           compact: compact,
           immediateSelection: immediateSelection,
           allowAll: allowAll,
-          showInputs: false,
+          showInputs: compact && showInputs,
           createdDate: createdDate,
           onDateBasisChanged: onDateBasisChanged,
           onApply: onChanged));

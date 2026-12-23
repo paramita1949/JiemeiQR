@@ -509,7 +509,7 @@ class _DesktopOutboundCalendarState extends State<DesktopOutboundCalendar> {
                                 value: _range,
                                 title: '出库时间 · 按流水日期',
                                 allowAll: false,
-                                immediateSelection: true,
+                                showInputs: false,
                                 onApply: _change)))),
                 const SizedBox(width: 16)
               ],
@@ -540,7 +540,8 @@ class _DesktopOutboundCalendarState extends State<DesktopOutboundCalendar> {
                                             'desktop-calendar-time'),
                                         value: _range,
                                         label: '出库日期',
-                                        immediateSelection: true,
+                                        allowAll: false,
+                                        showInputs: false,
                                         onChanged: _change),
                                   SizedBox(
                                       width: 280,
