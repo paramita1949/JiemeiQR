@@ -253,6 +253,7 @@ void main() {
       'dateBatch',
       'boxes'
     ]) {
+      await t.ensureVisible(find.byKey(ValueKey('calendar-cell-$field-0')));
       await t.tap(find.byKey(ValueKey('calendar-cell-$field-0')));
       await t.pumpAndSettle();
       expect(task.calendarSelectedOrderId, order);

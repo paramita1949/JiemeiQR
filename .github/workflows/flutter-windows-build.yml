@@ -58,7 +58,8 @@ jobs:
           test/desktop_order_docked_test.dart test/desktop_order_docked_matrix_test.dart
           test/windows_update_source_adapters_test.dart test/windows_update_source_probe_test.dart
           test/desktop_workspace_polish_test.dart test/desktop_workspace_polish_matrix_test.dart
-          test/desktop_ui_refinement_test.dart test/desktop_calendar_floating_matrix_test.dart
+          test/desktop_ui_refinement_test.dart test/desktop_calendar_floating_matrix_test.dart test/desktop_calendar_persistence_test.dart
+          test/desktop_calendar_storage_test.dart test/desktop_calendar_columns_test.dart
       - name: Windows release build
         run: flutter build windows --release
       - name: Package full application

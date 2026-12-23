@@ -10,6 +10,8 @@ import 'desktop_workspaces.dart';
 import 'desktop_order_detail.dart';
 import 'package:qrscan_windows/shared/widgets/batch_identity.dart';
 import 'dart:math' as math;
+import 'dart:convert';
+import 'desktop_preferences.dart';
 
 class DesktopOutboundRow {
   DesktopOutboundRow(
@@ -385,7 +387,9 @@ class DesktopOutboundCalendar extends StatefulWidget {
       required this.database,
       required this.task,
       required this.onOpenOrder,
-      required this.onOpenBatch});
+      required this.onOpenBatch,
+      this.preferenceStore});
+  final DesktopPreferenceStore? preferenceStore;
   final AppDatabase database;
   final DesktopTaskContext task;
   final ValueChanged<int> onOpenOrder, onOpenBatch;
@@ -395,6 +399,49 @@ class DesktopOutboundCalendar extends StatefulWidget {
 }
 
 class _DesktopOutboundCalendarState extends State<DesktopOutboundCalendar> {
+  late final _panelStore =
+      widget.preferenceStore ?? FileDesktopPreferenceStore();
+  Rect? _panelRect;
+  bool _panelEdited = false;
+  bool _panelSaveFailed = false;
+  Future<void> _panelWrites = Future.value();
+
+  Future<void> _restorePanel() async {
+    try {
+      final text = await _panelStore.read('calendar_panel');
+      if (!mounted || _panelEdited || text == null) return;
+      final data = jsonDecode(text);
+      if (data is! Map<String, dynamic>) return;
+      final values = ['left', 'top', 'width', 'height']
+          .map((key) => data[key]).toList();
+      if (values.any((value) => value is! num || !value.isFinite)) return;
+      final numbers = values.cast<num>();
+      if (numbers[2] <= 0 || numbers[3] <= 0) return;
+      setState(() => _panelRect = Rect.fromLTWH(numbers[0].toDouble(),
+          numbers[1].toDouble(), numbers[2].toDouble(), numbers[3].toDouble()));
+    } catch (_) {
+      // Missing or damaged layout preferences never block outbound operations.
+    }
+  }
+
+  void _rememberPanel(Rect rect) {
+    _panelEdited = true;
+    _panelRect = rect;
+    final document = jsonEncode({'left': rect.left, 'top': rect.top,
+      'width': rect.width, 'height': rect.height});
+    // Serialize completed gestures; never write on every pointer update.
+    _panelWrites = _panelWrites
+        .then((_) async {
+      await _panelStore.write('calendar_panel', document);
+      if (mounted && _panelSaveFailed) setState(() => _panelSaveFailed = false);
+    })
+        .catchError((Object error) {
+      if (mounted) {
+        setState(() => _panelSaveFailed = true);
+      }
+    });
+  }
+
   late Future<(List<DesktopOutboundRow>, int)> _future;
   final _search = TextEditingController();
   bool _history = false;
@@ -408,6 +455,7 @@ class _DesktopOutboundCalendarState extends State<DesktopOutboundCalendar> {
     super.initState();
     _history = widget.task.calendarHistory;
     _search.text = widget.task.calendarQuery;
+    _restorePanel();
     _load();
   }
 
@@ -481,6 +529,10 @@ class _DesktopOutboundCalendarState extends State<DesktopOutboundCalendar> {
                                       style: Theme.of(context)
                                           .textTheme
                                           .titleLarge),
+                                  if (_panelSaveFailed)
+                                    Text('关联面板位置保存失败，请重新移动后重试',
+                                        style: TextStyle(color: Theme.of(context)
+                                            .colorScheme.error)),
                                   if (!wide)
                                     DesktopDateControl(
                                         key: const ValueKey(
@@ -618,6 +670,8 @@ class _DesktopOutboundCalendarState extends State<DesktopOutboundCalendar> {
                                 list,
                                 if (selected != null)
                                   _CalendarFloatingPanel(
+                                      savedRect: _panelRect,
+                                      onChanged: _rememberPanel,
                                       onClose: () => setState(() => widget
                                           .task.calendarSelectedOrderId = null),
                                       onOpen: () =>
@@ -638,7 +692,10 @@ class _DesktopOutboundCalendarState extends State<DesktopOutboundCalendar> {
 /// A movable, resizable layer; it never participates in the table's width budget.
 class _CalendarFloatingPanel extends StatefulWidget {
   const _CalendarFloatingPanel(
-      {required this.child, required this.onClose, required this.onOpen});
+      {required this.child, required this.onClose, required this.onOpen,
+      required this.savedRect, required this.onChanged});
+  final Rect? savedRect;
+  final ValueChanged<Rect> onChanged;
   final Widget child;
   final VoidCallback onClose, onOpen;
   @override
@@ -656,22 +713,28 @@ class _CalendarFloatingPanelState extends State<_CalendarFloatingPanel> {
             maxHeight = math.max(1.0, bounds.maxHeight - 24);
         final minWidth = math.min(560.0, maxWidth);
         final initialWidth = math.min(820.0, maxWidth);
-        var current = rect ??
+        var current = rect ?? widget.savedRect ??
             Rect.fromLTWH(bounds.maxWidth - initialWidth - 12, 12, initialWidth,
                 maxHeight);
-        final w = current.width.clamp(minWidth, maxWidth),
-            h = current.height
+        Rect fit(Rect value) {
+          final w = value.width.clamp(minWidth, maxWidth),
+            h = value.height
                 .clamp(math.min(240.0, maxHeight), maxHeight)
                 .toDouble();
-        current = Rect.fromLTWH(
-            current.left.clamp(12, bounds.maxWidth - w - 12),
-            current.top.clamp(12, bounds.maxHeight - h - 12),
+          return Rect.fromLTWH(
+            value.left.clamp(12, bounds.maxWidth - w - 12),
+            value.top.clamp(12, bounds.maxHeight - h - 12),
             w,
             h);
+        }
+        current = fit(current);
         void begin(DragStartDetails d) {
           origin = current;
           pointer = d.globalPosition;
         }
+
+        // End can arrive before the final pointer update has rebuilt the panel.
+        void remember() => widget.onChanged(fit(rect ?? current));
 
         void update(DragUpdateDetails d, String mode) {
           final base = origin!, delta = d.globalPosition - pointer!;
@@ -704,6 +767,8 @@ class _CalendarFloatingPanelState extends State<_CalendarFloatingPanel> {
                     dragStartBehavior: DragStartBehavior.down,
                     onPanStart: begin,
                     onPanUpdate: (d) => update(d, side),
+                    onPanEnd: (_) => remember(),
+                    onPanCancel: remember,
                     child: Center(
                         child: Container(
                             width: 3,
@@ -744,6 +809,8 @@ class _CalendarFloatingPanelState extends State<_CalendarFloatingPanel> {
                               dragStartBehavior: DragStartBehavior.down,
                               onPanStart: begin,
                               onPanUpdate: (d) => update(d, 'move'),
+                              onPanEnd: (_) => remember(),
+                              onPanCancel: remember,
                               child: MouseRegion(
                                   cursor: SystemMouseCursors.move,
                                   child: Container(
@@ -783,6 +850,7 @@ class _CalendarFloatingPanelState extends State<_CalendarFloatingPanel> {
                                                       current.top,
                                                       target,
                                                       current.height));
+                                              widget.onChanged(rect!);
                                             },
                                             icon: const Icon(
                                                 Icons.swap_horiz_rounded,
