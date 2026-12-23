@@ -34,6 +34,8 @@ class DesktopDatePanel extends StatefulWidget {
       this.allowAll = true,
       this.showInputs = true,
       this.applyQuickSelection = false,
+      this.immediateSelection = false,
+      this.showDayNavigation = false,
       this.createdDate,
       this.onDateBasisChanged});
   final DateTimeRange? value;
@@ -44,6 +46,7 @@ class DesktopDatePanel extends StatefulWidget {
   final bool compact;
   final bool showInputs;
   final bool applyQuickSelection;
+  final bool immediateSelection, showDayNavigation;
   final bool? createdDate;
   final ValueChanged<bool>? onDateBasisChanged;
   @override
@@ -119,6 +122,21 @@ class _DesktopDatePanelState extends State<DesktopDatePanel> {
     widget.onApply(DateTimeRange(start: start, end: end));
   }
 
+  void _shiftDay(int amount) {
+    final range = _draft;
+    final start = range?.start ?? desktopDay(DateTime.now());
+    final end = range?.end ?? start;
+    final next = DateTimeRange(
+        start: DateTime(start.year, start.month, start.day + amount),
+        end: DateTime(end.year, end.month, end.day + amount));
+    if (next.start.isBefore(DateTime(1900)) ||
+        next.end.isAfter(DateTime(2200, 12, 31))) {
+      return;
+    }
+    setState(() => _set(next));
+    widget.onApply(next);
+  }
+
   Future<void> _calendar() async {
     var basis = widget.createdDate ?? true;
     var applied = false;
@@ -152,6 +170,7 @@ class _DesktopDatePanelState extends State<DesktopDatePanel> {
                           value: _draft,
                           title: widget.title,
                           allowAll: widget.allowAll,
+                          immediateSelection: widget.immediateSelection,
                           applyQuickSelection: true,
                           onCancel: () => Navigator.pop(context),
                           onApply: (value) {
@@ -241,6 +260,35 @@ class _DesktopDatePanelState extends State<DesktopDatePanel> {
                           children: [
                             Text(widget.title,
                                 style: Theme.of(context).textTheme.titleMedium),
+                            if (widget.createdDate != null)
+                              Padding(
+                                  padding: const EdgeInsets.only(top: 8),
+                                  child: SegmentedButton<bool>(
+                                      showSelectedIcon: false,
+                                      segments: const [
+                                        ButtonSegment(
+                                            value: true, label: Text('创建日期')),
+                                        ButtonSegment(
+                                            value: false, label: Text('运单日期')),
+                                      ],
+                                      selected: {widget.createdDate!},
+                                      onSelectionChanged: (v) => widget
+                                          .onDateBasisChanged
+                                          ?.call(v.first))),
+                            if (widget.showDayNavigation)
+                              Row(children: [
+                                IconButton(
+                                    tooltip: '上一天',
+                                    onPressed: () => _shiftDay(-1),
+                                    icon: const Icon(Icons.chevron_left)),
+                                Expanded(
+                                    child: Text(desktopRangeText(_draft),
+                                        textAlign: TextAlign.center)),
+                                IconButton(
+                                    tooltip: '下一天',
+                                    onPressed: () => _shiftDay(1),
+                                    icon: const Icon(Icons.chevron_right)),
+                              ]),
                             const SizedBox(height: 12),
                             Wrap(spacing: 4, runSpacing: 4, children: [
                               for (final name in [
@@ -254,7 +302,8 @@ class _DesktopDatePanelState extends State<DesktopDatePanel> {
                                     key: ValueKey('desktop-date-preset-$name'),
                                     onPressed: () {
                                       _quick(name);
-                                      if (widget.applyQuickSelection) {
+                                      if (widget.applyQuickSelection ||
+                                          widget.immediateSelection) {
                                         widget.onApply(_draft);
                                       }
                                     },
@@ -303,51 +352,60 @@ class _DesktopDatePanelState extends State<DesktopDatePanel> {
                                         desktopDay(DateTime.now()),
                                     firstDate: DateTime(1900),
                                     lastDate: DateTime(2200, 12, 31),
-                                    onDateChanged: (date) => setState(() {
-                                          if (!_pickingEnd) {
-                                            _draft = DateTimeRange(
-                                                start: date, end: date);
-                                            _start.text = desktopDate(date);
-                                            _end.text = desktopDate(date);
-                                            _pickingEnd = true;
-                                          } else {
-                                            final start =
-                                                parseDesktopDate(_start.text) ??
-                                                    date;
-                                            _start.text = desktopDate(
-                                                date.isBefore(start)
-                                                    ? date
-                                                    : start);
-                                            _end.text = desktopDate(
-                                                date.isBefore(start)
-                                                    ? start
-                                                    : date);
-                                            _draft = DateTimeRange(
-                                                start: parseDesktopDate(
-                                                    _start.text)!,
-                                                end: parseDesktopDate(
-                                                    _end.text)!);
-                                            _pickingEnd = false;
-                                          }
-                                        }))),
+                                    onDateChanged: (date) {
+                                      setState(() {
+                                        if (widget.immediateSelection ||
+                                            !_pickingEnd) {
+                                          _draft = DateTimeRange(
+                                              start: date, end: date);
+                                          _start.text = desktopDate(date);
+                                          _end.text = desktopDate(date);
+                                          _pickingEnd =
+                                              !widget.immediateSelection;
+                                        } else {
+                                          final start =
+                                              parseDesktopDate(_start.text) ??
+                                                  date;
+                                          _start.text = desktopDate(
+                                              date.isBefore(start)
+                                                  ? date
+                                                  : start);
+                                          _end.text = desktopDate(
+                                              date.isBefore(start)
+                                                  ? start
+                                                  : date);
+                                          _draft = DateTimeRange(
+                                              start: parseDesktopDate(
+                                                  _start.text)!,
+                                              end:
+                                                  parseDesktopDate(_end.text)!);
+                                          _pickingEnd = false;
+                                        }
+                                      });
+                                      if (widget.immediateSelection) {
+                                        widget.onApply(_draft);
+                                      }
+                                    })),
                             const SizedBox(height: 12),
-                            Wrap(
-                                alignment: WrapAlignment.end,
-                                spacing: 8,
-                                runSpacing: 8,
-                                children: [
-                                  TextButton(
-                                      onPressed: () {
-                                        setState(() => _set(widget.value));
-                                        widget.onCancel?.call();
-                                      },
-                                      child: const Text('取消')),
-                                  const SizedBox(width: 8),
-                                  FilledButton(
-                                      key: const ValueKey('desktop-date-apply'),
-                                      onPressed: _apply,
-                                      child: const Text('应用'))
-                                ]),
+                            if (!widget.immediateSelection)
+                              Wrap(
+                                  alignment: WrapAlignment.end,
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  children: [
+                                    TextButton(
+                                        onPressed: () {
+                                          setState(() => _set(widget.value));
+                                          widget.onCancel?.call();
+                                        },
+                                        child: const Text('取消')),
+                                    const SizedBox(width: 8),
+                                    FilledButton(
+                                        key: const ValueKey(
+                                            'desktop-date-apply'),
+                                        onPressed: _apply,
+                                        child: const Text('应用'))
+                                  ]),
                           ]))));
 }
 
@@ -361,11 +419,13 @@ class DesktopDateControl extends StatelessWidget {
       this.compact = true,
       this.label = '日期范围',
       this.createdDate,
+      this.immediateSelection = false,
       this.onDateBasisChanged});
   final DateTimeRange? value;
   final ValueChanged<DateTimeRange?> onChanged;
   final String label;
   final bool compact;
+  final bool immediateSelection;
   final bool? createdDate;
   final ValueChanged<bool>? onDateBasisChanged;
   final bool allowAll;
@@ -377,6 +437,7 @@ class DesktopDateControl extends StatelessWidget {
           value: value,
           title: label,
           compact: compact,
+          immediateSelection: immediateSelection,
           allowAll: allowAll,
           showInputs: false,
           createdDate: createdDate,

@@ -61,7 +61,7 @@ For Windows UI changes, additionally load and follow `.agents/skills/qrscan-desk
 - Do not repeatedly search for the Flutter SDK unless `C:\tools\flutter\bin\flutter.bat` is missing or fails.
 
 ## Release Workflow
-- After development work is complete and freshly verified, automatically increment the patch version, prepend an accurate `CHANGELOG.md` entry, commit the release metadata, and push `main` without asking again.
+- Finish all requested optimizations and fresh verification before one combined release. Use tool/bump_version.ps1: patch digits are 0–9; after 9 (or a legacy patch above 9), increment minor once and reset patch to 0. Examples: 4.7.9 → 4.8.0; legacy 4.7.72 → 4.8.0. Update CHANGELOG.md, synchronize Windows version, commit release metadata and push main without asking again.
 - Keep feature branches local: test and merge them into `main`, then push only `main`.
 - For a metadata-only version/changelog release step, do not repeat Flutter tests or analysis that already passed for the same commit.
 - Before committing, inspect the exact staged file list and exclude local runtime logs such as `flutter_*.log`.

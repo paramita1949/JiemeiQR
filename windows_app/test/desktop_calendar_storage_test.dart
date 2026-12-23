@@ -97,7 +97,14 @@ void main() {
       await t.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 20)));
       await t.pumpAndSettle();
-      text = await t.runAsync<String?>(() => store.read('calendar_panel'));
+      text = await t.runAsync<String?>(() async {
+        try {
+          return await store.read('calendar_panel');
+        } on FileSystemException {
+          // Windows can temporarily lock an atomic rename; retry actual bytes.
+          return null;
+        }
+      });
       if (text != null && (jsonDecode(text) as Map)['width'] == moved.width) {
         break;
       }

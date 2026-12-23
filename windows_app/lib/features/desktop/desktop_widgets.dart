@@ -808,16 +808,6 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
                                     _offset = 0;
                                     _watch();
                                   }))),
-                      DesktopDateControl(
-                          createdDate: _createdDate,
-                          onDateBasisChanged: (v) => _createdDate = v,
-                          value: _range,
-                          label: _createdDate ? '创建日期' : '运单日期',
-                          onChanged: (r) => setState(() {
-                                _range = r;
-                                _offset = 0;
-                                _watch();
-                              })),
                       if (_activeFilterCount > 0)
                         TextButton(
                             onPressed: _clearQuery, child: const Text('清空筛选')),
@@ -825,7 +815,7 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
             Expanded(
                 child: Padding(
                     padding: const EdgeInsets.fromLTRB(20, 0, 20, 0),
-                    child: _workArea())),
+                    child: _datedWorkArea())),
             Padding(
                 padding:
                     const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
@@ -853,6 +843,49 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
                               }))
                 ])),
           ]));
+
+  Widget _datedWorkArea() => LayoutBuilder(builder: (context, bounds) {
+        final calendar = Card(
+            key: const ValueKey('desktop-order-date-panel'),
+            margin: EdgeInsets.zero,
+            child: SingleChildScrollView(
+                child: DesktopDatePanel(
+                    value: _range,
+                    title: '订单日期',
+                    immediateSelection: true,
+                    showDayNavigation: true,
+                    createdDate: _createdDate,
+                    onDateBasisChanged: (v) => setState(() {
+                          _createdDate = v;
+                          _offset = 0;
+                          _watch();
+                        }),
+                    onApply: (r) => setState(() {
+                          _range = r;
+                          _offset = 0;
+                          _watch();
+                        }))));
+        if (bounds.maxWidth >= 1180) {
+          return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Expanded(child: _workArea()),
+            const SizedBox(width: 12),
+            SizedBox(width: 320, child: calendar),
+          ]);
+        }
+        return SingleChildScrollView(
+            child: SizedBox(
+                height: math.max(bounds.maxHeight, 1020),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                          width: math.min(320, bounds.maxWidth),
+                          height: 480,
+                          child: calendar),
+                      const SizedBox(height: 12),
+                      Expanded(child: _workArea()),
+                    ])));
+      });
 
   Widget _queryStrip(double width) => Container(
       key: const ValueKey('desktop-order-query-strip'),

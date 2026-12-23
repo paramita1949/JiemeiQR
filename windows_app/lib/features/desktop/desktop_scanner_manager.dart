@@ -304,6 +304,13 @@ class _DesktopScannerDropdownState extends State<DesktopScannerDropdown> {
             values.fold<double>(0, (width, v) => math.max(width, measure(v))) +
                 32;
         final selectionWidth = contentWidth.clamp(96.0, 272.0);
+        final managementWidth = math.max(
+            selectionWidth + 80,
+            editing != null
+                ? 248.0
+                : deleting != null
+                    ? 232.0
+                    : 176.0);
         final iconStyle = IconButton.styleFrom(
             minimumSize: const Size(40, 40),
             padding: const EdgeInsets.all(8),
@@ -315,7 +322,8 @@ class _DesktopScannerDropdownState extends State<DesktopScannerDropdown> {
                     borderRadius: BorderRadius.circular(12)))),
             menuChildren: [
               SizedBox(
-                  width: math.min(managing ? 320 : selectionWidth,
+                  key: const ValueKey('desktop-scanner-panel'),
+                  width: math.min(managing ? managementWidth : selectionWidth,
                       MediaQuery.sizeOf(context).width - 40),
                   child: Padding(
                       padding: const EdgeInsets.all(8),
@@ -379,8 +387,8 @@ class _DesktopScannerDropdownState extends State<DesktopScannerDropdown> {
                           Text(error!, style: TextStyle(color: colors.error)),
                         ConstrainedBox(
                             constraints: BoxConstraints(
-                                maxHeight: math.min(320,
-                                    MediaQuery.sizeOf(context).height * .4)),
+                                maxHeight: math.min(managing ? 400 : 320,
+                                    MediaQuery.sizeOf(context).height * (managing ? .6 : .4))),
                             child: SingleChildScrollView(
                                 primary: false,
                                 child: Column(
@@ -434,6 +442,7 @@ class _DesktopScannerDropdownState extends State<DesktopScannerDropdown> {
                                                   if (managing) ...[
                                                     IconButton(
                                                         tooltip: '编辑扫码枪 $value',
+                                                        style: iconStyle,
                                                         onPressed: busy
                                                             ? null
                                                             : () =>
@@ -448,6 +457,7 @@ class _DesktopScannerDropdownState extends State<DesktopScannerDropdown> {
                                                             size: 17)),
                                                     IconButton(
                                                         tooltip: '删除扫码枪 $value',
+                                                        style: iconStyle,
                                                         onPressed: busy
                                                             ? null
                                                             : () => setState(

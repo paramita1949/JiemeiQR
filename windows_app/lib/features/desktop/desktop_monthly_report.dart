@@ -406,8 +406,11 @@ class _MonthlyDateStripState extends State<_MonthlyDateStrip> {
                   Container(
                       key: ValueKey('monthly-column-separator-$i'),
                       width: widget.width,
+                      padding: widget.independent
+                          ? const EdgeInsets.only(right: 1) : null,
                       decoration: BoxDecoration(
-                          border: Border(
+                          border: widget.independent || widget.scrollbar
+                              ? null : Border(
                               right: BorderSide(
                                   color: Theme.of(context)
                                       .colorScheme
@@ -447,6 +450,9 @@ class _MonthlyDateStripState extends State<_MonthlyDateStrip> {
                     controller: controller,
                     thumbVisibility: true,
                     trackVisibility: true,
+                    thickness: 16,
+                    radius: const Radius.circular(8),
+                    interactive: true,
                     scrollbarOrientation: ScrollbarOrientation.bottom,
                     child: child)
                 : child));
@@ -1046,8 +1052,13 @@ class _DesktopMonthlyReportState extends State<DesktopMonthlyReport> {
                                 for (var d = 1; d <= count; d++)
                                   InkWell(
                                       key: ValueKey('monthly-cell-$id-$d'),
-                                      onTap: () => toggle(row.batchId, d),
-                                      child: Column(children: [
+                                      onTap: (row.days[d]?.boxes ?? 0) == 0 &&
+                                              (row.days[d]?.pieces ?? 0) == 0
+                                          ? null : () => toggle(row.batchId, d),
+                                      child: (row.days[d]?.boxes ?? 0) == 0 &&
+                                              (row.days[d]?.pieces ?? 0) == 0
+                                          ? SizedBox(height: height + 50 * scale)
+                                          : Column(children: [
                                         Padding(
                                             padding: const EdgeInsets.symmetric(
                                                 vertical: 5),
@@ -1111,7 +1122,7 @@ class _DesktopMonthlyReportState extends State<DesktopMonthlyReport> {
                   })),
       split(
           const SizedBox.shrink(),
-          strip([for (var d = 1; d <= count; d++) const SizedBox(height: 22)],
+          strip([for (var d = 1; d <= count; d++) const SizedBox(height: 32)],
               scrollbar: true),
           const SizedBox.shrink()),
     ]);
