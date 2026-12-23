@@ -165,7 +165,8 @@ class DesktopWorkspaceCollection extends ChangeNotifier {
               throw const FormatException('工作台内容格式错误');
             }
             final layout = await DesktopWorkspace.load(
-                store: _LayoutStore(jsonEncode(item['layout'])));
+                store: _LayoutStore(jsonEncode(item['layout']),
+                    persistent: store, workspaceId: item['id']));
             if (layout.warning != null) {
               throw const FormatException('工作台布局格式错误');
             }
@@ -205,7 +206,8 @@ class DesktopWorkspaceCollection extends ChangeNotifier {
               // B starts from the C template, not a copy of migrated C data.
               if (id == 'b') doc['layouts'] = {};
               final layout = await DesktopWorkspace.load(
-                  store: _LayoutStore(jsonEncode(doc)));
+                  store: _LayoutStore(jsonEncode(doc),
+                      persistent: store, workspaceId: id));
               if (layout.warning != null) {
                 throw const FormatException('旧布局格式错误');
               }
@@ -229,8 +231,11 @@ class DesktopWorkspaceCollection extends ChangeNotifier {
     if (result._entries.isEmpty) {
       final layout = initialC ??
           await DesktopWorkspace.load(
-              store: _LayoutStore(jsonEncode(
-                  {'schemaVersion': 2, 'preset': 'c', 'layouts': {}})));
+              store: _LayoutStore(
+                  jsonEncode(
+                      {'schemaVersion': 2, 'preset': 'c', 'layouts': {}}),
+                  persistent: store,
+                  workspaceId: 'c'));
       result._activeId = 'c';
       result._attach(
           DesktopWorkspaceEntry(id: 'c', title: '工作台', layout: layout));
@@ -343,11 +348,14 @@ class DesktopWorkspaceCollection extends ChangeNotifier {
     final id =
         'workspace-${DateTime.now().microsecondsSinceEpoch}-${_serial++}';
     final layout = await DesktopWorkspace.load(
-        store: _LayoutStore(jsonEncode({
-      'schemaVersion': 2,
-      'preset': 'c',
-      'layouts': empty ? {'c': []} : {},
-    })));
+        store: _LayoutStore(
+            jsonEncode({
+              'schemaVersion': 2,
+              'preset': 'c',
+              'layouts': empty ? {'c': []} : {},
+            }),
+            persistent: store,
+            workspaceId: id));
     final entry = DesktopWorkspaceEntry(id: id, title: value, layout: layout);
     try {
       await _write([..._entries, entry], activeId: id);
@@ -366,14 +374,17 @@ class DesktopWorkspaceCollection extends ChangeNotifier {
     final newId =
         'workspace-${DateTime.now().microsecondsSinceEpoch}-${_serial++}';
     final layout = await DesktopWorkspace.load(
-        store: _LayoutStore(jsonEncode({
-      'schemaVersion': 2,
-      'preset': source.layout.preset.name,
-      'layouts': {
-        source.layout.preset.name:
-            source.layout.widgets.map((e) => e.toJson()).toList(),
-      },
-    })));
+        store: _LayoutStore(
+            jsonEncode({
+              'schemaVersion': 2,
+              'preset': source.layout.preset.name,
+              'layouts': {
+                source.layout.preset.name:
+                    source.layout.widgets.map((e) => e.toJson()).toList(),
+              },
+            }),
+            persistent: store,
+            workspaceId: newId));
     final entry = DesktopWorkspaceEntry(
         id: newId, title: '${source.title} 副本', layout: layout);
     try {
@@ -434,11 +445,19 @@ class DesktopWorkspaceCollection extends ChangeNotifier {
 }
 
 class _LayoutStore implements DesktopPreferenceStore {
-  _LayoutStore(this.source);
+  _LayoutStore(this.source,
+      {required this.persistent, required this.workspaceId});
+  final DesktopPreferenceStore persistent;
+  final String workspaceId;
   final String source;
   @override
-  Future<String?> read(String name) async =>
-      name == 'workspace' ? source : null;
+  Future<String?> read(String name) async => name == 'workspace'
+      ? source
+      : await persistent.read('workspace-$workspaceId-$name');
   @override
-  Future<void> write(String name, String json) async {}
+  Future<void> write(String name, String json) async {
+    if (name != 'workspace') {
+      await persistent.write('workspace-$workspaceId-$name', json);
+    }
+  }
 }

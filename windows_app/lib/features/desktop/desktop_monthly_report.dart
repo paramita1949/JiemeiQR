@@ -258,14 +258,19 @@ class _MonthlyWheelPhysics extends ClampingScrollPhysics {
 }
 
 class _MonthlyColumnPhysics extends _MonthlyWheelPhysics {
-  const _MonthlyColumnPhysics(this.width, {super.parent});
+  const _MonthlyColumnPhysics(this.width, {this.canSettle, super.parent});
   final double width;
+  final bool Function()? canSettle;
   @override
   _MonthlyColumnPhysics applyTo(ScrollPhysics? ancestor) =>
-      _MonthlyColumnPhysics(width, parent: buildParent(ancestor));
+      _MonthlyColumnPhysics(width,
+          canSettle: canSettle, parent: buildParent(ancestor));
   @override
   Simulation? createBallisticSimulation(
       ScrollMetrics position, double velocity) {
+    // Linked jumpTo calls goBallistic(0). Followers must not start a competing
+    // snap animation and send their intermediate positions back to the driver.
+    if (canSettle?.call() == false) return null;
     final tolerance = toleranceFor(position);
     var page = position.pixels / width;
     if (velocity > tolerance.velocity) page += .5;
@@ -301,6 +306,7 @@ class _MonthlyDateStripState extends State<_MonthlyDateStrip> {
   late final ScrollController controller;
   Timer? settle;
   bool snapping = false;
+  bool pointerHeld = false;
   @override
   void initState() {
     super.initState();
@@ -324,6 +330,7 @@ class _MonthlyDateStripState extends State<_MonthlyDateStrip> {
     if (!mounted ||
         !controller.hasClients ||
         widget.group.updating ||
+        pointerHeld ||
         snapping) {
       return;
     }
@@ -391,7 +398,8 @@ class _MonthlyDateStripState extends State<_MonthlyDateStrip> {
           },
           child: SingleChildScrollView(
               controller: controller,
-              physics: _MonthlyColumnPhysics(widget.width),
+              physics: _MonthlyColumnPhysics(widget.width,
+                  canSettle: () => !widget.group.updating && !pointerHeld),
               scrollDirection: Axis.horizontal,
               child: Row(children: [
                 for (var i = 0; i < widget.children.length; i++)
@@ -411,22 +419,37 @@ class _MonthlyDateStripState extends State<_MonthlyDateStrip> {
                 if (tail > 0) SizedBox(width: tail),
               ])));
     });
-    return ScrollConfiguration(
-        behavior: ScrollConfiguration.of(context)
-            .copyWith(scrollbars: false, dragDevices: {
-          PointerDeviceKind.mouse,
-          PointerDeviceKind.touch,
-          PointerDeviceKind.trackpad,
-          PointerDeviceKind.stylus
-        }),
-        child: widget.scrollbar
-            ? Scrollbar(
-                controller: controller,
-                thumbVisibility: true,
-                trackVisibility: true,
-                scrollbarOrientation: ScrollbarOrientation.bottom,
-                child: child)
-            : child);
+    return Listener(
+        onPointerDown: (_) {
+          pointerHeld = true;
+          settle?.cancel();
+        },
+        onPointerUp: (_) {
+          pointerHeld = false;
+          settle?.cancel();
+          settle = Timer(const Duration(milliseconds: 120), snap);
+        },
+        onPointerCancel: (_) {
+          pointerHeld = false;
+          settle?.cancel();
+          settle = Timer(const Duration(milliseconds: 120), snap);
+        },
+        child: ScrollConfiguration(
+            behavior: ScrollConfiguration.of(context)
+                .copyWith(scrollbars: false, dragDevices: {
+              PointerDeviceKind.mouse,
+              PointerDeviceKind.touch,
+              PointerDeviceKind.trackpad,
+              PointerDeviceKind.stylus
+            }),
+            child: widget.scrollbar
+                ? Scrollbar(
+                    controller: controller,
+                    thumbVisibility: true,
+                    trackVisibility: true,
+                    scrollbarOrientation: ScrollbarOrientation.bottom,
+                    child: child)
+                : child));
   }
 }
 
