@@ -255,7 +255,7 @@ void main() {
     });
   }
   testWidgets(
-      'transaction: monthly date cells share column centers with separators and blanks',
+      'transaction: monthly cells start aligned and product row scroll remains local',
       (t) async {
     viewport(t, 1366);
     final db = AppDatabase.forTesting(NativeDatabase.memory());
@@ -278,12 +278,12 @@ void main() {
     expect(key('monthly-column-separator-3').evaluate().length, greaterThan(2));
     await t.drag(key('monthly-cell-1-4'), const Offset(-200, 0));
     await t.pumpAndSettle();
-    expect(t.getCenter(key('monthly-day-4')).dx,
-        closeTo(t.getCenter(key('monthly-cell-1-4')).dx, .1));
-    expect(find.byType(Scrollbar), findsOneWidget);
+    expect(t.getCenter(key('monthly-day-4')).dx, h.center.dx);
+    expect(t.getCenter(key('monthly-cell-1-4')).dx, lessThan(cell.center.dx - 100));
+    expect(find.byType(Scrollbar), findsNothing);
     expect(t.takeException(), isNull);
     print(
-        'MONTHLY_CELL_CENTERS=true; COLUMN_SEPARATORS=true; BLANKS_EMPTY=true; ONE_SCROLLBAR=true');
+        'MONTHLY_CELL_CENTERS=true; COLUMN_SEPARATORS=true; BLANKS_EMPTY=true; ROW_LOCAL=true; NO_SCROLLBAR=true');
     await captureDesktopUi(t, 'refinement-monthly-grid');
     await close(t);
   });

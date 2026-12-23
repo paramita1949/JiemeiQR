@@ -238,7 +238,7 @@ void main() {
       await unmount(t);
     });
   }
-  testWidgets('shared dates and single scrollbar synchronization', (t) async {
+  testWidgets('product scroll stays local and daily totals move all strips', (t) async {
     final (_, batch) = await mount(t);
     final identity = find.byKey(ValueKey('monthly-identity-$batch'));
     final before = t.getRect(identity);
@@ -251,9 +251,9 @@ void main() {
     await t.drag(cell, const Offset(-320, 0));
     await t.pumpAndSettle();
     final delta = t.getTopLeft(header).dx - hx;
-    expect(delta, lessThan(-100));
+    expect(delta, 0);
     expect(t.getTopLeft(cell).dx - cx, lessThan(-100));
-    expect(t.getTopLeft(footer).dx - fx, closeTo(delta, 1));
+    expect(t.getTopLeft(footer).dx - fx, 0);
     expect(t.getTopLeft(footer).dy, lessThan(t.getTopLeft(identity).dy));
     await t.drag(find.byKey(const ValueKey('monthly-day-total-5')),
         const Offset(-320, 0));
@@ -262,7 +262,7 @@ void main() {
     expect(
         t.getTopLeft(footer).dx - fx, closeTo(t.getTopLeft(header).dx - hx, 1));
     expect(t.getRect(identity), before);
-    print('ROW_SYNC=true;GLOBAL_SYNC=true;PINNED_IDENTITY=true');
+    print('ROW_LOCAL=true;GLOBAL_SYNC=true;PINNED_IDENTITY=true');
     await t.tap(identity);
     await t.pumpAndSettle();
     expect(t.getTopLeft(header).dx - hx, lessThan(-100));

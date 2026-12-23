@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:qrscan_windows/shared/widgets/batch_identity.dart';
 import 'package:qrscan_windows/shared/widgets/desktop_notice.dart';
 import 'package:drift/drift.dart' hide Column;
@@ -88,6 +89,7 @@ class DesktopDailyReport extends StatefulWidget {
 class _DesktopDailyReportState extends State<DesktopDailyReport> {
   late Stream<List<DesktopDailyReportRow>> _stream;
   String? _selectedRow;
+  double _codeWidth = 64, _boxesWidth = 56;
   @override
   void initState() {
     super.initState();
@@ -128,6 +130,37 @@ class _DesktopDailyReportState extends State<DesktopDailyReport> {
         final rows = ready ? s.data! : const <DesktopDailyReportRow>[];
         final total = rows.fold<int>(0, (n, r) => n + r.boxes);
         final colors = Theme.of(context).colorScheme;
+        double measure(String value, TextStyle style) {
+          final painter = TextPainter(
+              text: TextSpan(text: value, style: style),
+              textDirection: Directionality.of(context),
+              textScaler: MediaQuery.textScalerOf(context))
+            ..layout();
+          final width = painter.width;
+          painter.dispose();
+          return width;
+        }
+
+        _codeWidth = rows.fold<double>(
+            measure('产品号', const TextStyle(fontSize: 14)) + 8,
+            (width, row) => math.max(
+                width,
+                measure(
+                        row.productCode,
+                        const TextStyle(
+                            fontFamily: 'Consolas',
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700)) +
+                    8));
+        _boxesWidth = rows.fold<double>(
+            measure('箱数', const TextStyle(fontSize: 14)) + 8,
+            (width, row) => math.max(
+                width,
+                measure(
+                        row.boxes.toString(),
+                        const TextStyle(
+                            fontSize: 20, fontWeight: FontWeight.w700)) +
+                    8));
         return Column(key: const ValueKey('desktop-daily-report'), children: [
           Padding(
               padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -174,7 +207,7 @@ class _DesktopDailyReportState extends State<DesktopDailyReport> {
                   Text('批号', style: TextStyle(color: colors.onSurfaceVariant)),
                   Text('箱数',
                       style: TextStyle(color: colors.onSurfaceVariant),
-                      textAlign: TextAlign.right))),
+                      textAlign: TextAlign.center))),
           const Divider(height: 1),
           Expanded(
               child: s.hasError
@@ -254,7 +287,7 @@ class _DesktopDailyReportState extends State<DesktopDailyReport> {
                                                                     .onSurfaceVariant)),
                                                     ]),
                                                 Text('${r.boxes}',
-                                                    textAlign: TextAlign.right,
+                                                    textAlign: TextAlign.center,
                                                     style: TextStyle(
                                                         fontSize: 20,
                                                         fontWeight:
@@ -279,12 +312,17 @@ class _DesktopDailyReportState extends State<DesktopDailyReport> {
               ])),
         ]);
       });
-  Widget _columns(Widget code, Widget batch, Widget boxes) =>
-      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Expanded(flex: 3, child: code),
-        const SizedBox(width: 8),
-        Expanded(flex: 5, child: batch),
-        const SizedBox(width: 8),
-        Expanded(flex: 2, child: boxes),
-      ]);
+  Widget _columns(Widget code, Widget batch, Widget boxes) => LayoutBuilder(
+      builder: (context, bounds) =>
+          Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+            SizedBox(
+                width: math.min(_codeWidth, bounds.maxWidth * .33),
+                child: code),
+            const SizedBox(width: 8),
+            Expanded(child: batch),
+            const SizedBox(width: 8),
+            SizedBox(
+                width: math.min(_boxesWidth, bounds.maxWidth * .3),
+                child: Align(alignment: Alignment.center, child: boxes)),
+          ]));
 }

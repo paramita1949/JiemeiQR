@@ -124,7 +124,7 @@ void main() {
           '7 箱');
       await captureDesktopUi(t, 'daily-drilldown-$custom');
       await t.tap(find.descendant(
-          of: find.byKey(const ValueKey('desktop-daily-expanded-report')),
+          of: card,
           matching: find.text('BATCH-A')));
       await t.pumpAndSettle();
       expect(
@@ -142,7 +142,7 @@ void main() {
               .data,
           '10 箱');
       await t.tap(find.descendant(
-          of: find.byKey(const ValueKey('desktop-daily-expanded-report')),
+          of: card,
           matching: find.text('BATCH-A')));
       await t.pumpAndSettle();
       task.dateRange =

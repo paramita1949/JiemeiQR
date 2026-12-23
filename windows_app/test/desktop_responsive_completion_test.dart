@@ -221,10 +221,8 @@ void main() {
                   onOpenModule: (_) {},
                   onNewOrder: () {})))));
       await t.pumpAndSettle();
-      await t.tap(find.byKey(const ValueKey('desktop-daily-expand')));
-      await t.pumpAndSettle();
       await t.tap(find.descendant(
-          of: find.byKey(const ValueKey('desktop-daily-expanded-report')),
+          of: find.byKey(const ValueKey('canvas-card-daily-report')),
           matching: find.text('5')));
       await t.pumpAndSettle();
       final source = find.byKey(const ValueKey('desktop-daily-source-orders'));
@@ -232,12 +230,8 @@ void main() {
       expect(t.getSize(source).width, lessThanOrEqualTo(640));
       expect(find.text('WB-123'), findsOneWidget);
       expect(find.text('5 箱'), findsWidgets);
-      if (width < 848) {
-        expect(
-            find.byKey(const ValueKey('desktop-daily-list')), findsOneWidget);
-        await t.tap(find.byKey(const ValueKey('desktop-daily-list')));
-        await t.pumpAndSettle();
-      }
+      expect(find.byKey(const ValueKey('canvas-card-daily-report')).hitTestable(), findsOneWidget);
+      expect(find.text('返回工作台'), findsNothing);
       await captureDesktopUi(t, 'daily-compact-$width');
       expect(t.takeException(), isNull);
       print(

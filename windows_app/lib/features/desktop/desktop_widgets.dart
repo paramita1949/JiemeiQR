@@ -58,6 +58,9 @@ class DesktopDashboard extends StatefulWidget {
 
 class _DesktopDashboardState extends State<DesktopDashboard> {
   bool _dailyExpanded = false;
+  final _dailyAnchor = GlobalKey();
+  final _dashboardSurface = GlobalKey();
+  Rect? _dailyAnchorRect;
   String? _dailyCode, _dailyBatch, _dailyDateBatch;
   int? _dailyOrder;
   int? _monthlyOrder;
@@ -151,107 +154,143 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
                       icon: const Icon(Icons.refresh))
                 ])),
         Expanded(
-            child: Stack(children: [
-          Offstage(
-              offstage: _dailyExpanded || _monthlyOrder != null,
-              child: DesktopCanvas(
-                  compactCards: true,
-                  contentRevision: (
-                    widget.database,
-                    widget.refreshToken,
-                    _liveRevision,
-                    _range,
-                    widget.taskContext?.selectedOrderId
-                  ),
-                  workspace: widget.workspace,
-                  componentTitles: {
-                    'daily-report':
-                        _range!.start == _range!.end ? '出库日报' : '出库汇总',
-                  },
-                  componentBuilder: (config) {
-                    if ([
-                      'order-workbench',
-                      'daily-report',
-                      'monthly-report',
-                      'order-trend',
-                      'month-total',
-                      'flow-trend'
-                    ].contains(config.type)) {
-                      return _body(config);
-                    }
-                    return SingleChildScrollView(child: _body(config));
-                  })),
-          if (_dailyExpanded) Positioned.fill(child: _dailyView()),
-          if (_monthlyOrder != null)
-            Positioned.fill(
-                child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(children: [
-                      Align(
-                          alignment: Alignment.centerLeft,
-                          child: TextButton.icon(
-                              key: const ValueKey('monthly-order-back'),
-                              onPressed: () =>
-                                  setState(() => _monthlyOrder = null),
-                              icon: const Icon(Icons.arrow_back),
-                              label: const Text('返回出库月报'))),
-                      Expanded(
-                          child: DesktopOrderDetail(
-                              database: widget.database,
-                              orderId: _monthlyOrder!,
-                              onFinished: (_) => setState(() {})))
+            child: LayoutBuilder(
+                builder: (context, bounds) =>
+                    Stack(key: _dashboardSurface, children: [
+                      Offstage(
+                          offstage: _monthlyOrder != null,
+                          child: DesktopCanvas(
+                              compactCards: true,
+                              contentRevision: (
+                                widget.database,
+                                widget.refreshToken,
+                                _liveRevision,
+                                _range,
+                                widget.taskContext?.selectedOrderId
+                              ),
+                              workspace: widget.workspace,
+                              componentTitles: {
+                                'daily-report': _range!.start == _range!.end
+                                    ? '出库日报'
+                                    : '出库汇总',
+                              },
+                              componentBuilder: (config) {
+                                if ([
+                                  'order-workbench',
+                                  'daily-report',
+                                  'monthly-report',
+                                  'order-trend',
+                                  'month-total',
+                                  'flow-trend'
+                                ].contains(config.type)) {
+                                  return _body(config);
+                                }
+                                return SingleChildScrollView(
+                                    child: _body(config));
+                              })),
+                      if (_dailyExpanded) _positionDailyPanel(bounds),
+                      if (_monthlyOrder != null)
+                        Positioned.fill(
+                            child: Padding(
+                                padding: const EdgeInsets.all(16),
+                                child: Column(children: [
+                                  Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: TextButton.icon(
+                                          key: const ValueKey(
+                                              'monthly-order-back'),
+                                          onPressed: () => setState(
+                                              () => _monthlyOrder = null),
+                                          icon: const Icon(Icons.arrow_back),
+                                          label: const Text('返回出库月报'))),
+                                  Expanded(
+                                      child: DesktopOrderDetail(
+                                          database: widget.database,
+                                          orderId: _monthlyOrder!,
+                                          onFinished: (_) => setState(() {})))
+                                ])))
                     ])))
-        ]))
       ]);
 
-  void _selectDaily(DesktopDailyReportRow row, bool batchOnly) => setState(() {
-        _dailyExpanded = true;
-        _dailyOrder = null;
-        _dailyCode = row.productCode;
-        _dailyBatch = batchOnly ? row.actualBatch : null;
-        _dailyDateBatch = batchOnly ? row.dateBatch : null;
-      });
+  void _measureDailyAnchor() {
+    final anchor = _dailyAnchor.currentContext?.findRenderObject();
+    final surface = _dashboardSurface.currentContext?.findRenderObject();
+    if (anchor is RenderBox && surface is RenderBox && anchor.hasSize) {
+      _dailyAnchorRect =
+          anchor.localToGlobal(Offset.zero, ancestor: surface) & anchor.size;
+    }
+  }
 
-  Widget _dailyView() => Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(children: [
-        Row(children: [
-          TextButton.icon(
-              key: const ValueKey('desktop-daily-back'),
-              onPressed: () => setState(() {
-                    if (_dailyOrder != null) {
-                      _dailyOrder = null;
-                    } else {
-                      _dailyExpanded = false;
-                    }
-                  }),
-              icon: const Icon(Icons.arrow_back, size: 18),
-              label: Text(_dailyOrder == null ? '返回工作台' : '返回日报')),
-          const SizedBox(width: 12),
-          const Text('出库日报 · 订单来源')
-        ]),
-        const SizedBox(height: 8),
-        Expanded(
-            child: _dailyOrder != null
-                ? DesktopOrderDetail(
-                    database: widget.database,
-                    orderId: _dailyOrder!,
-                    onFinished: (_) => setState(() {}))
-                : LayoutBuilder(builder: (context, bounds) {
-                    final report = Card(
-                        key: const ValueKey('desktop-daily-expanded-report'),
-                        margin: EdgeInsets.zero,
-                        child: DesktopDailyReport(
+  Widget _positionDailyPanel(BoxConstraints bounds) {
+    final anchor = _dailyAnchorRect ?? const Rect.fromLTWH(16, 0, 320, 0);
+    final rightSpace = bounds.maxWidth - anchor.right - 20;
+    final leftSpace = anchor.left - 20;
+    final onRight = rightSpace >= 320 || leftSpace < 320;
+    final space = onRight ? rightSpace : leftSpace;
+    final width = math
+        .min(560.0, math.max(320.0, space))
+        .clamp(0.0, math.max(0.0, bounds.maxWidth - 16))
+        .toDouble();
+    final left = (onRight ? anchor.right + 12 : anchor.left - width - 12)
+        .clamp(8.0, math.max(8.0, bounds.maxWidth - width - 8))
+        .toDouble();
+    return Positioned(
+        left: left, top: 8, bottom: 8, width: width, child: _dailyView());
+  }
+
+  void _selectDaily(DesktopDailyReportRow row, bool batchOnly) {
+    _measureDailyAnchor();
+    setState(() {
+      _dailyExpanded = true;
+      _dailyOrder = null;
+      _dailyCode = row.productCode;
+      _dailyBatch = batchOnly ? row.actualBatch : null;
+      _dailyDateBatch = batchOnly ? row.dateBatch : null;
+    });
+  }
+
+  Widget _dailyView() => Material(
+      key: const ValueKey('desktop-daily-right-panel'),
+      elevation: 8,
+      borderRadius: BorderRadius.circular(12),
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(children: [
+            Row(children: [
+              Expanded(
+                  child: Text(_dailyOrder == null ? '出库订单来源' : '订单详情',
+                      style: Theme.of(context).textTheme.titleMedium)),
+              if (_dailyOrder != null)
+                IconButton(
+                    tooltip: '返回订单来源',
+                    onPressed: () => setState(() => _dailyOrder = null),
+                    icon: const Icon(Icons.arrow_back, size: 18)),
+              IconButton(
+                  key: const ValueKey('desktop-daily-back'),
+                  tooltip: '关闭日报详情',
+                  onPressed: () => setState(() {
+                        _dailyExpanded = false;
+                        _dailyOrder = null;
+                      }),
+                  icon: const Icon(Icons.close, size: 18)),
+            ]),
+            const Divider(height: 16),
+            Expanded(
+                child: _dailyOrder != null
+                    ? DesktopOrderDetail(
+                        database: widget.database,
+                        orderId: _dailyOrder!,
+                        onFinished: (_) => setState(() {}))
+                    : _dailyCode == null
+                        ? DesktopDailyReport(
+                            key:
+                                const ValueKey('desktop-daily-expanded-report'),
                             database: widget.database,
                             date: _range!.end,
                             range: _range,
                             onDateChanged: (_) {},
-                            selectedIdentity: _dailyBatch == null
-                                ? ''
-                                : '$_dailyCode|$_dailyBatch|$_dailyDateBatch',
-                            onSelect: _selectDaily));
-                    final details = _dailyCode == null
-                        ? const SizedBox.shrink()
+                            onSelect: _selectDaily)
                         : DesktopDailyOrders(
                             database: widget.database,
                             range: _range!,
@@ -263,45 +302,8 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
                                   _dailyDateBatch = null;
                                 }),
                             onOpenOrder: (id) =>
-                                setState(() => _dailyOrder = id));
-                    if (bounds.maxWidth >= 816) {
-                      return Align(
-                          alignment: Alignment.topLeft,
-                          child: SizedBox(
-                              width:
-                                  bounds.maxWidth > 976 ? 976 : bounds.maxWidth,
-                              child: Row(children: [
-                                SizedBox(width: 320, child: report),
-                                const SizedBox(width: 16),
-                                Expanded(child: details)
-                              ])));
-                    }
-                    return Align(
-                        alignment: Alignment.topLeft,
-                        child: SizedBox(
-                            width: bounds.maxWidth.clamp(0, 640),
-                            child: Column(children: [
-                              if (_dailyCode != null)
-                                Align(
-                                    alignment: Alignment.centerLeft,
-                                    child: TextButton.icon(
-                                        key: const ValueKey(
-                                            'desktop-daily-list'),
-                                        onPressed: () => setState(() {
-                                              _dailyCode = null;
-                                              _dailyBatch = null;
-                                              _dailyDateBatch = null;
-                                            }),
-                                        icon: const Icon(
-                                            Icons.view_list_outlined),
-                                        label: const Text('日报列表'))),
-                              Expanded(
-                                  child: IndexedStack(
-                                      index: _dailyCode == null ? 0 : 1,
-                                      children: [report, details]))
-                            ])));
-                  }))
-      ]));
+                                setState(() => _dailyOrder = id)))
+          ])));
 
   void _open(String module, String source) {
     widget.workspace.selectedComponentId = source;
@@ -418,8 +420,15 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
             });
       case 'daily-report':
         return DesktopDailyReport(
+            key: _dailyAnchor,
+            selectedIdentity: _dailyBatch == null
+                ? ''
+                : '$_dailyCode|$_dailyBatch|$_dailyDateBatch',
             onSelect: _selectDaily,
-            onExpand: () => setState(() => _dailyExpanded = true),
+            onExpand: () {
+              _measureDailyAnchor();
+              setState(() => _dailyExpanded = true);
+            },
             database: widget.database,
             date: _range!.end,
             range: _range,
@@ -1202,7 +1211,10 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
                                             fontSize: 17,
                                             fontWeight: FontWeight.w600))),
                                 if (row.urgent)
-                                  Text('紧急', style: TextStyle(color: Colors.red.shade700, fontWeight: FontWeight.w600)),
+                                  Text('紧急',
+                                      style: TextStyle(
+                                          color: Colors.red.shade700,
+                                          fontWeight: FontWeight.w600)),
                               ]),
                               const SizedBox(height: 6),
                               Text('创建 ${_createdText(row.createdAt)}',

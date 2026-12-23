@@ -56,7 +56,7 @@ void main() {
           if (width == 800 && height == 600 && scale == 1) {
             await captureDesktopUi(t, 'scanner-selection');
           }
-          expect(rect.width, 240);
+          expect(rect.width, inInclusiveRange(112, 152));
           expect(rect.left, greaterThanOrEqualTo(0));
           expect(rect.right, lessThanOrEqualTo(width));
           expect(rect.bottom, lessThanOrEqualTo(height));
@@ -103,7 +103,7 @@ void main() {
           print('SCANNER manage=320 resizeDraft=preserved noOverflow=true');
           await t.tap(find.byTooltip('完成管理'));
           await t.pumpAndSettle();
-          expect(t.getSize(panel()).width, 240);
+          expect(t.getSize(panel()).width, inInclusiveRange(112, 152));
           await t.sendKeyEvent(LogicalKeyboardKey.escape);
           await t.pumpAndSettle();
           expect(panel(), findsNothing);

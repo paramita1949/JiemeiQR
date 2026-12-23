@@ -288,6 +288,27 @@ class _DesktopScannerDropdownState extends State<DesktopScannerDropdown> {
           if (widget.selected.isNotEmpty) widget.selected
         }.toList();
         final colors = Theme.of(context).colorScheme;
+        final textStyle = Theme.of(context).textTheme.labelLarge!;
+        double measure(String text) {
+          final painter = TextPainter(
+              text: TextSpan(text: text, style: textStyle),
+              textDirection: Directionality.of(context),
+              textScaler: MediaQuery.textScalerOf(context))
+            ..layout();
+          final width = painter.width;
+          painter.dispose();
+          return width;
+        }
+
+        final contentWidth = math.max(
+            measure('扫码枪') + 64,
+            values.fold<double>(0, (width, v) => math.max(width, measure(v))) +
+                32);
+        final selectionWidth = contentWidth.clamp(112.0, 272.0);
+        final iconStyle = IconButton.styleFrom(
+            minimumSize: const Size(40, 40),
+            padding: const EdgeInsets.all(8),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap);
         return MenuAnchor(
             controller: menu,
             style: MenuStyle(
@@ -295,10 +316,10 @@ class _DesktopScannerDropdownState extends State<DesktopScannerDropdown> {
                     borderRadius: BorderRadius.circular(12)))),
             menuChildren: [
               SizedBox(
-                  width: math.min(managing ? 320 : 240,
+                  width: math.min(managing ? 320 : selectionWidth,
                       MediaQuery.sizeOf(context).width - 40),
                   child: Padding(
-                      padding: const EdgeInsets.all(12),
+                      padding: const EdgeInsets.all(8),
                       child: Column(mainAxisSize: MainAxisSize.min, children: [
                         Row(children: [
                           const Expanded(
@@ -318,6 +339,7 @@ class _DesktopScannerDropdownState extends State<DesktopScannerDropdown> {
                                 icon: const Icon(Icons.add, size: 18)),
                           IconButton(
                               tooltip: '关闭扫码枪面板',
+                              style: iconStyle,
                               onPressed: menu.close,
                               icon: const Icon(Icons.close, size: 18))
                         ]),
@@ -380,7 +402,7 @@ class _DesktopScannerDropdownState extends State<DesktopScannerDropdown> {
                                               Row(
                                                 children: [
                                                   Expanded(
-                                                      child: TextButton.icon(
+                                                      child: TextButton(
                                                           key: ValueKey(
                                                               'desktop-scanner-option-$value'),
                                                           onPressed: busy
@@ -395,26 +417,28 @@ class _DesktopScannerDropdownState extends State<DesktopScannerDropdown> {
                                                               alignment: Alignment
                                                                   .centerLeft,
                                                               foregroundColor:
-                                                                  widget.selected ==
-                                                                          value
+                                                                  widget.selected == value
                                                                       ? colors
                                                                           .primary
                                                                       : colors
-                                                                          .onSurface),
-                                                          icon: Icon(
-                                                              widget.selected ==
-                                                                      value
-                                                                  ? Icons
-                                                                      .check_circle_outline
-                                                                  : Icons
-                                                                      .qr_code_scanner,
-                                                              size: 18),
-                                                          label: Tooltip(
+                                                                          .onSurface,
+                                                              backgroundColor:
+                                                                  widget.selected == value
+                                                                      ? colors
+                                                                          .primaryContainer
+                                                                      : null,
+                                                              minimumSize: const Size(
+                                                                  0, 32),
+                                                              padding: const EdgeInsets.symmetric(
+                                                                  horizontal:
+                                                                      8)),
+                                                          child: Tooltip(
                                                               message: value,
                                                               child: Text(value,
+                                                                  semanticsLabel: widget.selected == value ? '$value, 已选择' : value,
+                                                                  style: TextStyle(fontWeight: widget.selected == value ? FontWeight.w700 : FontWeight.w500),
                                                                   maxLines: 1,
-                                                                  overflow: TextOverflow
-                                                                      .ellipsis)))),
+                                                                  overflow: TextOverflow.ellipsis)))),
                                                   if (managing) ...[
                                                     IconButton(
                                                         tooltip: '编辑扫码枪 $value',
@@ -482,16 +506,18 @@ class _DesktopScannerDropdownState extends State<DesktopScannerDropdown> {
                         Row(children: [
                           IconButton(
                               tooltip: '清除选择',
+                              style: iconStyle,
                               onPressed: busy
                                   ? null
                                   : () {
                                       widget.onChanged('');
                                       menu.close();
                                     },
-                              icon: const Icon(Icons.clear_all, size: 20)),
+                              icon: const Icon(Icons.restart_alt, size: 20)),
                           const Spacer(),
                           IconButton(
                               tooltip: managing ? '完成管理' : '管理扫码枪',
+                              style: iconStyle,
                               onPressed: busy
                                   ? null
                                   : () => setState(() {
@@ -499,7 +525,8 @@ class _DesktopScannerDropdownState extends State<DesktopScannerDropdown> {
                                         editing = null;
                                         deleting = null;
                                       }),
-                              icon: Icon(managing ? Icons.check : Icons.tune,
+                              icon: Icon(
+                                  managing ? Icons.check : Icons.edit_outlined,
                                   size: 20))
                         ]),
                       ])))

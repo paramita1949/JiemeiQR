@@ -118,18 +118,20 @@ Stream<List<MonthlyBatchRow>> watchDesktopMonthlyReport(
       });
 }
 
-/// Date strips share an offset; identities and monthly totals stay fixed.
+/// Summary drags move the table; product strips keep their own local offsets.
 class _MonthlyScrollGroup {
   final controllers = <ScrollController>{};
   double offset = 0;
   bool updating = false;
   void update(ScrollController source) {
     if (updating || !source.hasClients) return;
+    final delta = source.offset - offset;
     offset = source.offset;
     updating = true;
     for (final controller in controllers) {
       if (controller != source && controller.hasClients) {
-        controller.jumpTo(offset.clamp(0, controller.position.maxScrollExtent));
+        controller.jumpTo((controller.offset + delta)
+            .clamp(0, controller.position.maxScrollExtent));
       }
     }
     updating = false;
@@ -171,7 +173,7 @@ class _MonthlyDateStripState extends State<_MonthlyDateStrip> {
     controller = ScrollController(initialScrollOffset: widget.group.offset);
     widget.group.controllers.add(controller);
     controller.addListener(() {
-      widget.group.update(controller);
+      if (!widget.independent) widget.group.update(controller);
     });
   }
 
@@ -197,9 +199,9 @@ class _MonthlyDateStripState extends State<_MonthlyDateStrip> {
                         right: BorderSide(
                             color: Theme.of(context)
                                 .colorScheme
-                                .outlineVariant
-                                .withValues(alpha: .6),
-                            width: .5))),
+                                .outline
+                                .withValues(alpha: .85),
+                            width: 1))),
                 child: Center(heightFactor: 1, child: widget.children[i]))
         ]));
     return ScrollConfiguration(
@@ -462,9 +464,11 @@ class _DesktopMonthlyReportState extends State<DesktopMonthlyReport> {
                   decoration: BoxDecoration(
                       border: Border(
                           left: BorderSide(
-                              color:
-                                  Theme.of(context).colorScheme.outlineVariant,
-                              width: .5))),
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .outline
+                                  .withValues(alpha: .85),
+                              width: 1))),
                   child: total)
             ]),
             dates
@@ -475,8 +479,11 @@ class _DesktopMonthlyReportState extends State<DesktopMonthlyReport> {
                 decoration: BoxDecoration(
                     border: Border(
                         right: BorderSide(
-                            color: Theme.of(context).colorScheme.outlineVariant,
-                            width: .5))),
+                            color: Theme.of(context)
+                                .colorScheme
+                                .outline
+                                .withValues(alpha: .85),
+                            width: 1))),
                 child: identity),
             Expanded(child: dates),
             Container(
@@ -484,8 +491,11 @@ class _DesktopMonthlyReportState extends State<DesktopMonthlyReport> {
                 decoration: BoxDecoration(
                     border: Border(
                         left: BorderSide(
-                            color: Theme.of(context).colorScheme.outlineVariant,
-                            width: .5))),
+                            color: Theme.of(context)
+                                .colorScheme
+                                .outline
+                                .withValues(alpha: .85),
+                            width: 1))),
                 child: total)
           ]);
     Widget quantity(MonthlyQuantity value,
@@ -588,14 +598,29 @@ class _DesktopMonthlyReportState extends State<DesktopMonthlyReport> {
                                   InkWell(
                                       key: ValueKey('monthly-cell-$id-$d'),
                                       onTap: () => toggle(row.batchId, d),
-                                      child: SizedBox(
+                                      child: Container(
+                                          key:
+                                              ValueKey('monthly-filled-$id-$d'),
+                                          width: double.infinity,
                                           height: height,
+                                          decoration: BoxDecoration(
+                                              color: (row.days[d]?.boxes ?? 0) == 0 && (row.days[d]?.pieces ?? 0) == 0
+                                                  ? null
+                                                  : Theme.of(context)
+                                                      .colorScheme
+                                                      .primaryContainer
+                                                      .withValues(alpha: .65)),
                                           child: Center(
-                                              child: quantity(
-                                                  row.days[d] ??
-                                                      MonthlyQuantity.zero,
-                                                  emptyDash: true))))
-                              ]),
+                                              child: DefaultTextStyle.merge(
+                                                  style: TextStyle(
+                                                      fontWeight: (row.days[d]?.boxes ?? 0) == 0 && (row.days[d]?.pieces ?? 0) == 0
+                                                          ? FontWeight.normal
+                                                          : FontWeight.w600,
+                                                      color: Theme.of(context)
+                                                          .colorScheme
+                                                          .onSurface),
+                                                  child: quantity(row.days[d] ?? MonthlyQuantity.zero, emptyDash: true)))))
+                              ], independent: true),
                               InkWell(
                                   key: ValueKey('monthly-row-total-$id'),
                                   onTap: () => toggle(row.batchId, null),
@@ -604,15 +629,15 @@ class _DesktopMonthlyReportState extends State<DesktopMonthlyReport> {
                                       child: Center(
                                           child: quantity(row.total)))))),
                       if (open) details(row, day, bounds.maxWidth),
-                      const Divider(height: 1),
+                      Divider(
+                          height: 1,
+                          thickness: 1,
+                          color: Theme.of(context)
+                              .colorScheme
+                              .outline
+                              .withValues(alpha: .85)),
                     ]);
                   })),
-      split(
-          const SizedBox.shrink(),
-          strip([
-            for (var day = 1; day <= count; day++) const SizedBox(height: 20)
-          ], scrollbar: true),
-          const SizedBox.shrink()),
     ]);
     final minimumHeight = (compact ? 440 : 300) * scale;
     if (bounds.maxHeight < minimumHeight) {

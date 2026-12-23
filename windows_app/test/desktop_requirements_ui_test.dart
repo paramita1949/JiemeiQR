@@ -307,7 +307,7 @@ void main() {
     await t.pumpAndSettle();
   });
   testWidgets(
-      'monthly headers tooltip alignment top totals and shared dates',
+      'monthly headers top totals and independently scrollable product rows',
       (t) async {
     t.view.physicalSize = const Size(1366, 900);
     t.view.devicePixelRatio = 1;
@@ -348,10 +348,10 @@ void main() {
     await t.drag(
         find.byKey(ValueKey('monthly-cell-$id-1')), const Offset(-350, 0));
     await t.pumpAndSettle();
-    expect(t.getTopLeft(header).dx, lessThan(hx - 100));
-    expect(t.getTopLeft(other).dx, lessThan(ox - 100));
+    expect(t.getTopLeft(header).dx, hx);
+    expect(t.getTopLeft(other).dx, ox);
     expect(t.getRect(identity), before);
-    expect(find.byType(Scrollbar), findsWidgets);
+    expect(find.byType(Scrollbar), findsNothing);
     expect(t.takeException(), isNull);
     await captureDesktopUi(t, 'requirements-monthly-pinned-row');
     await t.pumpWidget(const SizedBox());
