@@ -479,7 +479,7 @@ class _MonthlyDateStripState extends State<_MonthlyDateStrip> {
                     controller: controller,
                     thumbVisibility: true,
                     trackVisibility: true,
-                    thickness: 20,
+                    thickness: 18,
                     radius: const Radius.circular(8),
                     interactive: true,
                     scrollbarOrientation: ScrollbarOrientation.bottom,

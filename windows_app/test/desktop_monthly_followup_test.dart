@@ -82,7 +82,7 @@ void main() {
         w.scrollbarOrientation == ScrollbarOrientation.bottom));
     print(
         'ROW_HEIGHT=88;DATE_HEIGHT=${date.constraints?.maxHeight};THUMB=${bar.thickness}');
-    expect(bar.thickness, 20);
+    expect(bar.thickness, 18);
     await captureDesktopUi(t, 'monthly-filled-dividers');
     await t.pumpWidget(const SizedBox());
     await t.pumpAndSettle();

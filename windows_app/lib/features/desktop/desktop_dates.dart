@@ -58,6 +58,7 @@ class _DesktopDatePanelState extends State<DesktopDatePanel> {
   String? _error;
   bool _pickingEnd = false;
   DateTimeRange? _draft;
+  DateTime? _calendarSelection;
   @override
   void initState() {
     super.initState();
@@ -72,6 +73,7 @@ class _DesktopDatePanelState extends State<DesktopDatePanel> {
 
   void _set(DateTimeRange? r) {
     _draft = r;
+    _calendarSelection = r?.end;
     _start.text = r == null ? '' : desktopDate(r.start);
     _end.text = r == null ? '' : desktopDate(r.end);
     _error = null;
@@ -331,6 +333,8 @@ class _DesktopDatePanelState extends State<DesktopDatePanel> {
                                     icon: const Icon(Icons.chevron_left)),
                                 Expanded(
                                     child: Text(desktopRangeText(_draft),
+                                        key: const ValueKey(
+                                            'desktop-date-draft-range'),
                                         textAlign: TextAlign.center)),
                                 IconButton(
                                     tooltip: '下一天',
@@ -375,15 +379,17 @@ class _DesktopDatePanelState extends State<DesktopDatePanel> {
                                 height: 300,
                                 child: CalendarDatePicker(
                                     key: ValueKey(
-                                        'calendar-${_draft?.start}-$_pickingEnd'),
-                                    initialDate: (_pickingEnd
-                                            ? _draft?.end
-                                            : _draft?.start) ??
+                                        'calendar-$_calendarSelection-${_draft?.start}-${_draft?.end}-$_pickingEnd'),
+                                    initialDate: _calendarSelection ??
                                         desktopDay(DateTime.now()),
                                     firstDate: DateTime(1900),
                                     lastDate: DateTime(2200, 12, 31),
                                     onDateChanged: (date) {
                                       setState(() {
+                                        // Calendar focus is the literal last click, not the
+                                        // range start or today's unrelated outline marker.
+                                        _calendarSelection = desktopDay(date);
+                                        _error = null;
                                         if (widget.immediateSelection ||
                                             !_pickingEnd) {
                                           _draft = DateTimeRange(
@@ -416,6 +422,12 @@ class _DesktopDatePanelState extends State<DesktopDatePanel> {
                                         widget.onApply(_draft);
                                       }
                                     })),
+                            if (!widget.immediateSelection &&
+                                !widget.showDayNavigation)
+                              Text(desktopRangeText(_draft),
+                                  key: const ValueKey(
+                                      'desktop-date-draft-range'),
+                                  textAlign: TextAlign.center),
                             const SizedBox(height: 12),
                             if (!widget.immediateSelection)
                               Wrap(
