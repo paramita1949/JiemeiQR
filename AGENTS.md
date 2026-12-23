@@ -67,6 +67,20 @@ For Windows UI changes, additionally load and follow `.agents/skills/qrscan-desk
 - Before committing, inspect the exact staged file list and exclude local runtime logs such as `flutter_*.log`.
 - Do not build an APK locally unless the user explicitly requests it; the `main` push may trigger the repository release workflow.
 
+### Mandatory push-to-publication completion loop
+- For every application update, load .agents/skills/jiemei-release/SKILL.md. Own the complete push → remote confirmation → cloud build/test → package → publication loop. A successful git push is an intermediate result, not update completion.
+- Source: paramita1949/QRJJMM; destination: Booyong/JIEMEI. Confirm both origin URLs, intended commit SHA, affected platforms, versions, expected workflows and release tags/assets before pushing.
+- After pushing, read remote main back and require the intended SHA. Diagnose and retry network failures. An authenticated Git API fallback requires identical tested tree/commit SHA, unchanged parent and a non-force main update.
+- Match every affected platform run by exact headSha and workflow. Wait for all required dependency, analysis, test, native-build, packaging and publication stages. Queued, running, missing, cancelled or skipped required stages remain incomplete. Correlate replacement runs to their actual commits.
+- If a run is missing, inspect triggers, paths and permissions; safely dispatch the intended workflow/ref if needed. Never substitute another commit's successful run.
+- On failure, immediately save failed logs, identify the literal source/test site, reproduce where feasible, apply the smallest justified fix, and rerun the failing command plus the applicable complete CI test set. Do not skip tests, remove requested features or weaken valid checks to make CI green.
+- Commit verified fixes, follow version/changelog rules, push again, bind the new SHA/run and repeat until all required stages and publication succeed. Do not end with “pushed; wait/check CI yourself.”
+- Read destination release back: correct platform/version, non-draft release, correct package name/type, uploaded nonzero-size asset and valid download URL. Verify update-channel publication when used. Workflow success alone is insufficient.
+- Final success must include version, exact commit, successful Actions link and customer release/download link, distinguishing push, compilation and publication. Keep literal outputs, exit statuses, hashes, failures and retries in local artifacts.
+- Do not clean Releases, tags or Actions history in either repository or restore actions:write for historical cleanup. Preserve failure evidence.
+- If cancellation, missing credentials, external permissions or an unresolvable external outage blocks progress, report the exact blocker and last verified state, request needed intervention and leave completion explicitly pending. Never invent success or claim unattended monitoring after ending a turn.
+- Documentation/process-only changes require remote SHA confirmation, not an application version bump or unnecessary build. Explicitly report that platform workflows were not triggered; do not claim a new compilation/publication.
+
 ## Project Memory
 - Use `.learnings/` for durable project memory:
   - `LEARNINGS.md` for user corrections, project conventions, and better practices.

@@ -1,33 +1,39 @@
 ---
 name: jiemei-release
-description: Follow QRSCAN Android and Windows build publication, update discovery, and QRJJMM cleanup rules.
+description: Own QRSCAN updates through verified push, cloud build, publication and failure-repair retries.
 ---
 
-# JIEMEI release flow
+# JIEMEI release completion loop
 
-## Repositories
+## Identity and preparation
+- Source/Actions: paramita1949/QRJJMM; customer release destination: Booyong/JIEMEI. Both local origin URLs must use QRJJMM, not old JiemeiQR.
+- Windows workflow: JIEMEI Windows CI; tag: windows-vVERSION. Android workflow: JIEMEI Android CI & Release; tag: the auto-vVERSION-rRUN emitted by the exact run.
+- Record intended SHA, affected platforms, versions, expected workflows and tags/assets. Verify relevant source with the complete applicable CI test set and analyzer. Inspect exact staged files; preserve unrelated work and exclude runtime logs.
+- Android discovery must select APK-bearing releases in the shared destination, not unfiltered releases/latest.
 
-- Source and GitHub Actions workflow repository: `paramita1949/QRJJMM`.
-- Customer-facing Android and Windows release destination: `Booyong/JIEMEI`.
-- Android version discovery queries the destination Releases API and selects the newest release with an APK asset. Do not use the unfiltered `/releases/latest` endpoint because Windows releases share the repository.
-- Windows releases use `windows-v<version>` tags. Android workflow tags use the generated `auto-v<version>-r<run>` form.
+## Required sequence
+1. Push only main, read remote main back and require the intended SHA. A successful push is intermediate, never application-update completion. Diagnose network failures and retry. A Git API fallback must preserve identical tested tree/commit SHA, verify unchanged parent, update main without force and read final SHA back.
+2. Find all affected platform runs by exact headSha and workflow name. Wait for dependency installation, analysis, tests, native build, packaging and publication. Never use another commit's successful run. Queued, running, missing, cancelled or skipped required stages remain incomplete. Correlate replacement runs to their actual commits.
+3. If expected runs are missing, inspect triggers, paths and permissions and safely dispatch the intended workflow/ref if needed. Do not invent a compilation result.
+4. On failure, immediately save failed logs, identify the first actionable error and literal source/test site, reproduce where feasible, apply the smallest justified fix and rerun the failed command plus the applicable complete CI test set. Do not skip tests, remove requested features or weaken valid assertions.
+5. Commit verified corrections, follow version/changelog rules, push again and bind the new SHA/run. Repeat until all required stages succeed. Never end with “pushed; wait/check CI yourself” or hand a known failure back without attempting diagnosis and repair.
+6. Read destination publication back: expected platform/version tag, non-draft release, correct package name/type, uploaded nonzero-size asset and valid download URL. Verify Windows update-channel publication when used. Workflow success alone is insufficient.
+7. Only then report application-update completion with version, exact commit, successful Actions link and customer release/download link. Distinguish push, cloud compilation and publication. Keep exact commands, stdout/stderr, exit statuses, hashes, failures and retries local in artifacts.
+8. Do not clean Releases, tags or Actions history in either repository or restore actions:write for historical cleanup. Preserve diagnostics.
+9. If cancellation, missing credentials, external permissions or an unresolvable external outage blocks progress, state the exact blocker and last verified state, request necessary intervention and leave completion pending. Never invent success or claim unattended monitoring after ending a turn.
+10. Documentation/process-only pushes require remote SHA confirmation, not an application version bump or unnecessary build. Explicitly report when platform workflows were not triggered; do not claim a new compilation/publication.
 
-## Build and publication sequence
+## Concrete commands
+- Local SHA: git rev-parse HEAD.
+- Remote SHA: gh api repos/paramita1949/QRJJMM/git/ref/heads/main --jq .object.sha.
+- Inventory: gh run list --repo paramita1949/QRJJMM --json databaseId,headSha,workflowName,status,conclusion,url. Match exact SHA plus expected platform.
+- Wait: gh run watch RUN_ID --repo paramita1949/QRJJMM --exit-status.
+- Final status: gh run view RUN_ID --repo paramita1949/QRJJMM --json status,conclusion,jobs,url. A CLI/network error is not proof of compilation failure.
+- Failure logs: gh run view RUN_ID --repo paramita1949/QRJJMM --log-failed. Read the owning test/source and actual workflow command before edits.
+- Windows release: gh release view windows-vVERSION --repo Booyong/JIEMEI --json tagName,isDraft,assets,url,body. Android readback uses its exact run's tag, not shared latest.
 
-1. Build and verify the platform package in the existing platform workflow.
-2. Publish the release and package to `Booyong/JIEMEI`. Do not clean QRJJMM until destination publication and asset upload succeed.
-3. After successful publication, remove Releases and their tags from `paramita1949/QRJJMM`, then delete completed Actions workflow runs with paginated GitHub API calls.
-4. GitHub does not allow a running workflow to delete its own run. The cleanup step removes completed records; its currently running record remains in the Actions list.
-5. Keep GitHub release notes customer-facing and brief, using `tool/customer_release_notes.py` and `RELEASE_NOTES.md`. Keep engineering evidence in local artifacts.
-
-## Credential requirement
-
-Configure the repository secret `JIEMEI_RELEASE_TOKEN` before dispatching either publishing workflow. It needs `contents:write` on `Booyong/JIEMEI`. The workflow built-in `GITHUB_TOKEN` handles cleanup inside QRJJMM and is granted `contents:write` plus `actions:write` for that job. Never print or store the destination token in source files. A publish or cleanup failure must fail the workflow; cleanup must not run before destination publication succeeds.
-
-## Release change checklist
-
-- Inspect the source workflow, updater repository/asset selection, current dirty worktree, and relevant tests before editing.
-- Keep Android update selection filtered to APK-bearing releases in the shared destination repository.
-- Confirm both platform publication steps target `Booyong/JIEMEI` and cleanup targets only `paramita1949/QRJJMM`.
-- Run focused formatter, analyzer, and updater tests when code changes; inspect workflow YAML and shell/PowerShell blocks. Never claim a live release transfer or cleanup unless observed from GitHub.
-- Preserve unrelated user changes and exclude runtime logs from release metadata commits.
+## Credentials and notes
+- JIEMEI_RELEASE_TOKEN needs contents:write on Booyong/JIEMEI. Never print/store tokens in source or artifacts. Use only publishing permissions actually required.
+- Publication/update-channel failures must fail the workflow and leave the update incomplete.
+- Customer release notes are brief Chinese benefits generated by tool/customer_release_notes.py from RELEASE_NOTES.md. Do not publish engineering logs, test counts or hashes.
+- No local APK builds unless explicitly requested. Metadata-only steps do not repeat already-passed Flutter tests/analysis.
