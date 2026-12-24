@@ -1142,54 +1142,53 @@ class BackupService {
     }
     _checkManifestCompatibility(manifest);
 
-    final tempDir = Directory(p.join(
-      (await _documentsDirectory()).path,
-      'imports',
-      _fileStamp((nowProvider ?? DateTime.now)()),
-    ));
-    if (!await tempDir.exists()) {
-      await tempDir.create(recursive: true);
-    }
-    final extractedDatabase = File(p.join(tempDir.path, _packageDatabaseName));
-    _guardSession(session, generation);
-    if (session != null) {
-      _reencryptLegacyBytes(
-          Uint8List.fromList(_archiveContentBytes(databaseFile)),
-          extractedDatabase,
-          session);
-      final config = aiConfigArchiveFile == null
-          ? null
-          : PortableBackup.sanitizeConfig(
-              utf8.decode(_archiveContentBytes(aiConfigArchiveFile)));
-      try {
+    final importsDirectory =
+        Directory(p.join((await _documentsDirectory()).path, 'imports'));
+    await importsDirectory.create(recursive: true);
+    final tempDir = await importsDirectory.createTemp('cloud-restore-');
+    try {
+      final extractedDatabase =
+          File(p.join(tempDir.path, _packageDatabaseName));
+      _guardSession(session, generation);
+      if (session != null) {
+        _reencryptLegacyBytes(
+            Uint8List.fromList(_archiveContentBytes(databaseFile)),
+            extractedDatabase,
+            session);
+        final config = aiConfigArchiveFile == null
+            ? null
+            : PortableBackup.sanitizeConfig(
+                utf8.decode(_archiveContentBytes(aiConfigArchiveFile)));
         return await _importPrepared(
             extractedDatabase, incomingPath, session, generation,
             config: config);
-      } finally {
-        await tempDir.delete(recursive: true);
       }
-    }
-    await extractedDatabase.writeAsBytes(_archiveContentBytes(databaseFile),
-        flush: true);
-    String? extractedAiConfigPath;
-    if (aiConfigArchiveFile != null) {
-      final extractedAiConfig = File(p.join(tempDir.path, aiConfigFileName));
-      await extractedAiConfig.writeAsBytes(
-        _archiveContentBytes(aiConfigArchiveFile),
+      await extractedDatabase.writeAsBytes(
+        _archiveContentBytes(databaseFile),
         flush: true,
       );
-      extractedAiConfigPath = extractedAiConfig.path;
-    }
+      String? extractedAiConfigPath;
+      if (aiConfigArchiveFile != null) {
+        final extractedAiConfig = File(p.join(tempDir.path, aiConfigFileName));
+        await extractedAiConfig.writeAsBytes(
+          _archiveContentBytes(aiConfigArchiveFile),
+          flush: true,
+        );
+        extractedAiConfigPath = extractedAiConfig.path;
+      }
 
-    final result = await importDatabaseFromPath(
-      extractedDatabase.path,
-      incomingAiConfigPath: extractedAiConfigPath,
-    );
-    return ImportResult(
-      importedFromPath: incomingPath,
-      backupFilePath: result.backupFilePath,
-      backupFileName: result.backupFileName,
-    );
+      final result = await importDatabaseFromPath(
+        extractedDatabase.path,
+        incomingAiConfigPath: extractedAiConfigPath,
+      );
+      return ImportResult(
+        importedFromPath: incomingPath,
+        backupFilePath: result.backupFilePath,
+        backupFileName: result.backupFileName,
+      );
+    } finally {
+      await tempDir.delete(recursive: true);
+    }
   }
 
   Future<ImportResult> importDatabaseFromPath(String incomingPath,

@@ -1,4 +1,7 @@
 import 'dart:io';
+import 'dart:convert';
+
+import 'package:archive/archive.dart';
 
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -9,7 +12,21 @@ import 'package:qrscan_flutter/data/app_database.dart';
 import 'package:qrscan_flutter/features/security/mobile_backup_session.dart';
 import 'package:qrscan_flutter/features/security/security_runtime.dart';
 import 'package:qrscan_flutter/features/transfer/backup_service.dart';
+import 'package:qrscan_flutter/features/transfer/cloud_backup_service.dart';
 import 'package:qrscan_flutter/main.dart';
+
+class _LegacyCloudApi implements CloudBackupApi {
+  _LegacyCloudApi(this.payload);
+  final List<int> payload;
+  @override
+  String get sessionScope => 'mobile-legacy-cloud-test';
+  @override
+  Future<List<int>> downloadPackage(
+          {required CloudBackupSession session, String? objectPath}) async =>
+      payload;
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -61,7 +78,8 @@ void main() {
   BackupService backup(MobileBackupSession session) => BackupService(
       databaseFileName: session.databasePath,
       documentsDirectoryProvider: () async => session.root,
-      databaseDirectoryProvider: () async => session.root);
+      databaseDirectoryProvider: () async => session.root,
+      nowProvider: () => DateTime(2026, 12, 24, 16, 4, 5));
 
   test(
       'phone starts and restarts without account, password or local encryption',
@@ -125,6 +143,163 @@ void main() {
               .select('SELECT initial_boxes FROM batches')
               .single['initial_boxes'],
           2);
+    } finally {
+      db.close();
+    }
+  });
+
+  test('old cloud ZIP database restores on phone without local login',
+      () async {
+    final sender = await phone('legacy-sender', 10);
+    final database = await File(sender.databasePath).readAsBytes();
+    final manifest = utf8.encode(jsonEncode({
+      'type': 'jiemei-backup-share',
+      'version': 1,
+      'appVersion': '4.7.30',
+      'sqliteSchemaVersion': BackupService.currentSqliteSchemaVersion,
+    }));
+    final package = ZipEncoder().encode(Archive()
+      ..addFile(ArchiveFile('manifest.json', manifest.length, manifest))
+      ..addFile(ArchiveFile('jiemei.sqlite', database.length, database)));
+    final receiver = await phone('legacy-receiver', 2);
+    final cloud = CloudBackupService(
+      api: _LegacyCloudApi(package),
+      documentsDirectoryProvider: () async => receiver.root,
+      nowProvider: () => DateTime(2026, 12, 24, 16, 4),
+    );
+    const login = CloudBackupSession(
+      email: 'admin@jiemei.com',
+      role: CloudBackupRole.admin,
+      accessToken: 'test-token',
+    );
+    final downloaded = await cloud.downloadPackage(session: login);
+    final result = await backup(receiver).importEncryptedBackupPackage(
+      downloaded.path,
+      expectedGeneration: receiver.generation,
+    );
+    expect(result.importedFromPath, downloaded.path);
+    final db = receiver.openDatabase(receiver.databasePath);
+    try {
+      expect(
+          db
+              .select('SELECT initial_boxes FROM batches')
+              .single['initial_boxes'],
+          10);
+    } finally {
+      db.close();
+    }
+  });
+
+  test('old raw cloud SQLite database restores on phone without login',
+      () async {
+    final sender = await phone('raw-cloud-sender', 10);
+    final rawDatabase = await File(sender.databasePath).readAsBytes();
+    final receiver = await phone('raw-cloud-receiver', 2);
+    final cloud = CloudBackupService(
+      api: _LegacyCloudApi(rawDatabase),
+      documentsDirectoryProvider: () async => receiver.root,
+    );
+    const login = CloudBackupSession(
+      email: 'admin@jiemei.com',
+      role: CloudBackupRole.admin,
+      accessToken: 'test-token',
+    );
+    final downloaded = await cloud.downloadPackage(session: login);
+    final result = await backup(receiver).importEncryptedBackupPackage(
+      downloaded.path,
+      expectedGeneration: receiver.generation,
+    );
+    expect(result.importedFromPath, downloaded.path);
+    final db = receiver.openDatabase(receiver.databasePath);
+    try {
+      expect(
+          db
+              .select('SELECT initial_boxes FROM batches')
+              .single['initial_boxes'],
+          10);
+    } finally {
+      db.close();
+    }
+  });
+
+  test('old cloud ZIP restore survives a stale same-second extraction file',
+      () async {
+    final sender = await phone('stale-cloud-sender', 10);
+    final database = await File(sender.databasePath).readAsBytes();
+    final manifest = utf8.encode(jsonEncode({
+      'type': 'jiemei-backup-share',
+      'version': 1,
+      'appVersion': '4.7.30',
+      'sqliteSchemaVersion': BackupService.currentSqliteSchemaVersion,
+    }));
+    final package = ZipEncoder().encode(Archive()
+      ..addFile(ArchiveFile('manifest.json', manifest.length, manifest))
+      ..addFile(ArchiveFile('jiemei.sqlite', database.length, database)));
+    final receiver = await phone('stale-cloud-receiver', 2);
+    final stale = Directory('${receiver.root.path}/imports/20261224-160405');
+    await stale.create(recursive: true);
+    await File('${stale.path}/jiemei.sqlite')
+        .writeAsBytes([1, 2, 3], flush: true);
+    final cloud = CloudBackupService(
+      api: _LegacyCloudApi(package),
+      documentsDirectoryProvider: () async => receiver.root,
+      nowProvider: () => DateTime(2026, 12, 24, 16, 4, 5),
+    );
+    const login = CloudBackupSession(
+      email: 'admin@jiemei.com',
+      role: CloudBackupRole.admin,
+      accessToken: 'test-token',
+    );
+    final downloaded = await cloud.downloadPackage(session: login);
+    await backup(receiver).importEncryptedBackupPackage(
+      downloaded.path,
+      expectedGeneration: receiver.generation,
+    );
+    final db = receiver.openDatabase(receiver.databasePath);
+    try {
+      expect(
+          db
+              .select('SELECT initial_boxes FROM batches')
+              .single['initial_boxes'],
+          10);
+    } finally {
+      db.close();
+    }
+    expect(await File('${stale.path}/jiemei.sqlite').readAsBytes(), [1, 2, 3]);
+    final leftovers = await Directory('${receiver.root.path}/imports')
+        .list()
+        .where((entity) => entity.path.contains('cloud-restore-'))
+        .toList();
+    expect(leftovers, isEmpty);
+  });
+
+  test('cloud JMBK2 restore replaces mobile database without login', () async {
+    final sender = await phone('encrypted-cloud-sender', 10);
+    final package = await backup(sender).createSharePackage();
+    final bytes = await File(package.filePath).readAsBytes();
+    final receiver = await phone('encrypted-cloud-receiver', 2);
+    final cloud = CloudBackupService(
+      api: _LegacyCloudApi(bytes),
+      documentsDirectoryProvider: () async => receiver.root,
+    );
+    const login = CloudBackupSession(
+      email: 'admin@jiemei.com',
+      role: CloudBackupRole.admin,
+      accessToken: 'test-token',
+    );
+    final downloaded = await cloud.downloadPackage(session: login);
+    final code = await backup(receiver).requiresRecoveryCode(downloaded.path)
+        ? sender.backupCode
+        : null;
+    await backup(receiver).importEncryptedBackupPackage(downloaded.path,
+        recoveryCode: code, expectedGeneration: receiver.generation);
+    final db = receiver.openDatabase(receiver.databasePath);
+    try {
+      expect(
+          db
+              .select('SELECT initial_boxes FROM batches')
+              .single['initial_boxes'],
+          10);
     } finally {
       db.close();
     }
