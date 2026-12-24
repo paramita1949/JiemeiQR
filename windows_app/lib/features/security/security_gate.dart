@@ -1,10 +1,10 @@
 import 'dart:async';
-
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/services.dart';
 import 'package:jiemei_secure_backup/jiemei_secure_backup.dart';
 import 'package:qrscan_windows/shared/widgets/desktop_notice.dart';
+
+import 'license_controller.dart';
 
 /// Constructs business UI only inside an unlocked vault generation.
 /// Database/key cleanup and authorization are owned by the supplied session.
@@ -14,10 +14,10 @@ class SecurityGate extends StatefulWidget {
       required this.session,
       required this.builder,
       this.acquireLicense,
-      this.authorizationBlock,
-      this.lifecycleWarning,
       this.loadSavedPassword,
       this.saveSavedPassword,
+      this.loadVaultKey,
+      this.saveVaultKey,
       this.saveLocalRecoveryCode,
       this.windows = false});
 
@@ -25,13 +25,11 @@ class SecurityGate extends StatefulWidget {
   final Widget Function(BuildContext) builder;
   final Future<void> Function(String account)? acquireLicense;
 
-  /// Main supplies a persisted, non-sensitive denial code. A null code is not
-  /// an authorization grant: setup/unlock/recover still use the real session.
-  final String? Function()? authorizationBlock;
-
-  final ValueListenable<String?>? lifecycleWarning;
   final Future<String?> Function()? loadSavedPassword;
   final Future<void> Function(String? password)? saveSavedPassword;
+  final Future<Uint8List?> Function()? loadVaultKey;
+  final Future<void> Function(VaultSession? session, bool remember)?
+      saveVaultKey;
   final Future<void> Function(String local)? saveLocalRecoveryCode;
 
   final bool windows;
@@ -48,114 +46,30 @@ class _SecurityGateState extends State<SecurityGate>
   final _confirmation = TextEditingController();
   final _recovery = TextEditingController();
   final _passwordFocus = FocusNode();
-  StreamSubscription<void>? _changes;
   bool _busy = false;
   bool _recovering = false;
   bool _recoveryCard = false;
   bool _rememberPassword = false;
   bool _restoringPassword = false;
-  bool _shielded = false;
   bool _foreground = true;
-  bool _wasUnlocked = false;
   int _operation = 0;
   String? _error;
-  String? _authorizationFailure;
-  String? _disabledSubject;
-  static const _contactMessage = '授权未通过，请检查账号或稍后重试。';
-
-  String? _providedAuthorizationBlock() {
-    if (!widget.windows) return null;
-    try {
-      final reason = widget.authorizationBlock?.call();
-      return reason == null || reason.isEmpty ? null : reason;
-    } catch (_) {
-      return 'authorization_state_unavailable';
-    }
-  }
-
-  String? _sessionAuthorizationCode(String? error) {
-    if (error == _contactMessage) return 'authorization_denied';
-    const codes = {
-      'account_disabled',
-      'disabled',
-      'expired',
-      'subject_not_approved',
-      'license_online_required'
-    };
-    if (codes.contains(error)) return error;
-    final match =
-        RegExp(r'^LicenseException\(([a-z0-9_:-]+)\)$').firstMatch(error ?? '');
-    final code = match?.group(1);
-    return code == 'download_failed' || code == 'download_timeout'
-        ? null
-        : code;
-  }
-
-  String? get _authorizationReason {
-    if (!widget.windows) return null;
-    return _providedAuthorizationBlock() ??
-        _authorizationFailure ??
-        _sessionAuthorizationCode(widget.session.error);
-  }
-
-  void _rememberBlockedSubject() {
-    final reason = _authorizationReason;
-    if (reason == null) return;
-    final subject = widget.session.subjectId;
-    if (widget.session.configured && subject.isNotEmpty) {
-      _account.text = subject;
-    }
-    if (reason == 'account_disabled' || reason == 'disabled') {
-      _disabledSubject ??= subject.isNotEmpty ? subject : _account.text.trim();
-    }
-    if (_disabledSubject != null) _account.text = _disabledSubject!;
-  }
-
-  bool _captureAuthorizationDenial(Object error) {
-    if (!widget.windows ||
-        error is! LicenseException ||
-        error.code == 'download_failed' ||
-        error.code == 'download_timeout') {
-      return false;
-    }
-    _authorizationFailure = error.code;
-    _rememberBlockedSubject();
-    return true;
-  }
+  String? _authorizationError;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
+    if (!widget.windows) WidgetsBinding.instance.addObserver(this);
     _attach();
   }
 
   void _attach() {
     final subject = widget.session.subjectId;
     _account.text = subject;
-    _wasUnlocked = widget.session.isUnlocked;
     _recoveryCard = widget.session.recoveryCodeOnSetup != null;
-    _rememberBlockedSubject();
     if (widget.windows && widget.session.configured) {
       unawaited(_restoreSavedPassword());
     }
-    _changes = widget.session.changes.listen((_) {
-      if (!mounted) return;
-      final unlocked = widget.session.isUnlocked;
-      if (_wasUnlocked && !unlocked) {
-        _clearSecrets();
-      }
-      _wasUnlocked = unlocked;
-      _rememberBlockedSubject();
-      setState(() {});
-    }, onError: (Object _, StackTrace __) {
-      if (mounted) {
-        setState(() {
-          _shielded = true;
-          _error = '安全会话异常，请重试锁定。';
-        });
-      }
-    });
   }
 
   Future<void> _restoreSavedPassword() async {
@@ -175,7 +89,6 @@ class _SecurityGateState extends State<SecurityGate>
           session.isUnlocked ||
           _busy ||
           _recovering ||
-          _shielded ||
           _password.text.isNotEmpty ||
           password == null ||
           password.isEmpty) {
@@ -183,9 +96,8 @@ class _SecurityGateState extends State<SecurityGate>
       }
       _password.text = password;
       _rememberPassword = true;
-      // Startup credentials do not depend on whether a frame mounted the form.
-      // Use the same authorization and vault authentication as the login button.
-      await _submit(_authorizationReason, automatic: true);
+      // Restoring credentials only fills the login form. The operator must
+      // explicitly click 登录 before authorization or database access starts.
     } catch (_) {
       // A stale or unreadable DPAPI entry must leave the normal login form usable.
     } finally {
@@ -198,24 +110,11 @@ class _SecurityGateState extends State<SecurityGate>
   void didUpdateWidget(covariant SecurityGate oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.session, widget.session)) {
-      unawaited(_changes?.cancel());
       _operation++;
       _clearSecrets();
-      _busy = _recovering = _shielded = false;
+      _busy = _recovering = false;
       _error = null;
       _attach();
-    }
-    _rememberBlockedSubject();
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (widget.windows) return; // Native events own Windows locking.
-    if (state == AppLifecycleState.resumed) {
-      _foreground = true; // Returning to foreground never unlocks.
-    } else if (_foreground) {
-      _foreground = false;
-      unawaited(_lock());
     }
   }
 
@@ -225,33 +124,26 @@ class _SecurityGateState extends State<SecurityGate>
     _recovery.clear();
   }
 
-  Future<void> _lock() async {
-    final session = widget.session;
-    final operation = ++_operation;
-    setState(() {
-      _shielded = true;
-      _busy = true;
-      _error = null;
-      _clearSecrets();
-    });
-    try {
-      await session.lock(); // Close all native databases, not just the UI.
-      if (session.isUnlocked) throw StateError('lock_incomplete');
-      if (mounted && operation == _operation) _shielded = false;
-    } catch (_) {
-      if (mounted && operation == _operation) {
-        _error = session.error ?? '资料尚未完成锁定，请重试。';
-      }
-    } finally {
-      if (mounted && operation == _operation) setState(() => _busy = false);
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (widget.windows) return;
+    if (state == AppLifecycleState.resumed) {
+      _foreground = true;
+    } else if (_foreground) {
+      _foreground = false;
+      unawaited(_lockAndroidSession());
     }
+  }
+
+  Future<void> _lockAndroidSession() async {
+    final session = widget.session;
+    await session.lock();
+    if (mounted && !widget.windows) setState(() {});
   }
 
   Future<void> _run(Future<void> Function() action,
       {bool setup = false, bool automatic = false}) async {
-    if (_busy ||
-        !_foreground ||
-        (!automatic && !(_form.currentState?.validate() ?? false))) {
+    if (_busy || (!automatic && !(_form.currentState?.validate() ?? false))) {
       return;
     }
     final session = widget.session;
@@ -268,6 +160,21 @@ class _SecurityGateState extends State<SecurityGate>
       if (!mounted || operation != _operation) return;
       _error = session.error;
       if (session.isUnlocked && _error == null) {
+        final saveKey = widget.saveVaultKey;
+        if (saveKey != null) {
+          try {
+            await saveKey(session, _rememberPassword);
+          } catch (_) {
+            _rememberPassword = false;
+            try {
+              await saveKey(session, false);
+            } catch (_) {}
+            if (mounted && operation == _operation) {
+              DesktopNotice.of(context).showSnackBar(
+                  const SnackBar(content: Text('登录成功，密钥文件保存失败；下次需手动登录。')));
+            }
+          }
+        }
         if (!automatic && widget.windows && widget.saveSavedPassword != null) {
           try {
             await widget
@@ -295,29 +202,25 @@ class _SecurityGateState extends State<SecurityGate>
           _recoveryCard = true;
         }
         if (!mounted || operation != _operation || !session.isUnlocked) return;
-        _shielded = false;
         _recovering = false;
         _clearSecrets();
       }
     } catch (error) {
       if (mounted && operation == _operation) {
         // Do not echo exceptions that might contain passwords or key material.
-        _error = _captureAuthorizationDenial(error)
-            ? _contactMessage
-            : session.error ?? '操作失败，请检查输入后重试。';
+        _error = _authorizationError ?? session.error ?? '登录失败，请检查账号、密码或网络后重试。';
       }
     } finally {
       if (mounted && operation == _operation) {
         setState(() => _busy = false);
-        if (!session.isUnlocked && _authorizationReason == null) {
+        if (!session.isUnlocked) {
           _passwordFocus.requestFocus();
         }
       }
     }
   }
 
-  Future<void> _submit(String? authorizationAtBuild, {bool automatic = false}) {
-    if (authorizationAtBuild != _authorizationReason) return Future.value();
+  Future<void> _submit({bool automatic = false}) {
     final session = widget.session;
     final generation = session.generation;
     final firstSetup = !session.configured;
@@ -330,24 +233,38 @@ class _SecurityGateState extends State<SecurityGate>
       return Future.value();
     }
     return _run(() async {
-      if (widget.windows && (firstSetup || _authorizationReason != null)) {
+      if (widget.windows) {
         final acquire = widget.acquireLicense;
         if (acquire == null) throw const LicenseException('license_config');
-        await acquire(account);
+        try {
+          await acquire(account);
+          _authorizationError = null;
+        } on LicenseException catch (error) {
+          _authorizationError = LicenseController.userMessage(error);
+          rethrow;
+        }
         if (!mounted ||
             !identical(session, widget.session) ||
             generation != session.generation) {
           return;
         }
-        _authorizationFailure = null;
-        _disabledSubject = null;
       }
       if (firstSetup) {
         await session.setup(subject: account, password: password);
       } else if (recovering) {
         await session.recover(recovery, password);
       } else {
-        await session.unlock(password);
+        final savedKey = await widget.loadVaultKey?.call();
+        if (savedKey != null) {
+          try {
+            await session.unlockWithMasterKey(savedKey);
+          } on Object {
+            await widget.saveVaultKey?.call(null, false);
+            await session.unlock(password);
+          }
+        } else {
+          await session.unlock(password);
+        }
       }
     }, setup: firstSetup, automatic: automatic);
   }
@@ -369,30 +286,14 @@ class _SecurityGateState extends State<SecurityGate>
     }
   }
 
-  Widget _warningBanner() {
-    final warning = widget.lifecycleWarning;
-    if (warning == null) return const SizedBox.shrink();
-    return ValueListenableBuilder<String?>(
-        valueListenable: warning,
-        builder: (context, value, _) {
-          if (value == null || value.isEmpty) return const SizedBox.shrink();
-          return Material(
-              color: Theme.of(context).colorScheme.surface,
-              child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Semantics(liveRegion: true, child: Text(value))));
-        });
-  }
-
-  Widget _accountInput() => _field(_account, '账号',
-      readOnly: widget.session.configured || _disabledSubject != null);
+  Widget _accountInput() =>
+      _field(_account, '账号', readOnly: widget.session.configured);
 
   Widget _field(TextEditingController controller, String label,
       {bool secret = false,
       FocusNode? focusNode,
       bool confirm = false,
       bool readOnly = false}) {
-    final authorizationAtBuild = _authorizationReason;
     final last =
         confirm || (secret && widget.session.configured && !_recovering);
     return Padding(
@@ -424,7 +325,7 @@ class _SecurityGateState extends State<SecurityGate>
         },
         onFieldSubmitted: (_) {
           if (last) {
-            unawaited(_submit(authorizationAtBuild));
+            unawaited(_submit());
           } else {
             FocusScope.of(context).nextFocus();
           }
@@ -436,35 +337,26 @@ class _SecurityGateState extends State<SecurityGate>
   @override
   Widget build(BuildContext context) {
     final session = widget.session;
-    final authorizationAtBuild = _authorizationReason;
-    final blocked = authorizationAtBuild != null;
+    const blocked = false;
     if (session.isUnlocked &&
         !blocked &&
-        !_shielded &&
         !_busy &&
         !_recoveryCard &&
-        (widget.windows || _foreground) &&
         session.error == null &&
         _error == null) {
-      // Reserve space outside the business subtree; never cover toolbar/table
-      // controls or keep sensitive UI alive offstage during locking.
       return Column(children: [
         Expanded(
             child: KeyedSubtree(
                 key: ValueKey(session.generation),
                 child: widget.builder(context))),
-        _warningBanner(),
       ]);
     }
     final setup = !session.configured;
-    final card = !blocked && _recoveryCard && session.isUnlocked && !_shielded;
-    // Never retain recovery-code copies in widget state or show them while locked.
+    final card = !blocked && _recoveryCard && session.isUnlocked;
     final localCode = card ? session.recoveryCodeOnSetup : null;
     final codesReady = localCode != null && localCode.isNotEmpty;
     final rawError = _error ?? session.error;
-    final error = !widget.windows && _sessionAuthorizationCode(rawError) != null
-        ? '资料操作失败，请重试。'
-        : rawError;
+    final error = rawError;
     return PopScope(
       canPop: false,
       child: Scaffold(
@@ -549,14 +441,15 @@ class _SecurityGateState extends State<SecurityGate>
                                               await widget.saveSavedPassword
                                                   ?.call(null);
                                             } catch (_) {}
+                                            try {
+                                              await widget.saveVaultKey
+                                                  ?.call(null, false);
+                                            } catch (_) {}
                                           }
                                         }),
                             const SizedBox(height: 16),
                             FilledButton(
-                                onPressed:
-                                    _busy || (_shielded && session.isUnlocked)
-                                        ? null
-                                        : () => _submit(authorizationAtBuild),
+                                onPressed: _busy ? null : () => _submit(),
                                 child: Text(setup
                                     ? '设置密码'
                                     : _recovering
@@ -581,7 +474,6 @@ class _SecurityGateState extends State<SecurityGate>
                             const Padding(
                                 padding: EdgeInsets.only(top: 12),
                                 child: LinearProgressIndicator()),
-                          _warningBanner(),
                           if (error != null)
                             Padding(
                                 padding: const EdgeInsets.only(top: 12),
@@ -603,8 +495,7 @@ class _SecurityGateState extends State<SecurityGate>
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    unawaited(_changes?.cancel());
+    if (!widget.windows) WidgetsBinding.instance.removeObserver(this);
     _account.dispose();
     _password.dispose();
     _confirmation.dispose();

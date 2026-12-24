@@ -14,7 +14,7 @@ class SecurityQueryInterceptor extends QueryInterceptor {
 
   void _check() {
     _checkGeneration();
-    session.requireUnlocked();
+    if (!session.isUnlocked) throw StateError('资料已锁定');
   }
 
   @override
@@ -23,7 +23,10 @@ class SecurityQueryInterceptor extends QueryInterceptor {
     // Drift calls ensureOpen before each statement. An already open executor
     // does no SQL here: the actual statement/commit still checks authorization.
     _checkGeneration();
-    if (!_opened) session.requireUnlocked();
+    if (!_opened) {
+      if (!session.isUnlocked) throw StateError('资料已锁定');
+      session.requireUnlocked();
+    }
     final opened = await executor.ensureOpen(user);
     _opened = opened;
     return opened;

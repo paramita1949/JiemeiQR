@@ -102,7 +102,6 @@ class _DesktopOutboundTable extends StatefulWidget {
 
 class _DesktopOutboundTableState extends State<_DesktopOutboundTable> {
   final _horizontal = ScrollController();
-  String? _hovered;
   static const _fields = [
     'date',
     'waybill',
@@ -289,96 +288,129 @@ class _DesktopOutboundTableState extends State<_DesktopOutboundTable> {
                                             final r = row!,
                                                 rowValues = _values(r),
                                                 group = _group(r);
-                                            final hovered = _hovered == group;
                                             final yellow = theme.brightness ==
                                                     Brightness.dark
                                                 ? const Color(0xFF514321)
                                                 : const Color(0xFFFFF4C2);
-                                            return MouseRegion(
-                                                onEnter: (_) {
-                                                  setState(
-                                                      () => _hovered = group);
-                                                  widget.onHover(group);
-                                                },
-                                                onExit: (_) {
-                                                  if (_hovered == group) {
-                                                    setState(
-                                                        () => _hovered = null);
-                                                    widget.onHover(null);
-                                                  }
-                                                },
-                                                child: Material(
+                                            final baseColor = widget.selected !=
+                                                        null &&
+                                                    widget.selected == r.orderId
+                                                ? colors.primaryContainer
+                                                : originalIndex.isEven
+                                                    ? colors.surface
+                                                    : colors
+                                                        .surfaceContainerLowest;
+                                            return _DesktopOutboundHoverRow(
+                                                group: group,
+                                                onHover: widget.onHover,
+                                                baseColor: baseColor,
+                                                hoverColor: yellow,
+                                                surfaceKey: ValueKey(
+                                                    'calendar-row-surface-$originalIndex'),
+                                                child: InkWell(
                                                     key: ValueKey(
-                                                        'calendar-row-surface-$originalIndex'),
-                                                    color: hovered
-                                                        ? yellow
-                                                        : widget.selected !=
-                                                                    null &&
-                                                                widget.selected ==
-                                                                    r.orderId
-                                                            ? colors
-                                                                .primaryContainer
-                                                            : originalIndex
-                                                                    .isEven
-                                                                ? colors.surface
-                                                                : colors
-                                                                    .surfaceContainerLowest,
-                                                    child: InkWell(
-                                                        key: ValueKey(
-                                                            'desktop-outbound-${r.orderId}-$originalIndex'),
-                                                        hoverColor:
-                                                            Colors.transparent,
-                                                        onTap: r.orderId == null
-                                                            ? null
-                                                            : () =>
-                                                                widget.onSelect(
-                                                                    r.orderId!),
-                                                        child: Container(
-                                                            height: rowHeight,
-                                                            decoration: BoxDecoration(
-                                                                border: Border(
-                                                                    bottom: BorderSide(
-                                                                        color: colors
-                                                                            .outlineVariant,
-                                                                        width:
-                                                                            .5))),
-                                                            child: Row(
-                                                                crossAxisAlignment:
-                                                                    CrossAxisAlignment
-                                                                        .stretch,
-                                                                children: [
-                                                                  for (var i =
-                                                                          0;
-                                                                      i <
-                                                                          _fields
-                                                                              .length;
-                                                                      i++)
-                                                                    if (i == 3)
-                                                                      Tooltip(
-                                                                          message: r
-                                                                              .product,
-                                                                          child: cell(
-                                                                              i,
-                                                                              Text(r.productCode, maxLines: 1, style: codeStyle, textAlign: TextAlign.center),
-                                                                              index: originalIndex))
-                                                                    else
-                                                                      cell(
+                                                        'desktop-outbound-${r.orderId}-$originalIndex'),
+                                                    hoverColor:
+                                                        Colors.transparent,
+                                                    onTap: r.orderId == null
+                                                        ? null
+                                                        : () => widget.onSelect(
+                                                            r.orderId!),
+                                                    child: Container(
+                                                        height: rowHeight,
+                                                        decoration: BoxDecoration(
+                                                            border: Border(
+                                                                bottom: BorderSide(
+                                                                    color: colors
+                                                                        .outlineVariant,
+                                                                    width:
+                                                                        .5))),
+                                                        child: Row(
+                                                            crossAxisAlignment:
+                                                                CrossAxisAlignment
+                                                                    .stretch,
+                                                            children: [
+                                                              for (var i = 0;
+                                                                  i <
+                                                                      _fields
+                                                                          .length;
+                                                                  i++)
+                                                                if (i == 3)
+                                                                  Tooltip(
+                                                                      message: r
+                                                                          .product,
+                                                                      child: cell(
                                                                           i,
-                                                                          i == 7
-                                                                              ? Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                                                                          Text(r.productCode,
+                                                                              maxLines:
+                                                                                  1,
+                                                                              style:
+                                                                                  codeStyle,
+                                                                              textAlign: TextAlign
+                                                                                  .center),
+                                                                          index:
+                                                                              originalIndex))
+                                                                else
+                                                                  cell(
+                                                                      i,
+                                                                      i == 7
+                                                                          ? Row(
+                                                                              mainAxisAlignment: MainAxisAlignment.center,
+                                                                              children: [
                                                                                   IconButton(tooltip: '关联批号库存', onPressed: () => widget.onOpenBatch(r.batchId), icon: const Icon(Icons.inventory_2_outlined, size: 18)),
                                                                                   if (widget.onOpenOrder != null && r.orderId != null) IconButton(tooltip: '进入订单工作区', onPressed: () => widget.onOpenOrder!(r.orderId!), icon: const Icon(Icons.open_in_full, size: 18))
                                                                                 ])
-                                                                              : i == 4 && r.actualBatch.isNotEmpty
-                                                                                  ? BatchCodeText(database: widget.database, productCode: r.productCode, dateBatch: r.dateBatch, batch: r.actualBatch, style: codeStyle)
-                                                                                  : textCell(i, rowValues[i]),
-                                                                          index: originalIndex)
-                                                                ])))));
+                                                                          : i == 4 && r.actualBatch.isNotEmpty
+                                                                              ? BatchCodeText(database: widget.database, productCode: r.productCode, dateBatch: r.dateBatch, batch: r.actualBatch, style: codeStyle)
+                                                                              : textCell(i, rowValues[i]),
+                                                                      index: originalIndex)
+                                                            ]))));
                                           }))
                             ]))))),
       ]);
     });
   }
+}
+
+class _DesktopOutboundHoverRow extends StatefulWidget {
+  const _DesktopOutboundHoverRow({
+    required this.group,
+    required this.onHover,
+    required this.baseColor,
+    required this.hoverColor,
+    required this.surfaceKey,
+    required this.child,
+  });
+
+  final String group;
+  final ValueChanged<String?> onHover;
+  final Color baseColor;
+  final Color hoverColor;
+  final Key surfaceKey;
+  final Widget child;
+
+  @override
+  State<_DesktopOutboundHoverRow> createState() =>
+      _DesktopOutboundHoverRowState();
+}
+
+class _DesktopOutboundHoverRowState extends State<_DesktopOutboundHoverRow> {
+  bool _hovered = false;
+
+  void _setHovered(bool value) {
+    if (_hovered == value) return;
+    setState(() => _hovered = value);
+    widget.onHover(value ? widget.group : null);
+  }
+
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+      onEnter: (_) => _setHovered(true),
+      onExit: (_) => _setHovered(false),
+      child: Material(
+          key: widget.surfaceKey,
+          color: _hovered ? widget.hoverColor : widget.baseColor,
+          child: widget.child));
 }
 
 class DesktopOutboundCalendar extends StatefulWidget {
@@ -412,8 +444,8 @@ class _DesktopOutboundCalendarState extends State<DesktopOutboundCalendar> {
       if (!mounted || _panelEdited || text == null) return;
       final data = jsonDecode(text);
       if (data is! Map<String, dynamic>) return;
-      final values = ['left', 'top', 'width', 'height']
-          .map((key) => data[key]).toList();
+      final values =
+          ['left', 'top', 'width', 'height'].map((key) => data[key]).toList();
       if (values.any((value) => value is! num || !value.isFinite)) return;
       final numbers = values.cast<num>();
       if (numbers[2] <= 0 || numbers[3] <= 0) return;
@@ -427,15 +459,17 @@ class _DesktopOutboundCalendarState extends State<DesktopOutboundCalendar> {
   void _rememberPanel(Rect rect) {
     _panelEdited = true;
     _panelRect = rect;
-    final document = jsonEncode({'left': rect.left, 'top': rect.top,
-      'width': rect.width, 'height': rect.height});
+    final document = jsonEncode({
+      'left': rect.left,
+      'top': rect.top,
+      'width': rect.width,
+      'height': rect.height
+    });
     // Serialize completed gestures; never write on every pointer update.
-    _panelWrites = _panelWrites
-        .then((_) async {
+    _panelWrites = _panelWrites.then((_) async {
       await _panelStore.write('calendar_panel', document);
       if (mounted && _panelSaveFailed) setState(() => _panelSaveFailed = false);
-    })
-        .catchError((Object error) {
+    }).catchError((Object error) {
       if (mounted) {
         setState(() => _panelSaveFailed = true);
       }
@@ -445,7 +479,7 @@ class _DesktopOutboundCalendarState extends State<DesktopOutboundCalendar> {
   late Future<(List<DesktopOutboundRow>, int)> _future;
   final _search = TextEditingController();
   bool _history = false;
-  String? _hoverWaybill;
+  final ValueNotifier<String?> _hoverWaybill = ValueNotifier(null);
   DateTimeRange get _range =>
       widget.task.dateRange ??
       DateTimeRange(
@@ -462,6 +496,7 @@ class _DesktopOutboundCalendarState extends State<DesktopOutboundCalendar> {
   @override
   void dispose() {
     _search.dispose();
+    _hoverWaybill.dispose();
     super.dispose();
   }
 
@@ -532,8 +567,10 @@ class _DesktopOutboundCalendarState extends State<DesktopOutboundCalendar> {
                                           .titleLarge),
                                   if (_panelSaveFailed)
                                     Text('关联面板位置保存失败，请重新移动后重试',
-                                        style: TextStyle(color: Theme.of(context)
-                                            .colorScheme.error)),
+                                        style: TextStyle(
+                                            color: Theme.of(context)
+                                                .colorScheme
+                                                .error)),
                                   if (!wide)
                                     DesktopDateControl(
                                         key: const ValueKey(
@@ -600,29 +637,33 @@ class _DesktopOutboundCalendarState extends State<DesktopOutboundCalendar> {
                                               child: Align(
                                                   alignment:
                                                       Alignment.centerRight,
-                                                  child: Builder(
-                                                      builder: (context) {
-                                                    final group = rows
-                                                        .where((r) =>
-                                                            _hoverWaybill !=
+                                                  child: ValueListenableBuilder<
+                                                          String?>(
+                                                      valueListenable:
+                                                          _hoverWaybill,
+                                                      builder: (context,
+                                                          hoveredWaybill, _) {
+                                                        final group = rows
+                                                            .where((r) => hoveredWaybill !=
                                                                     null
                                                                 ? r.waybill ==
-                                                                    _hoverWaybill
+                                                                    hoveredWaybill
                                                                 : selected !=
                                                                         null &&
                                                                     r.orderId ==
                                                                         selected)
-                                                        .toList();
-                                                    return Text(
-                                                        group.isEmpty
-                                                            ? ''
-                                                            : '运单 ${group.first.waybill} · ${group.length} 行 · 合计 ${group.fold<int>(0, (n, row) => n + row.boxes)} 箱',
-                                                        key: const ValueKey(
-                                                            'calendar-order-summary'),
-                                                        style: Theme.of(context)
-                                                            .textTheme
-                                                            .labelLarge);
-                                                  }))),
+                                                            .toList();
+                                                        return Text(
+                                                            group.isEmpty
+                                                                ? ''
+                                                                : '运单 ${group.first.waybill} · ${group.length} 行 · 合计 ${group.fold<int>(0, (n, row) => n + row.boxes)} 箱',
+                                                            key: const ValueKey(
+                                                                'calendar-order-summary'),
+                                                            style: Theme.of(
+                                                                    context)
+                                                                .textTheme
+                                                                .labelLarge);
+                                                      }))),
                                           const SizedBox(width: 12),
                                           IconButton(
                                               tooltip: '复制出库日报',
@@ -651,8 +692,8 @@ class _DesktopOutboundCalendarState extends State<DesktopOutboundCalendar> {
                                             database: widget.database,
                                             rows: rows,
                                             selected: selected,
-                                            onHover: (value) => setState(
-                                                () => _hoverWaybill = value),
+                                            onHover: (value) =>
+                                                _hoverWaybill.value = value,
                                             onSelect: (id) => setState(() =>
                                                 widget.task
                                                         .calendarSelectedOrderId =
@@ -695,8 +736,11 @@ class _DesktopOutboundCalendarState extends State<DesktopOutboundCalendar> {
 /// A movable, resizable layer; it never participates in the table's width budget.
 class _CalendarFloatingPanel extends StatefulWidget {
   const _CalendarFloatingPanel(
-      {required this.child, required this.onClose, required this.onOpen,
-      required this.savedRect, required this.onChanged});
+      {required this.child,
+      required this.onClose,
+      required this.onOpen,
+      required this.savedRect,
+      required this.onChanged});
   final Rect? savedRect;
   final ValueChanged<Rect> onChanged;
   final Widget child;
@@ -716,20 +760,19 @@ class _CalendarFloatingPanelState extends State<_CalendarFloatingPanel> {
             maxHeight = math.max(1.0, bounds.maxHeight - 24);
         final minWidth = math.min(560.0, maxWidth);
         final initialWidth = math.min(820.0, maxWidth);
-        var current = rect ?? widget.savedRect ??
+        var current = rect ??
+            widget.savedRect ??
             Rect.fromLTWH(bounds.maxWidth - initialWidth - 12, 12, initialWidth,
                 maxHeight);
         Rect fit(Rect value) {
           final w = value.width.clamp(minWidth, maxWidth),
-            h = value.height
-                .clamp(math.min(240.0, maxHeight), maxHeight)
-                .toDouble();
-          return Rect.fromLTWH(
-            value.left.clamp(12, bounds.maxWidth - w - 12),
-            value.top.clamp(12, bounds.maxHeight - h - 12),
-            w,
-            h);
+              h = value.height
+                  .clamp(math.min(240.0, maxHeight), maxHeight)
+                  .toDouble();
+          return Rect.fromLTWH(value.left.clamp(12, bounds.maxWidth - w - 12),
+              value.top.clamp(12, bounds.maxHeight - h - 12), w, h);
         }
+
         current = fit(current);
         void begin(DragStartDetails d) {
           origin = current;

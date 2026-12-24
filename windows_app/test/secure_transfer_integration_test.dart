@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:archive/archive.dart';
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart' show Value, Variable;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -439,6 +439,32 @@ void main() {
             expectedGeneration: generation),
         throwsStateError);
     expect(stock(vault), 99);
+  });
+
+  test(
+      'a warm authenticated desktop database does not reread license files per SQL statement',
+      () async {
+    var authorizationReads = 0;
+    final vault = await fixture('hover_perf_guard', 99,
+        validateAccess: (_) => authorizationReads++);
+    expect(vault.isUnlocked, isTrue);
+    final db = AppDatabase();
+    addTearDown(db.close);
+
+    for (var i = 0; i < 20; i++) {
+      final rows = await db.customSelect(
+          'SELECT count(*) AS n FROM batches WHERE initial_boxes > ?',
+          variables: [const Variable<int>(0)]).getSingle();
+      expect(rows.read<int>('n'), 1);
+    }
+    final afterConnectionWarmup = authorizationReads;
+    for (var i = 0; i < 100; i++) {
+      final rows = await db.customSelect(
+          'SELECT count(*) AS n FROM batches WHERE initial_boxes > ?',
+          variables: [const Variable<int>(0)]).getSingle();
+      expect(rows.read<int>('n'), 1);
+    }
+    expect(authorizationReads - afterConnectionWarmup, 0);
   });
 
   test('LAN JMBK3 receive imports without recovery-code prompt', () async {

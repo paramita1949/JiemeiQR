@@ -1,7 +1,5 @@
 import 'dart:async';
-
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart';
 import 'package:jiemei_secure_backup/jiemei_secure_backup.dart';
@@ -36,6 +34,7 @@ class GateSession implements VaultSession {
   int recoverCalls = 0;
   Completer<void>? closing;
   String? recoveredWith;
+  int keyUnlockCalls = 0;
 
   void changed() => events.add(null);
   @override
@@ -66,6 +65,17 @@ class GateSession implements VaultSession {
     if (password != 'correct-password') {
       throw StateError('fixture_wrong_password');
     }
+    error = null;
+    isUnlocked = dbOpen = true;
+    generation++;
+    changed();
+  }
+
+  @override
+  Future<void> unlockWithMasterKey(Uint8List key) async {
+    keyUnlockCalls++;
+    expect(key, orderedEquals(List<int>.filled(32, 17)));
+    key.fillRange(0, key.length, 0);
     error = null;
     isUnlocked = dbOpen = true;
     generation++;
@@ -109,10 +119,10 @@ Future<void> mountGate(WidgetTester tester, GateSession session,
     Future<void> Function(String)? authorize,
     Future<String?> Function()? loadSavedPassword,
     Future<void> Function(String?)? saveSavedPassword,
+    Future<Uint8List?> Function()? loadVaultKey,
+    Future<void> Function(VaultSession?, bool)? saveVaultKey,
     Future<void> Function(String)? saveLocalRecoveryCode,
-    String? Function()? authorizationBlock,
-    VoidCallback? built,
-    ValueListenable<String?>? lifecycleWarning}) async {
+    VoidCallback? built}) async {
   await tester.pumpWidget(MaterialApp(
       home: MediaQuery(
     data: MediaQueryData(textScaler: TextScaler.linear(scale)),
@@ -120,10 +130,10 @@ Future<void> mountGate(WidgetTester tester, GateSession session,
         session: session,
         windows: windows,
         acquireLicense: authorize ?? (windows ? (_) async {} : null),
-        authorizationBlock: authorizationBlock,
-        lifecycleWarning: lifecycleWarning,
         loadSavedPassword: loadSavedPassword,
         saveSavedPassword: saveSavedPassword,
+        loadVaultKey: loadVaultKey,
+        saveVaultKey: saveVaultKey ?? ((_, __) async {}),
         saveLocalRecoveryCode: saveLocalRecoveryCode ?? ((_) async {}),
         builder: (_) {
           built?.call();
@@ -138,7 +148,7 @@ void main() {
       (tester) async {
     final session = GateSession()..subjectId = 'jm';
     addTearDown(session.events.close);
-    await mountGate(tester, session, authorizationBlock: () => 'expired');
+    await mountGate(tester, session);
     expect(find.text('登录'), findsWidgets);
     expect(field('账号'), findsOneWidget);
     expect(field('密码'), findsOneWidget);
@@ -168,45 +178,6 @@ void main() {
       }
     }
   });
-  testWidgets('disabled account cannot be replaced in the login form',
-      (tester) async {
-    final session = GateSession()
-      ..configured = false
-      ..subjectId = 'jm';
-    addTearDown(session.events.close);
-    var attempts = 0;
-    await mountGate(tester, session,
-        authorizationBlock: () => 'account_disabled',
-        authorize: (_) async => attempts++);
-    expect(
-        tester
-            .widget<TextField>(find.descendant(
-                of: field('账号'), matching: find.byType(TextField)))
-            .readOnly,
-        isTrue);
-    await tester.tap(find.widgetWithText(FilledButton, '设置密码'));
-    await tester.pumpAndSettle();
-    expect(attempts, 0);
-    expect(session.setupCalls, 0);
-  });
-
-  testWidgets('locking during first authorization cancels setup',
-      (tester) async {
-    final session = GateSession()..configured = false;
-    addTearDown(session.events.close);
-    final response = Completer<void>();
-    await mountGate(tester, session, authorize: (_) => response.future);
-    await tester.enterText(field('新密码'), 'correct-password');
-    await tester.enterText(field('确认密码'), 'correct-password');
-    await tester.tap(find.widgetWithText(FilledButton, '设置密码'));
-    await tester.pump();
-    await session.lock();
-    response.complete();
-    await tester.pumpAndSettle();
-    expect(session.setupCalls, 0);
-    expect(session.isUnlocked, isFalse);
-  });
-
   testWidgets('recovery codes copy together and a failed TXT write is visible',
       (tester) async {
     final session = GateSession()..configured = false;
@@ -238,32 +209,54 @@ void main() {
     expect(find.text('BUSINESS-FIXTURE'), findsOneWidget);
   });
 
-  testWidgets('manual lock cancels an outstanding saved-password load',
-      (tester) async {
-    final session = GateSession();
-    addTearDown(session.events.close);
-    final pending = Completer<String?>();
-    await mountGate(tester, session, loadSavedPassword: () => pending.future);
-    await session.lock();
-    pending.complete('correct-password');
-    await tester.pumpAndSettle();
-    expect(session.unlockCalls, 0);
-    expect(session.isUnlocked, isFalse);
-  });
-
-  testWidgets('saved password is restored and submitted locally',
+  testWidgets('saved password is restored but requires a manual login click',
       (tester) async {
     final session = GateSession();
     addTearDown(session.events.close);
     final writes = <String?>[];
+    var authorizations = 0;
     await mountGate(tester, session,
         loadSavedPassword: () async => 'correct-password',
-        saveSavedPassword: (value) async => writes.add(value));
+        saveSavedPassword: (value) async => writes.add(value),
+        authorize: (_) async => authorizations++);
+    await tester.pumpAndSettle();
+    expect(session.unlockCalls, 0);
+    expect(session.isUnlocked, isFalse);
+    expect(authorizations, 0);
+    expect(tester.widget<TextFormField>(field('密码')).controller!.text,
+        'correct-password');
+    await tester.tap(find.widgetWithText(FilledButton, '登录'));
     await tester.pumpAndSettle();
     expect(session.unlockCalls, 1);
     expect(session.isUnlocked, isTrue);
-    expect(writes, isEmpty,
-        reason: 'Auto-login must not rewrite the saved password');
+    expect(writes, ['correct-password']);
+    expect(authorizations, 1);
+    expect(find.text('BUSINESS-FIXTURE'), findsOneWidget);
+  });
+
+  testWidgets('saved DPAPI master key is used only after a manual login click',
+      (tester) async {
+    final session = GateSession();
+    addTearDown(session.events.close);
+    var authorizations = 0;
+    bool? persisted;
+    await mountGate(tester, session,
+        loadSavedPassword: () async => 'correct-password',
+        loadVaultKey: () async => Uint8List.fromList(List<int>.filled(32, 17)),
+        saveSavedPassword: (_) async {},
+        saveVaultKey: (_, remember) async => persisted = remember,
+        authorize: (_) async => authorizations++);
+    await tester.pumpAndSettle();
+    expect(authorizations, 0);
+    expect(session.keyUnlockCalls, 0);
+    expect(session.isUnlocked, isFalse);
+    await tester.tap(find.widgetWithText(FilledButton, '登录'));
+    await tester.pumpAndSettle();
+    expect(authorizations, 1);
+    expect(session.keyUnlockCalls, 1);
+    expect(session.unlockCalls, 0);
+    expect(session.isUnlocked, isTrue);
+    expect(persisted, isTrue);
     expect(find.text('BUSINESS-FIXTURE'), findsOneWidget);
   });
 
@@ -296,39 +289,7 @@ void main() {
   });
 
   testWidgets(
-      'stale submit callback cannot cross a changed authorization state',
-      (tester) async {
-    final session = GateSession();
-    addTearDown(session.events.close);
-    String? reason;
-    await mountGate(tester, session, authorizationBlock: () => reason);
-    await tester.enterText(field('密码'), 'correct-password');
-    final oldAction = tester
-        .widget<FilledButton>(find.widgetWithText(FilledButton, '登录'))
-        .onPressed!;
-    reason = 'expired';
-    await mountGate(tester, session, authorizationBlock: () => reason);
-    oldAction();
-    await tester.pumpAndSettle();
-    expect(session.unlockCalls, 0);
-  });
-  testWidgets(
-      'lifecycle warning is visible and updates without authorization changes',
-      (tester) async {
-    final session = GateSession();
-    final warning = ValueNotifier<String?>('托盘不可用，无法从图标菜单锁定。');
-    addTearDown(session.events.close);
-    addTearDown(warning.dispose);
-    await mountGate(tester, session, lifecycleWarning: warning);
-    expect(find.text('托盘不可用，无法从图标菜单锁定。'), findsOneWidget);
-    warning.value = null;
-    await tester.pump();
-    expect(find.textContaining('Ctrl+Alt+L'), findsNothing);
-    expect(session.unlockCalls, 0);
-  });
-
-  testWidgets(
-      'locked vault does not construct business; visible lock closes session',
+      'successful login displays business immediately with no lock screen',
       (tester) async {
     final session = GateSession();
     addTearDown(session.events.close);
@@ -340,16 +301,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('BUSINESS-FIXTURE'), findsOneWidget);
     expect(session.dbOpen, isTrue);
-    session.closing = Completer<void>();
-    expect(find.text('锁定资料'), findsNothing);
-    final locking = session.lock();
-    await tester.pump();
-    expect(find.text('BUSINESS-FIXTURE'), findsNothing);
-    expect(session.lockCalls, 1);
-    session.closing!.complete();
-    await locking;
-    await tester.pumpAndSettle();
-    expect(session.dbOpen, isFalse);
+    expect(session.lockCalls, 0);
   });
 
   testWidgets(

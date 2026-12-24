@@ -402,6 +402,26 @@ void main() {
     expect(await passwords.read(), isNull);
   }, skip: !Platform.isWindows);
 
+  test('vault master key is stored in a separate current-user DPAPI file',
+      () async {
+    final keys = WindowsVaultKeyStore(root);
+    expect(await keys.read(), isNull);
+    final original = Uint8List.fromList(List<int>.generate(32, (i) => i + 1));
+    final persisted = Uint8List.fromList(original);
+    await keys.write(persisted);
+    expect(persisted, everyElement(0));
+    final reopened = await WindowsVaultKeyStore(root).read();
+    expect(reopened, original);
+    final encrypted =
+        await File('${root.path}/security/vault-key.dpapi').readAsBytes();
+    expect(utf8.decode(encrypted, allowMalformed: true),
+        isNot(contains(base64Encode(original))));
+    await keys.write(null);
+    expect(await keys.read(), isNull);
+    reopened!.fillRange(0, reopened.length, 0);
+    original.fillRange(0, original.length, 0);
+  }, skip: !Platform.isWindows);
+
   test('account scope authorizes different devices using the same signed bytes',
       () async {
     final first =

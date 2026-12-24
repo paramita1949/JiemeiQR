@@ -191,6 +191,34 @@ class VaultSession {
     }
   }
 
+  /// Opens the vault with the 256-bit master key recovered from a separately
+  /// protected current-user key file. This is the quick-login path; login
+  /// authorization is performed by the caller before invoking it.
+  Future<void> unlockWithMasterKey(Uint8List keyBytes) async {
+    if (!configured) throw StateError('需要先设置资料保护');
+    if (keyBytes.length != 32) {
+      keyBytes.fillRange(0, keyBytes.length, 0);
+      throw const FormatException('本机密钥长度无效');
+    }
+    final token = generation;
+    final key = crypto.sodium.secureCopy(keyBytes);
+    keyBytes.fillRange(0, keyBytes.length, 0);
+    _master?.dispose();
+    _master = key;
+    try {
+      await _migrateDatabase();
+      await _migrateFiles();
+      _requireGeneration(token);
+      error = null;
+      generation++;
+      _changed();
+    } catch (e) {
+      error = e.toString();
+      await lock();
+      rethrow;
+    }
+  }
+
   Future<void> recover(String code, String newPassword) async {
     if (!configured) throw StateError('密钥配置不存在');
     final token = generation;

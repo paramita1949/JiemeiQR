@@ -13,8 +13,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
       CreateMutexW(nullptr, FALSE, L"Local\\Booyong.JIEMEI.Windows"), CloseHandle);
   if (!activate || !instance_mutex) return EXIT_FAILURE;
 
-  // Keep the mutex owned until thread exit, before another launcher can create
-  // a Flutter engine or a tray icon. The primary window may still be starting.
+  // Keep the mutex owned until thread exit while the primary window starts.
   for (int attempt = 0; ; ++attempt) {
     const DWORD result = WaitForSingleObject(instance_mutex.get(), 0);
     if (result == WAIT_OBJECT_0 || result == WAIT_ABANDONED) break;

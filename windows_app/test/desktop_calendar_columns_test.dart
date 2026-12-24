@@ -1,4 +1,6 @@
 // ignore_for_file: avoid_print
+import 'dart:ui' show PointerDeviceKind;
+
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -20,6 +22,20 @@ const columns = [
   'actions'
 ];
 const labels = ['出库日期', '运单号', '商家', '产品码', '批号', '日期批号', '箱数', '操作'];
+
+// ignore: must_be_immutable
+class _CountingTextScaler extends TextScaler {
+  int calls = 0;
+  @override
+  double get textScaleFactor => 1;
+
+  @override
+  double scale(double fontSize) {
+    calls++;
+    return fontSize;
+  }
+}
+
 void main() {
   setUpAll(loadCaptureFonts);
   late AppDatabase db;
@@ -72,6 +88,7 @@ void main() {
       {double width = 1920,
       double height = 768,
       double scale = 1,
+      TextScaler? textScaler,
       Brightness brightness = Brightness.light}) async {
     t.view.physicalSize = Size(width, height);
     t.view.devicePixelRatio = 1;
@@ -85,7 +102,7 @@ void main() {
               seedColor: Colors.blue, brightness: brightness)),
       builder: (context, child) => MediaQuery(
           data: MediaQuery.of(context)
-              .copyWith(textScaler: TextScaler.linear(scale)),
+              .copyWith(textScaler: textScaler ?? TextScaler.linear(scale)),
           child: child!),
       home: Scaffold(
           body: DesktopOutboundCalendar(
@@ -120,6 +137,37 @@ void main() {
     print(
         'CALENDAR columns=8 headerBodyAligned=true dailyBoxes=12,4 totalBoxes=16');
     await captureDesktopUi(t, 'calendar-columns-1920');
+    await end(t);
+  });
+
+  testWidgets('hovering one outbound row does not remeasure every table cell',
+      (t) async {
+    for (var i = 1; i <= 30; i++) {
+      final merchant = await db.into(db.orders).insert(OrdersCompanion.insert(
+          waybillNo: 'HOVER-$i',
+          merchantName: 'Hover fixture merchant $i',
+          orderDate: DateTime(2026, 12, 22)));
+      await db.into(db.stockMovements).insert(StockMovementsCompanion.insert(
+          batchId: batch,
+          type: StockMovementType.orderOut,
+          boxes: i,
+          orderId: Value(merchant),
+          movementDate: DateTime(2026, 12, 22, 16, i)));
+    }
+    final scaler = _CountingTextScaler();
+    await mount(t, textScaler: scaler);
+    scaler.calls = 0;
+    final cell = find.byKey(const ValueKey('calendar-cell-merchant-0'));
+    expect(cell, findsOneWidget);
+    final mouse = await t.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: t.getCenter(cell));
+    await mouse.moveTo(t.getCenter(cell));
+    await t.pump();
+    expect(
+        find.byKey(const ValueKey('calendar-order-summary')), findsOneWidget);
+    expect(scaler.calls, lessThan(20),
+        reason: 'Hover should repaint its row and order summary only.');
+    await mouse.removePointer();
     await end(t);
   });
   test('outbound dates aggregation and historical search unchanged', () async {

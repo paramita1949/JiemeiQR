@@ -63,6 +63,50 @@ class WindowsSavedPasswordStore {
   }
 }
 
+/// A master key file protected for the current Windows user by DPAPI.
+/// The encrypted vault key is loaded only while logging in, never per query.
+class WindowsVaultKeyStore {
+  WindowsVaultKeyStore(this.root);
+  final Directory root;
+  File get _file => File('${root.path}/security/vault-key.dpapi');
+
+  Future<Uint8List?> read() async {
+    if (!Platform.isWindows) throw const LicenseException('license_platform');
+    if (!await _file.exists()) return null;
+    final protected = await _file.readAsBytes();
+    final key = _dpapi(protected, false);
+    if (key.length != 32) {
+      key.fillRange(0, key.length, 0);
+      throw const LicenseException('vault_key_invalid');
+    }
+    return key;
+  }
+
+  Future<void> write(Uint8List? key) async {
+    if (!Platform.isWindows) throw const LicenseException('license_platform');
+    if (key == null) {
+      if (await _file.exists()) await _file.delete();
+      return;
+    }
+    if (key.length != 32) throw const LicenseException('vault_key_invalid');
+    late final Uint8List protected;
+    try {
+      protected = _dpapi(key, true);
+    } finally {
+      key.fillRange(0, key.length, 0);
+    }
+    await _file.parent.create(recursive: true);
+    final temporary = File('${_file.path}.writing');
+    try {
+      await temporary.writeAsBytes(protected, flush: true);
+      await temporary.rename(_file.path);
+    } finally {
+      protected.fillRange(0, protected.length, 0);
+      if (await temporary.exists()) await temporary.delete();
+    }
+  }
+}
+
 /// Main owns VaultSession: await requireValid before unlock, requireCachedValid
 /// before DB/export. This is not cloud login. State is separate from imports.
 /// A privileged patched client/full-system snapshot/offline revoke is not solved.
@@ -157,8 +201,6 @@ class LicenseController {
   late LicenseClock _clock;
   late final bool _wasInitialized;
   late _State _state;
-  Timer? _timer;
-  String? _activeSubject;
   LicenseException? _runtimeFailure;
   bool _disposed = false, _authorizing = false;
   Future<LicenseHeartbeatResult>? _pendingHeartbeat;
@@ -185,8 +227,6 @@ class LicenseController {
           throw const LicenseException('heartbeat_unavailable');
         }
         requireCachedValid(subject);
-        _activeSubject = subject;
-        _startTimer();
         return;
       }
       final refresh = _locked(() {
@@ -233,9 +273,7 @@ class LicenseController {
           _save(); // No authorization before durable protected commit.
         });
       }
-      _activeSubject = subject;
       _runtimeFailure = null;
-      _startTimer();
     } on FileSystemException {
       throw const LicenseException('license_state_io');
     } finally {
@@ -248,8 +286,6 @@ class LicenseController {
   /// Begin periodic renewal without adding a network request to app startup.
   void startMonitoring(String subject) {
     _check(subject);
-    _activeSubject = subject;
-    _startTimer();
     try {
       requireCachedValid(subject);
     } on LicenseException catch (error) {
@@ -371,26 +407,6 @@ class LicenseController {
     try {
       await callback(code);
     } on Object {/* protected denial remains */}
-  }
-
-  void _startTimer() {
-    _timer ??= Timer.periodic(const Duration(minutes: 30), (_) {
-      if (_disposed || _pendingHeartbeat != null || _authorizing) return;
-      unawaited(_poll());
-    });
-  }
-
-  Future<void> _poll() async {
-    final subject = _activeSubject;
-    if (subject == null || _disposed) return;
-    try {
-      if (_heartbeat != null) await heartbeatNow(subject);
-      requireCachedValid(subject);
-    } on LicenseException catch (error) {
-      final changed = blockedReason != error.code;
-      _runtimeFailure = error;
-      if (changed && !isRevoked) await _notify(error.code);
-    } on Object {/* no uncaught timer errors or sensitive logs */}
   }
 
   /// No network/no expiry grace. Reopen protected state EVERY call: deletion or
@@ -636,8 +652,6 @@ class LicenseController {
 
   void dispose() {
     _disposed = true;
-    _timer?.cancel();
-    _activeSubject = null;
     _state.secret.fillRange(0, _state.secret.length, 0);
   }
 

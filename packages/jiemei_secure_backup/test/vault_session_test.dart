@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:jiemei_secure_backup/jiemei_secure_backup.dart';
 import 'package:sqlite3/sqlite3.dart';
 import 'package:test/test.dart';
@@ -243,6 +244,33 @@ void main() {
       expect(session.isUnlocked, isTrue);
     },
   );
+  test('a persisted authenticated master key restores the encrypted database without password KDF', () async {
+    var loginAuthorizations = 0;
+    session = VaultSession(
+      crypto: crypto,
+      root: root,
+      databasePath: '${root.path}/jiemei.sqlite',
+      beforeUnlock: (_) async => loginAuthorizations++,
+    );
+    VaultSession.active = session;
+    await session.setup(subject: 'A', password: '本地密码2026');
+    expect(loginAuthorizations, 1);
+    final persistedKey = session.withKey((key) =>
+        key.runUnlockedSync((bytes) => Uint8List.fromList(bytes)));
+    final db = session.openDatabase(session.databasePath);
+    db.execute('CREATE TABLE startup_key_fixture(value INTEGER)');
+    db.execute('INSERT INTO startup_key_fixture VALUES (314)');
+    await session.lock();
+
+    await session.unlockWithMasterKey(persistedKey);
+
+    expect(loginAuthorizations, 1,
+        reason: 'cold key-file unlock must not recheck login authorization');
+    expect(session.openDatabase(session.databasePath)
+        .select('SELECT value FROM startup_key_fixture').single['value'], 314);
+    expect(persistedKey, everyElement(0),
+        reason: 'unlockWithMasterKey clears the supplied plaintext key');
+  });
   test(
     'encrypted file without active session cannot fall back to plaintext',
     () async {

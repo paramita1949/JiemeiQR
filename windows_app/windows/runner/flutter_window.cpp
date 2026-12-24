@@ -27,9 +27,6 @@ bool FlutterWindow::OnCreate() {
   }
   RegisterPlugins(flutter_controller_->engine());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
-  security_bridge_ = std::make_unique<SecurityWindowBridge>(
-      GetHandle(), flutter_controller_->view()->GetNativeWindow(),
-      flutter_controller_->engine()->messenger());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     // Show the first rendered frame maximized, not fullscreen. Users can still
@@ -50,7 +47,6 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
-  security_bridge_.reset();
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
@@ -63,18 +59,14 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
   if (message == activate_message_) {
-    // Restore only the native window. A locked Flutter session stays locked.
+    // Restore only the native window; the Flutter login state is unchanged.
     if (!first_frame_shown_) {
       activate_on_first_frame_ = true;
-    } else if (security_bridge_) {
-      security_bridge_->Show();
+    } else {
+      ::ShowWindow(GetHandle(), ::IsIconic(GetHandle()) ? SW_RESTORE : SW_SHOW);
+      ::SetForegroundWindow(GetHandle());
     }
     return 0;
-  }
-  // Security events cannot be swallowed by a plugin's window procedure.
-  if (security_bridge_) {
-    const auto result = security_bridge_->HandleMessage(message, wparam, lparam);
-    if (result) return *result;
   }
   // Give Flutter, including plugins, an opportunity to handle window messages.
   if (flutter_controller_) {

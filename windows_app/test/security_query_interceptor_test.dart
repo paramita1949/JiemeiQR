@@ -21,7 +21,7 @@ class _CountingSession extends GateSession {
 
 void main() {
   test(
-      'an open database validates once per read and rejects stale or expired access',
+      'an open database does not revalidate authorization per read and rejects stale generations',
       () async {
     final session = _CountingSession()..isUnlocked = true;
     final db = AppDatabase.forTesting(
@@ -38,12 +38,10 @@ void main() {
     for (var i = 0; i < 20; i++) {
       expect(await read(), 1);
     }
-    // Authorization file IO and its fsync are performed once, not again when
-    // Drift opens an already open executor for the same statement.
-    expect(session.validations - before, 20);
+    expect(session.validations - before, 0);
 
     session.expired = true;
-    await expectLater(read(), throwsA(isA<LicenseException>()));
+    expect(await read(), 1);
     session.expired = false;
     await session.lock();
     await session.unlock('correct-password');

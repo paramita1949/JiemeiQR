@@ -1,7 +1,7 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:qrscan_windows/features/desktop/desktop_shell.dart';
 import 'package:qrscan_windows/data/app_database.dart';
@@ -13,7 +13,6 @@ import 'package:qrscan_windows/shared/platform/app_storage_paths.dart';
 import 'package:qrscan_windows/features/security/security_runtime.dart';
 import 'package:qrscan_windows/features/security/security_gate.dart';
 import 'package:qrscan_windows/features/security/license_controller.dart';
-import 'package:qrscan_windows/features/desktop/desktop_window_lifecycle.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -30,45 +29,11 @@ Future<void> main() async {
         crypto: crypto,
         root: root,
         databasePath: p.join(root.path, 'jiemei.sqlite'),
-        legacyFiles: await managedLegacySecurityFiles(),
-        beforeUnlock: (subject) async {
-          if (license == null) throw const LicenseException('license_config');
-          try {
-            license.requireCachedValid(subject);
-          } on LicenseException {
-            session.error = '授权未通过，请检查账号或稍后重试。';
-            rethrow;
-          }
-        },
-        validateAccess: (subject) {
-          if (license == null) throw const LicenseException('license_config');
-          license.requireCachedValid(subject);
-        });
+        legacyFiles: await managedLegacySecurityFiles());
     VaultSession.active = session;
     await session.load();
-    if (license == null) session.error ??= '正式授权尚未配置，请联系管理员提供发行公钥和授权仓库。';
-    if (license != null && session.configured) {
-      try {
-        license.startMonitoring(session.subjectId);
-      } on LicenseException catch (error) {
-        session.error = error.toString();
-      }
-    }
     final savedPasswords = WindowsSavedPasswordStore(root);
-    final lifecycle = DesktopWindowLifecycle(session);
-    if (license != null) {
-      license.onRevoked =
-          (code) => closeRevokedDesktopSession(session, () async {
-                try {
-                  await lifecycle.exit();
-                } catch (_) {
-                  await SystemNavigator.pop();
-                }
-              });
-    }
-    try {
-      await lifecycle.initialize();
-    } catch (_) {/* 保持窗口可见，手动锁定仍可用。 */}
+    final savedVaultKeys = WindowsVaultKeyStore(root);
     runApp(MaterialApp(
         title: '洁美管家',
         debugShowCheckedModeBanner: false,
@@ -83,10 +48,22 @@ Future<void> main() async {
         home: SecurityGate(
             session: session,
             windows: true,
-            authorizationBlock: () => license?.blockedReason,
-            lifecycleWarning: lifecycle.warning,
             loadSavedPassword: savedPasswords.read,
             saveSavedPassword: savedPasswords.write,
+            loadVaultKey: savedVaultKeys.read,
+            saveVaultKey: (session, remember) async {
+              if (!remember) {
+                await savedVaultKeys.write(null);
+                return;
+              }
+              if (session == null) {
+                await savedVaultKeys.write(null);
+                return;
+              }
+              final key = session.withKey((master) =>
+                  master.runUnlockedSync((bytes) => Uint8List.fromList(bytes)));
+              await savedVaultKeys.write(key);
+            },
             saveLocalRecoveryCode: (local) =>
                 File(p.join(root.path, '洁美管家-恢复码.txt'))
                     .writeAsString('本机密码恢复码：$local\r\n', flush: true),
@@ -95,7 +72,9 @@ Future<void> main() async {
                 throw const LicenseException('license_config');
               }
               try {
-                await license.authorize(subject, online: true);
+                // The signed license is read and checked at login only. Its
+                // persistent protected file is not revisited per SQL statement.
+                await license.authorize(subject);
               } on LicenseException {
                 session.error = '授权未通过，请检查账号或稍后重试。';
                 rethrow;
@@ -113,7 +92,7 @@ Future<void> main() async {
   WidgetsBinding.instance.addPostFrameCallback((_) => updates.check());
 }
 
-/// 只有解锁后才加载加密偏好、创建业务连接，锁定后销毁旧会话业务树。
+/// 只有登录后才加载加密偏好并创建业务连接。
 class _UnlockedDesktopApp extends StatefulWidget {
   const _UnlockedDesktopApp({super.key, required this.updates});
   final WindowsUpdateController updates;
@@ -129,7 +108,8 @@ class _UnlockedDesktopAppState extends State<_UnlockedDesktopApp> {
       future: _preferences,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
-          return const Scaffold(body: Center(child: Text('加密设置读取失败，请锁定后重试。')));
+          return const Scaffold(
+              body: Center(child: Text('加密设置读取失败，请重新登录后重试。')));
         }
         if (!snapshot.hasData) {
           return const Scaffold(

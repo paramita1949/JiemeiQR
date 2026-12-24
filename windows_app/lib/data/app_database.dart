@@ -397,7 +397,6 @@ LazyDatabase _openConnection({bool singleInstance = true}) {
   return LazyDatabase(() async {
     final session = VaultSession.active;
     if (session != null) {
-      session.requireUnlocked();
       return NativeDatabase.opened(session.openDatabase(session.databasePath))
           .interceptWith(SecurityQueryInterceptor(session));
     }
