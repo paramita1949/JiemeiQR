@@ -1,6 +1,7 @@
 import 'package:qrscan_windows/shared/widgets/desktop_notice.dart';
 import 'package:drift/drift.dart' hide Column;
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:qrscan_windows/data/app_database.dart';
@@ -89,13 +90,15 @@ class _DesktopOutboundTable extends StatefulWidget {
       required this.onSelect,
       required this.onOpenBatch,
       required this.onOpenOrder,
-      required this.onHover});
+      required this.onHover,
+      required this.hoveredWaybill});
   final AppDatabase database;
   final List<DesktopOutboundRow> rows;
   final int? selected;
   final ValueChanged<int> onSelect, onOpenBatch;
   final ValueChanged<int>? onOpenOrder;
   final ValueChanged<String?> onHover;
+  final ValueListenable<String?> hoveredWaybill;
   @override
   State<_DesktopOutboundTable> createState() => _DesktopOutboundTableState();
 }
@@ -303,6 +306,8 @@ class _DesktopOutboundTableState extends State<_DesktopOutboundTable> {
                                             return _DesktopOutboundHoverRow(
                                                 group: group,
                                                 onHover: widget.onHover,
+                                                hoveredWaybill:
+                                                    widget.hoveredWaybill,
                                                 baseColor: baseColor,
                                                 hoverColor: yellow,
                                                 surfaceKey: ValueKey(
@@ -376,6 +381,7 @@ class _DesktopOutboundHoverRow extends StatefulWidget {
   const _DesktopOutboundHoverRow({
     required this.group,
     required this.onHover,
+    required this.hoveredWaybill,
     required this.baseColor,
     required this.hoverColor,
     required this.surfaceKey,
@@ -384,6 +390,7 @@ class _DesktopOutboundHoverRow extends StatefulWidget {
 
   final String group;
   final ValueChanged<String?> onHover;
+  final ValueListenable<String?> hoveredWaybill;
   final Color baseColor;
   final Color hoverColor;
   final Key surfaceKey;
@@ -395,11 +402,7 @@ class _DesktopOutboundHoverRow extends StatefulWidget {
 }
 
 class _DesktopOutboundHoverRowState extends State<_DesktopOutboundHoverRow> {
-  bool _hovered = false;
-
   void _setHovered(bool value) {
-    if (_hovered == value) return;
-    setState(() => _hovered = value);
     widget.onHover(value ? widget.group : null);
   }
 
@@ -407,10 +410,15 @@ class _DesktopOutboundHoverRowState extends State<_DesktopOutboundHoverRow> {
   Widget build(BuildContext context) => MouseRegion(
       onEnter: (_) => _setHovered(true),
       onExit: (_) => _setHovered(false),
-      child: Material(
-          key: widget.surfaceKey,
-          color: _hovered ? widget.hoverColor : widget.baseColor,
-          child: widget.child));
+      child: ValueListenableBuilder<String?>(
+          valueListenable: widget.hoveredWaybill,
+          child: widget.child,
+          builder: (context, hoveredWaybill, child) => Material(
+              key: widget.surfaceKey,
+              color: hoveredWaybill == widget.group
+                  ? widget.hoverColor
+                  : widget.baseColor,
+              child: child)));
 }
 
 class DesktopOutboundCalendar extends StatefulWidget {
@@ -694,6 +702,7 @@ class _DesktopOutboundCalendarState extends State<DesktopOutboundCalendar> {
                                             selected: selected,
                                             onHover: (value) =>
                                                 _hoverWaybill.value = value,
+                                            hoveredWaybill: _hoverWaybill,
                                             onSelect: (id) => setState(() =>
                                                 widget.task
                                                         .calendarSelectedOrderId =
