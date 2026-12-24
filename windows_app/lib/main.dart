@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -32,9 +34,9 @@ Future<void> main() async {
         beforeUnlock: (subject) async {
           if (license == null) throw const LicenseException('license_config');
           try {
-            await license.requireValid(subject);
+            license.requireCachedValid(subject);
           } on LicenseException {
-            session.error = '请授权，联系商家';
+            session.error = '授权未通过，请检查账号或稍后重试。';
             rethrow;
           }
         },
@@ -45,6 +47,14 @@ Future<void> main() async {
     VaultSession.active = session;
     await session.load();
     if (license == null) session.error ??= '正式授权尚未配置，请联系管理员提供发行公钥和授权仓库。';
+    if (license != null && session.configured) {
+      try {
+        license.startMonitoring(session.subjectId);
+      } on LicenseException catch (error) {
+        session.error = error.toString();
+      }
+    }
+    final savedPasswords = WindowsSavedPasswordStore(root);
     final lifecycle = DesktopWindowLifecycle(session);
     if (license != null) {
       license.onRevoked =
@@ -74,8 +84,13 @@ Future<void> main() async {
             session: session,
             windows: true,
             authorizationBlock: () => license?.blockedReason,
-            deviceHash: license?.deviceHash,
             lifecycleWarning: lifecycle.warning,
+            loadSavedPassword: savedPasswords.read,
+            saveSavedPassword: savedPasswords.write,
+            saveRecoveryCodes: (local, backup) =>
+                File(p.join(root.path, '洁美管家-恢复码.txt')).writeAsString(
+                    '本机密码恢复码：$local\r\n资料备份恢复码：$backup\r\n',
+                    flush: true),
             acquireLicense: (subject) async {
               if (license == null) {
                 throw const LicenseException('license_config');
@@ -83,7 +98,7 @@ Future<void> main() async {
               try {
                 await license.authorize(subject, online: true);
               } on LicenseException {
-                session.error = '请授权，联系商家';
+                session.error = '授权未通过，请检查账号或稍后重试。';
                 rethrow;
               }
               session.error = null;

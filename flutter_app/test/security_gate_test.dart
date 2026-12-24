@@ -142,10 +142,10 @@ void main() {
     });
     expect(find.text('请授权，联系商家'), findsNothing);
     expect(find.byType(Image), findsNothing);
-    expect(field('本地密码'), findsOneWidget);
+    expect(field('密码'), findsOneWidget);
     expect(reads, 0);
-    await tester.enterText(field('本地密码'), 'correct-password');
-    await tester.tap(find.text('解锁'));
+    await tester.enterText(field('密码'), 'correct-password');
+    await tester.tap(find.widgetWithText(FilledButton, '登录'));
     await tester.pumpAndSettle();
     expect(find.text('BUSINESS-FIXTURE'), findsOneWidget);
     expect(find.byType(Image), findsNothing);
@@ -185,11 +185,11 @@ void main() {
     await mountGate(tester, session);
     await tester.enterText(field('新密码'), 'correct-password');
     await tester.enterText(field('确认密码'), 'correct-password');
-    await tester.tap(find.text('设置密码'));
+    await tester.tap(find.widgetWithText(FilledButton, '设置密码'));
     await tester.pumpAndSettle();
     expect(session.configured, isTrue);
-    await tester.enterText(field('本地密码'), 'correct-password');
-    await tester.tap(find.text('解锁'));
+    await tester.enterText(field('密码'), 'correct-password');
+    await tester.tap(find.widgetWithText(FilledButton, '登录'));
     await tester.pumpAndSettle();
     expect(find.text('UNACKNOWLEDGED-LOCAL-FIXTURE'), findsOneWidget);
     expect(find.text('BUSINESS-FIXTURE'), findsNothing);
@@ -218,8 +218,8 @@ void main() {
     var builds = 0;
     await mountGate(tester, session, built: () => builds++);
     expect(builds, 0);
-    await tester.enterText(field('本地密码'), 'correct-password');
-    await tester.tap(find.text('解锁'));
+    await tester.enterText(field('密码'), 'correct-password');
+    await tester.tap(find.widgetWithText(FilledButton, '登录'));
     await tester.pumpAndSettle();
     expect(find.text('BUSINESS-FIXTURE'), findsOneWidget);
     expect(session.dbOpen, isTrue);
@@ -241,12 +241,12 @@ void main() {
     await mountGate(tester, session);
     await tester.enterText(field('新密码'), 'correct-password');
     await tester.enterText(field('确认密码'), 'different');
-    await tester.tap(find.text('设置密码'));
+    await tester.tap(find.widgetWithText(FilledButton, '设置密码'));
     await tester.pumpAndSettle();
     expect(session.setupCalls, 0);
     expect(find.text('两次密码不一致。'), findsOneWidget);
     await tester.enterText(field('确认密码'), 'correct-password');
-    await tester.tap(find.text('设置密码'));
+    await tester.tap(find.widgetWithText(FilledButton, '设置密码'));
     await tester.pumpAndSettle();
     expect(find.text('LOCAL-RECOVERY-FIXTURE'), findsOneWidget);
     expect(find.text('BACKUP-RECOVERY-FIXTURE'), findsOneWidget);
@@ -304,9 +304,8 @@ void main() {
     await tester.tap(find.byTooltip('复制设备申请码'));
     await tester.pumpAndSettle();
     expect(copied, 'PUBLIC-HASH-FIXTURE');
-    await tester.tap(find.text('从 GitHub 获取授权'));
-    await tester.pumpAndSettle();
-    expect(account, 'warehouse_01');
+    expect(find.text('从 GitHub 获取授权'), findsNothing);
+    expect(account, isNull);
     expect(session.unlockCalls, 0);
     expect(find.text('BUSINESS-FIXTURE'), findsNothing);
     expect(find.textContaining('离线导入许可'), findsNothing);
@@ -322,7 +321,7 @@ void main() {
     await mountGate(tester, session);
     await tester.enterText(field('新密码'), 'correct-password');
     await tester.enterText(field('确认密码'), 'correct-password');
-    await tester.tap(find.text('设置密码'));
+    await tester.tap(find.widgetWithText(FilledButton, '设置密码'));
     await tester.pumpAndSettle();
     expect(find.text('授权配置未完成，请联系发行方。'), findsOneWidget);
     expect(find.text('BUSINESS-FIXTURE'), findsNothing);
@@ -356,7 +355,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
     await mountGate(tester, session);
-    await tester.enterText(field('本地密码'), 'draft-password');
+    await tester.enterText(field('密码'), 'draft-password');
     for (final width in [
       375.0,
       420.0,
@@ -373,10 +372,10 @@ void main() {
         expect(tester.getSize(find.byType(Card)).width, lessThanOrEqualTo(480));
         expect(tester.getSize(find.byType(Card)).width,
             lessThanOrEqualTo(width - 32));
-        expect(tester.widget<TextFormField>(field('本地密码')).controller!.text,
+        expect(tester.widget<TextFormField>(field('密码')).controller!.text,
             'draft-password');
         expect(tester.takeException(), isNull);
-        await tester.ensureVisible(find.text('解锁'));
+        await tester.ensureVisible(find.widgetWithText(FilledButton, '登录'));
         await tester.pump();
         expect(tester.takeException(), isNull);
       }

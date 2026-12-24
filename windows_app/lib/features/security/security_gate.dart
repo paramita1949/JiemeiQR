@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/services.dart';
 import 'package:jiemei_secure_backup/jiemei_secure_backup.dart';
+import 'package:qrscan_windows/shared/widgets/desktop_notice.dart';
 
 /// Constructs business UI only inside an unlocked vault generation.
 /// Database/key cleanup and authorization are owned by the supplied session.
@@ -14,21 +15,10 @@ class SecurityGate extends StatefulWidget {
       required this.builder,
       this.acquireLicense,
       this.authorizationBlock,
-      this.deviceHash,
       this.lifecycleWarning,
-      this.approvedAccounts = const [
-        'jm',
-        'jm01',
-        'jm02',
-        'jm03',
-        'jm04',
-        'jm05',
-        'jm06',
-        'jm07',
-        'jm08',
-        'jm09',
-        'jm10'
-      ],
+      this.loadSavedPassword,
+      this.saveSavedPassword,
+      this.saveRecoveryCodes,
       this.windows = false});
 
   final VaultSession session;
@@ -39,12 +29,11 @@ class SecurityGate extends StatefulWidget {
   /// an authorization grant: setup/unlock/recover still use the real session.
   final String? Function()? authorizationBlock;
 
-  /// Public device request hash supplied by the license controller, never a key.
-  final String? deviceHash;
   final ValueListenable<String?>? lifecycleWarning;
+  final Future<String?> Function()? loadSavedPassword;
+  final Future<void> Function(String? password)? saveSavedPassword;
+  final Future<void> Function(String local, String backup)? saveRecoveryCodes;
 
-  /// UI choices only. Selecting an account never grants or bypasses a license.
-  final List<String> approvedAccounts;
   final bool windows;
 
   @override
@@ -63,17 +52,16 @@ class _SecurityGateState extends State<SecurityGate>
   bool _busy = false;
   bool _recovering = false;
   bool _recoveryCard = false;
-  bool _savedCodes = false;
+  bool _rememberPassword = false;
+  bool _restoringPassword = false;
   bool _shielded = false;
   bool _foreground = true;
   bool _wasUnlocked = false;
-  bool _copiedDeviceHash = false;
-  bool _manualAccount = false;
   int _operation = 0;
   String? _error;
   String? _authorizationFailure;
   String? _disabledSubject;
-  static const _contactMessage = '请授权，联系商家';
+  static const _contactMessage = '授权未通过，请检查账号或稍后重试。';
 
   String? _providedAuthorizationBlock() {
     if (!widget.windows) return null;
@@ -144,25 +132,18 @@ class _SecurityGateState extends State<SecurityGate>
 
   void _attach() {
     final subject = widget.session.subjectId;
-    _account.text = subject.isNotEmpty || !widget.windows
-        ? subject
-        : widget.approvedAccounts.contains('jm')
-            ? 'jm'
-            : widget.approvedAccounts.isNotEmpty
-                ? widget.approvedAccounts.first
-                : '';
-    _manualAccount = widget.windows &&
-        subject.isNotEmpty &&
-        !widget.approvedAccounts.contains(subject);
+    _account.text = subject;
     _wasUnlocked = widget.session.isUnlocked;
     _recoveryCard = widget.session.recoveryCodeOnSetup != null;
     _rememberBlockedSubject();
+    if (widget.windows && widget.session.configured) {
+      unawaited(_restoreSavedPassword());
+    }
     _changes = widget.session.changes.listen((_) {
       if (!mounted) return;
       final unlocked = widget.session.isUnlocked;
       if (_wasUnlocked && !unlocked) {
         _clearSecrets();
-        _savedCodes = false;
       }
       _wasUnlocked = unlocked;
       _rememberBlockedSubject();
@@ -177,6 +158,47 @@ class _SecurityGateState extends State<SecurityGate>
     });
   }
 
+  Future<void> _restoreSavedPassword() async {
+    final load = widget.loadSavedPassword;
+    if (load == null || _restoringPassword) return;
+    final session = widget.session;
+    final operation = _operation;
+    final generation = session.generation;
+    _restoringPassword = true;
+    try {
+      final password = await load();
+      if (!mounted ||
+          generation != session.generation ||
+          operation != _operation ||
+          !identical(session, widget.session) ||
+          session.isUnlocked ||
+          _password.text.isNotEmpty ||
+          password == null ||
+          password.isEmpty) {
+        return;
+      }
+      _password.text = password;
+      _rememberPassword = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted ||
+            generation != session.generation ||
+            operation != _operation ||
+            !identical(session, widget.session) ||
+            !session.configured ||
+            session.isUnlocked ||
+            _busy) {
+          return;
+        }
+        unawaited(_submit(_authorizationReason));
+      });
+    } catch (_) {
+      // A stale or unreadable DPAPI entry must leave the normal login form usable.
+    } finally {
+      _restoringPassword = false;
+      if (mounted) setState(() {});
+    }
+  }
+
   @override
   void didUpdateWidget(covariant SecurityGate oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -184,7 +206,7 @@ class _SecurityGateState extends State<SecurityGate>
       unawaited(_changes?.cancel());
       _operation++;
       _clearSecrets();
-      _busy = _recovering = _savedCodes = _shielded = false;
+      _busy = _recovering = _shielded = false;
       _error = null;
       _attach();
     }
@@ -214,7 +236,6 @@ class _SecurityGateState extends State<SecurityGate>
     setState(() {
       _shielded = true;
       _busy = true;
-      _savedCodes = false;
       _error = null;
       _clearSecrets();
     });
@@ -233,11 +254,6 @@ class _SecurityGateState extends State<SecurityGate>
 
   Future<void> _run(Future<void> Function() action,
       {bool setup = false}) async {
-    // Also protects stale password/reset/setup callbacks retained by a prior frame.
-    if (_authorizationReason != null) {
-      if (mounted) setState(() => _error = _contactMessage);
-      return;
-    }
     if (_busy || !_foreground || !(_form.currentState?.validate() ?? false)) {
       return;
     }
@@ -255,7 +271,35 @@ class _SecurityGateState extends State<SecurityGate>
       if (!mounted || operation != _operation) return;
       _error = session.error;
       if (session.isUnlocked && _error == null) {
-        if (needsRecoveryCard) _recoveryCard = true;
+        if (widget.windows && widget.saveSavedPassword != null) {
+          try {
+            await widget
+                .saveSavedPassword!(_rememberPassword ? _password.text : null);
+          } catch (_) {
+            _rememberPassword = false;
+            if (mounted && operation == _operation) {
+              DesktopNotice.of(context).showSnackBar(
+                  const SnackBar(content: Text('密码保存失败，请重新登录后重试。')));
+            }
+          }
+        }
+        if (!mounted || operation != _operation || !session.isUnlocked) return;
+        if (needsRecoveryCard) {
+          final local = session.recoveryCodeOnSetup;
+          final backup = _backupRecoveryCode();
+          if (widget.windows &&
+              local != null &&
+              backup != null &&
+              widget.saveRecoveryCodes != null) {
+            try {
+              await widget.saveRecoveryCodes!(local, backup);
+            } catch (_) {
+              _error = '恢复码文件保存失败，请先复制并保存恢复码。';
+            }
+          }
+          _recoveryCard = true;
+        }
+        if (!mounted || operation != _operation || !session.isUnlocked) return;
         _shielded = false;
         _recovering = false;
         _clearSecrets();
@@ -277,61 +321,54 @@ class _SecurityGateState extends State<SecurityGate>
     }
   }
 
-  Future<void> _submit() => _run(() {
-        if (!widget.session.configured) {
-          return widget.session
-              .setup(subject: _account.text.trim(), password: _password.text);
+  Future<void> _submit(String? authorizationAtBuild) {
+    if (authorizationAtBuild != _authorizationReason) return Future.value();
+    final session = widget.session;
+    final generation = session.generation;
+    final firstSetup = !session.configured;
+    final account = firstSetup ? _account.text.trim() : session.subjectId;
+    final password = _password.text;
+    final recovery = _recovery.text.trim();
+    final recovering = _recovering;
+    return _run(() async {
+      if (widget.windows && (firstSetup || _authorizationReason != null)) {
+        final acquire = widget.acquireLicense;
+        if (acquire == null) throw const LicenseException('license_config');
+        await acquire(account);
+        if (!mounted ||
+            !identical(session, widget.session) ||
+            generation != session.generation) {
+          return;
         }
-        if (_recovering) {
-          return widget.session.recover(_recovery.text.trim(), _password.text);
-        }
-        return widget.session.unlock(_password.text);
-      }, setup: !widget.session.configured);
-
-  Future<void> _authorize() async {
-    if (_busy || !_foreground || widget.acquireLicense == null) return;
-    _rememberBlockedSubject();
-    // Known disabled subjects cannot be replaced, even through a stale controller.
-    if (_disabledSubject != null) _account.text = _disabledSubject!;
-    if (_account.text.trim().isEmpty) {
-      setState(() => _error = '请输入授权账号。');
-      return;
-    }
-    final operation = ++_operation;
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      // This callback acquires/verifies a license; it does not unlock the vault.
-      await widget.acquireLicense!(_account.text.trim());
-      if (mounted && operation == _operation) {
-        _error = widget.session.error;
-        if (_providedAuthorizationBlock() == null &&
-            _sessionAuthorizationCode(widget.session.error) == null) {
-          _authorizationFailure = null;
-          _disabledSubject = null;
-        }
+        _authorizationFailure = null;
+        _disabledSubject = null;
       }
-    } catch (error) {
-      if (mounted && operation == _operation) {
-        _error = _captureAuthorizationDenial(error)
-            ? _contactMessage
-            : widget.session.error ?? '获取授权失败，请联网后重试。';
+      if (firstSetup) {
+        await session.setup(subject: account, password: password);
+      } else if (recovering) {
+        await session.recover(recovery, password);
+      } else {
+        await session.unlock(password);
       }
-    } finally {
-      if (mounted && operation == _operation) setState(() => _busy = false);
-    }
+    }, setup: firstSetup);
   }
 
-  Future<void> _copyDeviceHash() async {
-    final hash = widget.deviceHash;
-    if (hash == null || hash.isEmpty) return;
+  Future<void> _copyRecoveryCodes() async {
+    final local = widget.session.recoveryCodeOnSetup;
+    final backup = _backupRecoveryCode();
+    if (local == null || backup == null) return;
     try {
-      await Clipboard.setData(ClipboardData(text: hash));
-      if (mounted) setState(() => _copiedDeviceHash = true);
+      await Clipboard.setData(
+          ClipboardData(text: '本机密码恢复码：$local\n资料备份恢复码：$backup'));
+      if (mounted) {
+        DesktopNotice.of(context)
+            .showSnackBar(const SnackBar(content: Text('恢复码已复制。')));
+      }
     } catch (_) {
-      if (mounted) setState(() => _error = '复制失败，请手动选择设备申请码。');
+      if (mounted) {
+        DesktopNotice.of(context)
+            .showSnackBar(const SnackBar(content: Text('复制失败，请手动选择恢复码。')));
+      }
     }
   }
 
@@ -359,69 +396,15 @@ class _SecurityGateState extends State<SecurityGate>
         });
   }
 
-  Widget _accountInput({bool authorizationOnly = false}) {
-    final setup = !widget.session.configured;
-    final fixedSubject = authorizationOnly &&
-        (widget.session.configured || _disabledSubject != null);
-    final chooseDefault = widget.windows &&
-        setup &&
-        !fixedSubject &&
-        !_manualAccount &&
-        widget.approvedAccounts.isNotEmpty;
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      if (chooseDefault)
-        Padding(
-            padding: const EdgeInsets.only(top: 12),
-            child: DropdownButtonFormField<String>(
-              initialValue: widget.approvedAccounts.contains(_account.text)
-                  ? _account.text
-                  : null,
-              isExpanded: true,
-              decoration: const InputDecoration(
-                  labelText: '默认预授权账号', border: OutlineInputBorder()),
-              items: widget.approvedAccounts
-                  .map((account) =>
-                      DropdownMenuItem(value: account, child: Text(account)))
-                  .toList(),
-              onChanged: _busy
-                  ? null
-                  : (value) => setState(() => _account.text = value ?? ''),
-              validator: (value) =>
-                  value == null || value.isEmpty ? '请选择账号。' : null,
-            ))
-      else
-        _field(_account, '账号', readOnly: fixedSubject),
-      if (widget.windows) ...[
-        const SizedBox(height: 8),
-        if (!authorizationOnly)
-          Text(widget.approvedAccounts.contains(_account.text)
-              ? '默认账号为账号级授权，不限制设备数量。'
-              : '已签发账号按对应授权范围使用。'),
-        if (setup && !fixedSubject)
-          TextButton(
-              onPressed: _busy
-                  ? null
-                  : () {
-                      setState(() {
-                        _manualAccount = !_manualAccount;
-                        if (!_manualAccount &&
-                            widget.approvedAccounts.isNotEmpty) {
-                          _account.text = widget.approvedAccounts.contains('jm')
-                              ? 'jm'
-                              : widget.approvedAccounts.first;
-                        }
-                      });
-                    },
-              child: Text(_manualAccount ? '选择默认账号' : '使用已签发账号')),
-      ],
-    ]);
-  }
+  Widget _accountInput() => _field(_account, '账号',
+      readOnly: widget.session.configured || _disabledSubject != null);
 
   Widget _field(TextEditingController controller, String label,
       {bool secret = false,
       FocusNode? focusNode,
       bool confirm = false,
       bool readOnly = false}) {
+    final authorizationAtBuild = _authorizationReason;
     final last =
         confirm || (secret && widget.session.configured && !_recovering);
     return Padding(
@@ -453,7 +436,7 @@ class _SecurityGateState extends State<SecurityGate>
         },
         onFieldSubmitted: (_) {
           if (last) {
-            unawaited(_submit());
+            unawaited(_submit(authorizationAtBuild));
           } else {
             FocusScope.of(context).nextFocus();
           }
@@ -465,7 +448,8 @@ class _SecurityGateState extends State<SecurityGate>
   @override
   Widget build(BuildContext context) {
     final session = widget.session;
-    final blocked = _authorizationReason != null;
+    final authorizationAtBuild = _authorizationReason;
+    final blocked = authorizationAtBuild != null;
     if (session.isUnlocked &&
         !blocked &&
         !_shielded &&
@@ -482,22 +466,6 @@ class _SecurityGateState extends State<SecurityGate>
                 key: ValueKey(session.generation),
                 child: widget.builder(context))),
         _warningBanner(),
-        SafeArea(
-            top: false,
-            child: Material(
-              color: Theme.of(context).colorScheme.surface,
-              child: Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                  child: Align(
-                      alignment: Alignment.centerRight,
-                      child: TextButton.icon(
-                          style: TextButton.styleFrom(
-                              minimumSize: const Size(0, 48)),
-                          onPressed: _lock,
-                          icon: const Icon(Icons.lock_outline),
-                          label: const Text('锁定资料')))),
-            )),
       ]);
     }
     final setup = !session.configured;
@@ -535,162 +503,104 @@ class _SecurityGateState extends State<SecurityGate>
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          if (blocked) ...[
-                            Text(_contactMessage,
-                                style:
-                                    Theme.of(context).textTheme.headlineSmall),
-                            const SizedBox(height: 12),
-                            Align(
-                                alignment: Alignment.center,
-                                child: SizedBox(
-                                  key: const ValueKey(
-                                      'security-authorization-contact-image'),
-                                  width: 220,
-                                  height: 220,
-                                  child: Image.asset('WECHAT.png',
-                                      width: 220,
-                                      height: 220,
-                                      fit: BoxFit.contain,
-                                      semanticLabel: '商家微信联系方式',
-                                      errorBuilder: (_, __, ___) =>
-                                          const Center(
-                                              child: Text('联系图片加载失败。'))),
-                                )),
-                            _accountInput(authorizationOnly: true),
+                          Text(
+                              card
+                                  ? '保存恢复码'
+                                  : setup
+                                      ? '设置密码'
+                                      : _recovering
+                                          ? '重置密码'
+                                          : '登录',
+                              style: Theme.of(context).textTheme.headlineSmall),
+                          if (card) ...[
                             const SizedBox(height: 16),
+                            const Text('本机密码恢复码'),
+                            SelectableText(localCode ?? '恢复码暂不可用'),
+                            const SizedBox(height: 12),
+                            const Text('资料备份恢复码'),
+                            SelectableText(backupCode ?? '恢复码暂不可用'),
+                            if (!codesReady) const Text('恢复卡未完整生成，暂不能进入软件。'),
+                            const SizedBox(height: 12),
                             FilledButton(
-                                onPressed:
-                                    _busy || widget.acquireLicense == null
-                                        ? null
-                                        : _authorize,
-                                child: const Text('重新获取授权')),
+                                onPressed: !_busy && codesReady
+                                    ? () {
+                                        if (!session.isUnlocked) return;
+                                        // Clear only the session's transient public setup slots.
+                                        session.recoveryCodeOnSetup = null;
+                                        session.backupCodeOnSetup = null;
+                                        setState(() {
+                                          _recoveryCard = false;
+                                          _error = null;
+                                        });
+                                      }
+                                    : null,
+                                child: const Text('进入软件')),
+                            OutlinedButton.icon(
+                                onPressed: _copyRecoveryCodes,
+                                icon: const Icon(Icons.copy_outlined),
+                                label: const Text('一键复制恢复码')),
                           ] else ...[
-                            Text(
-                                card
-                                    ? '请保存恢复卡'
-                                    : setup
-                                        ? '设置本地密码'
-                                        : _recovering
-                                            ? '恢复本地密码'
-                                            : '资料已锁定',
-                                style:
-                                    Theme.of(context).textTheme.headlineSmall),
-                            const SizedBox(height: 8),
-                            Text(card
-                                ? '两种恢复码用途不同，请保存在本设备以外。'
-                                : setup
-                                    ? '密码用于解锁本机资料。'
-                                    : '恢复窗口不会自动解锁资料。'),
-                            if (card) ...[
-                              const SizedBox(height: 16),
-                              const Text('本机密码恢复码'),
-                              SelectableText(localCode ?? '恢复码暂不可用'),
-                              const SizedBox(height: 12),
-                              const Text('资料备份恢复码'),
-                              SelectableText(backupCode ?? '恢复码暂不可用'),
-                              if (!codesReady) const Text('恢复卡未完整生成，暂不能进入软件。'),
-                              const SizedBox(height: 12),
+                            if (widget.windows) _accountInput(),
+                            if (_recovering && !setup)
+                              _field(_recovery, '本机密码恢复码'),
+                            _field(
+                                _password, setup || _recovering ? '新密码' : '密码',
+                                secret: true, focusNode: _passwordFocus),
+                            if (setup || _recovering)
+                              _field(_confirmation, '确认密码',
+                                  secret: true, confirm: true),
+                            if (widget.windows && !_recovering)
                               CheckboxListTile(
                                   contentPadding: EdgeInsets.zero,
                                   controlAffinity:
                                       ListTileControlAffinity.leading,
-                                  title: const Text('我已妥善保存两种恢复码'),
-                                  value: _savedCodes,
+                                  title: const Text('记住密码'),
+                                  value: _rememberPassword,
                                   onChanged: _busy
                                       ? null
-                                      : (value) => setState(
-                                          () => _savedCodes = value ?? false)),
-                              FilledButton(
-                                  onPressed: !_busy && _savedCodes && codesReady
-                                      ? () {
-                                          if (!session.isUnlocked) return;
-                                          // Clear only the session's transient public setup slots.
-                                          session.recoveryCodeOnSetup = null;
-                                          session.backupCodeOnSetup = null;
-                                          setState(() {
-                                            _recoveryCard = false;
-                                            _savedCodes = false;
-                                          });
-                                        }
-                                      : null,
-                                  child: const Text('已保存，进入软件')),
-                              TextButton(
-                                  onPressed: _busy ? null : _lock,
-                                  child: const Text('锁定资料')),
-                            ] else ...[
-                              if (setup || widget.windows) _accountInput(),
-                              if (widget.windows &&
-                                  !widget.approvedAccounts
-                                      .contains(_account.text) &&
-                                  (widget.deviceHash?.isNotEmpty ?? false)) ...[
-                                const SizedBox(height: 12),
-                                if (widget.deviceHash?.isNotEmpty ?? false) ...[
-                                  Row(children: [
-                                    const Expanded(child: Text('设备申请码')),
-                                    IconButton(
-                                        tooltip: _copiedDeviceHash
-                                            ? '设备申请码已复制'
-                                            : '复制设备申请码',
-                                        onPressed: _copyDeviceHash,
-                                        icon: const Icon(Icons.copy_outlined)),
-                                  ]),
-                                  SelectableText(widget.deviceHash!),
-                                ],
-                              ],
-                              if (_recovering && !setup)
-                                _field(_recovery, '本机密码恢复码'),
-                              _field(_password,
-                                  setup || _recovering ? '新密码' : '本地密码',
-                                  secret: true, focusNode: _passwordFocus),
-                              if (setup || _recovering)
-                                _field(_confirmation, '确认密码',
-                                    secret: true, confirm: true),
-                              const SizedBox(height: 16),
-                              FilledButton(
-                                  onPressed:
-                                      _busy || (_shielded && session.isUnlocked)
-                                          ? null
-                                          : _submit,
-                                  child: Text(setup
-                                      ? '设置密码'
-                                      : _recovering
-                                          ? '重设密码并解锁'
-                                          : '解锁')),
-                              if (!setup)
-                                TextButton(
-                                    onPressed: _busy
+                                      : (value) async {
+                                          final remember = value ?? false;
+                                          setState(() =>
+                                              _rememberPassword = remember);
+                                          if (!remember) {
+                                            try {
+                                              await widget.saveSavedPassword
+                                                  ?.call(null);
+                                            } catch (_) {}
+                                          }
+                                        }),
+                            const SizedBox(height: 16),
+                            FilledButton(
+                                onPressed:
+                                    _busy || (_shielded && session.isUnlocked)
                                         ? null
-                                        : () {
-                                            setState(() {
-                                              _recovering = !_recovering;
-                                              _clearSecrets();
-                                              _error = null;
-                                              _form.currentState?.reset();
-                                            });
-                                            _passwordFocus.requestFocus();
-                                          },
-                                    child:
-                                        Text(_recovering ? '返回密码解锁' : '忘记密码？')),
-                              if (widget.windows)
-                                OutlinedButton(
-                                    onPressed:
-                                        _busy || widget.acquireLicense == null
-                                            ? null
-                                            : _authorize,
-                                    child: const Text('联网获取授权')),
-                              if (_shielded)
-                                TextButton(
-                                    onPressed: _busy ? null : _lock,
-                                    child: const Text('重试锁定')),
-                            ],
+                                        : () => _submit(authorizationAtBuild),
+                                child: Text(setup
+                                    ? '设置密码'
+                                    : _recovering
+                                        ? '重设密码并解锁'
+                                        : '登录')),
+                            if (!setup)
+                              TextButton(
+                                  onPressed: _busy
+                                      ? null
+                                      : () {
+                                          setState(() {
+                                            _recovering = !_recovering;
+                                            _clearSecrets();
+                                            _error = null;
+                                            _form.currentState?.reset();
+                                          });
+                                          _passwordFocus.requestFocus();
+                                        },
+                                  child: Text(_recovering ? '返回登录' : '忘记密码？')),
                           ],
                           if (_busy)
                             const Padding(
                                 padding: EdgeInsets.only(top: 12),
                                 child: LinearProgressIndicator()),
                           _warningBanner(),
-                          if (error != null &&
-                              (!blocked || error != _contactMessage))
+                          if (error != null)
                             Padding(
                                 padding: const EdgeInsets.only(top: 12),
                                 child: Semantics(

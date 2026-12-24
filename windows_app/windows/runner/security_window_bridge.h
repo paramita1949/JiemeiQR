@@ -19,12 +19,13 @@ class SecurityWindowBridge {
  private:
   using Value = flutter::EncodableValue;
   using Result = flutter::MethodResult<Value>;
-  enum class Action { kLock, kMinimize, kHide, kExit };
+  enum class Action { kLock, kExit };
   void Initialize();
   Value Status() const;
   bool AddTray();
   void RemoveTray();
   void Show();
+  bool HideToTray();
   void TrayMenu();
   void RequestLock(Action action, const char* reason,
                    std::shared_ptr<Result> result = nullptr);
@@ -38,13 +39,8 @@ class SecurityWindowBridge {
   std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
   UINT taskbar_created_ = 0;
   bool initialized_ = false;
-  bool hotkey_ = false;
-  bool session_notifications_ = false;
-  bool idle_timer_ = false;
   bool tray_ = false;
   bool locking_ = false;
-  bool suppress_minimize_ = false;
-  bool idle_locked_ = false;
   bool exiting_ = false;
   Action action_ = Action::kLock;
   std::vector<std::shared_ptr<Result>> waiters_;

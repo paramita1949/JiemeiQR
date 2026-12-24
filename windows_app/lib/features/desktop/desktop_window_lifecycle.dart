@@ -36,12 +36,7 @@ class DesktopWindowLifecycle {
 
   void _updateWarning(Map<dynamic, dynamic>? status) {
     if (_disposed) return;
-    final messages = <String>[];
-    if (status?['tray'] != true) messages.add('托盘不可用，窗口不会隐藏。');
-    if (status?['hotkey'] != true) messages.add('Ctrl+Alt+L 注册失败，请使用托盘锁定。');
-    if (status?['sessionNotifications'] != true) messages.add('系统锁屏监听不可用。');
-    if (status?['idleTimer'] != true) messages.add('空闲锁定不可用。');
-    warning.value = messages.isEmpty ? null : messages.join('\n');
+    warning.value = status?['tray'] == true ? null : '托盘不可用，无法从图标菜单锁定。';
   }
 
   Future<dynamic> _onNativeCall(MethodCall call) async {

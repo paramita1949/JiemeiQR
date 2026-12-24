@@ -569,18 +569,16 @@ class _SecurityGateState extends State<SecurityGate>
                                 card
                                     ? '请保存恢复卡'
                                     : setup
-                                        ? '设置本地密码'
+                                        ? '设置密码'
                                         : _recovering
-                                            ? '恢复本地密码'
-                                            : '资料已锁定',
+                                            ? '重置密码'
+                                            : '登录',
                                 style:
                                     Theme.of(context).textTheme.headlineSmall),
-                            const SizedBox(height: 8),
-                            Text(card
-                                ? '两种恢复码用途不同，请保存在本设备以外。'
-                                : setup
-                                    ? '密码用于解锁本机资料。'
-                                    : '恢复窗口不会自动解锁资料。'),
+                            if (card) ...[
+                              const SizedBox(height: 8),
+                              const Text('两种恢复码用途不同，请保存在本设备以外。'),
+                            ],
                             if (card) ...[
                               const SizedBox(height: 16),
                               const Text('本机密码恢复码'),
@@ -640,7 +638,7 @@ class _SecurityGateState extends State<SecurityGate>
                               if (_recovering && !setup)
                                 _field(_recovery, '本机密码恢复码'),
                               _field(_password,
-                                  setup || _recovering ? '新密码' : '本地密码',
+                                  setup || _recovering ? '新密码' : '密码',
                                   secret: true, focusNode: _passwordFocus),
                               if (setup || _recovering)
                                 _field(_confirmation, '确认密码',
@@ -655,7 +653,7 @@ class _SecurityGateState extends State<SecurityGate>
                                       ? '设置密码'
                                       : _recovering
                                           ? '重设密码并解锁'
-                                          : '解锁')),
+                                          : '登录')),
                               if (!setup)
                                 TextButton(
                                     onPressed: _busy
@@ -671,13 +669,6 @@ class _SecurityGateState extends State<SecurityGate>
                                           },
                                     child:
                                         Text(_recovering ? '返回密码解锁' : '忘记密码？')),
-                              if (widget.windows)
-                                OutlinedButton(
-                                    onPressed:
-                                        _busy || widget.acquireLicense == null
-                                            ? null
-                                            : _authorize,
-                                    child: const Text('从 GitHub 获取授权')),
                               if (_shielded)
                                 TextButton(
                                     onPressed: _busy ? null : _lock,

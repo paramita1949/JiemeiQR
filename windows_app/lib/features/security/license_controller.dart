@@ -18,6 +18,51 @@ abstract interface class LicenseProtectedStore {
   void write(Uint8List bytes);
 }
 
+/// Optional Windows-only local password persistence, encrypted to this user
+/// with DPAPI. The password is never written as plaintext.
+class WindowsSavedPasswordStore {
+  WindowsSavedPasswordStore(this.root);
+  final Directory root;
+  File get _file => File('${root.path}/security/saved-login.bin');
+
+  Future<String?> read() async {
+    if (!Platform.isWindows) throw const LicenseException('license_platform');
+    if (!await _file.exists()) return null;
+    final protected = await _file.readAsBytes();
+    final plain = _dpapi(protected, false);
+    try {
+      final password = utf8.decode(plain);
+      return password.isEmpty ? null : password;
+    } finally {
+      plain.fillRange(0, plain.length, 0);
+    }
+  }
+
+  Future<void> write(String? password) async {
+    if (!Platform.isWindows) throw const LicenseException('license_platform');
+    if (password == null || password.isEmpty) {
+      if (await _file.exists()) await _file.delete();
+      return;
+    }
+    final plain = Uint8List.fromList(utf8.encode(password));
+    late final Uint8List protected;
+    try {
+      protected = _dpapi(plain, true);
+    } finally {
+      plain.fillRange(0, plain.length, 0);
+    }
+    await _file.parent.create(recursive: true);
+    final temporary = File('${_file.path}.writing');
+    try {
+      await temporary.writeAsBytes(protected, flush: true);
+      await temporary.rename(_file.path);
+    } finally {
+      protected.fillRange(0, protected.length, 0);
+      if (await temporary.exists()) await temporary.delete();
+    }
+  }
+}
+
 /// Main owns VaultSession: await requireValid before unlock, requireCachedValid
 /// before DB/export. This is not cloud login. State is separate from imports.
 /// A privileged patched client/full-system snapshot/offline revoke is not solved.
@@ -126,7 +171,8 @@ class LicenseController {
   /// Public SHA-256 device-secret binding for the issuer; never the secret.
   String get deviceHash => _deviceHash;
 
-  /// Production heartbeats first; outages may use a valid protected cache.
+  /// First activation/renewal contacts the heartbeat service; local unlocks
+  /// must call [requireCachedValid] instead.
   /// online:true requires a fresh trusted response. GitHub is forTesting only.
   Future<void> authorize(String subject, {bool online = false}) async {
     _check(subject);
@@ -198,6 +244,19 @@ class LicenseController {
   }
 
   Future<void> requireValid(String subject) => authorize(subject);
+
+  /// Begin periodic renewal without adding a network request to app startup.
+  void startMonitoring(String subject) {
+    _check(subject);
+    _activeSubject = subject;
+    _startTimer();
+    try {
+      requireCachedValid(subject);
+    } on LicenseException catch (error) {
+      _runtimeFailure = error;
+      rethrow;
+    }
+  }
 
   Future<LicenseHeartbeatResult> heartbeatNow(String subject) {
     _check(subject);
@@ -315,7 +374,7 @@ class LicenseController {
   }
 
   void _startTimer() {
-    _timer ??= Timer.periodic(const Duration(seconds: 60), (_) {
+    _timer ??= Timer.periodic(const Duration(minutes: 30), (_) {
       if (_disposed || _pendingHeartbeat != null || _authorizing) return;
       unawaited(_poll());
     });
@@ -403,8 +462,10 @@ class LicenseController {
       next.secret.fillRange(0, next.secret.length, 0);
       rethrow;
     }
-    final denied = next.denialCode != null && next.denialCode != _state.denialCode
-        ? next.denialCode : null;
+    final denied =
+        next.denialCode != null && next.denialCode != _state.denialCode
+            ? next.denialCode
+            : null;
     _state.secret.fillRange(0, _state.secret.length, 0);
     _state = next;
     if (denied != null) {
@@ -795,8 +856,12 @@ class _DpapiStore implements LicenseProtectedStore {
   Uint8List? read() {
     final main = _read(file);
     Uint8List? checkpoint;
-    try { checkpoint = _read(anchor); }
-    on Object { main?.fillRange(0, main.length, 0); rethrow; }
+    try {
+      checkpoint = _read(anchor);
+    } on Object {
+      main?.fillRange(0, main.length, 0);
+      rethrow;
+    }
     if (main == null) return checkpoint;
     if (checkpoint == null) return main;
     int sequence(Uint8List bytes) {

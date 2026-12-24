@@ -375,6 +375,33 @@ void main() {
     expect(File('${root.path}/.license/signed.json').existsSync(), isFalse);
   });
 
+  test('monitoring a reopened valid heartbeat cache makes no login request',
+      () async {
+    final initial = await activateHeartbeat();
+    initial.dispose();
+    requests.clear();
+    reply = (_) async => throw StateError('Local login must not use transport');
+    final reopened = create(withHeartbeat: true);
+    reopened.startMonitoring('account-a');
+    reopened.requireCachedValid('account-a');
+    expect(requests, isEmpty);
+  });
+
+  test('saved password uses user DPAPI and can be cleared', () async {
+    final passwords = WindowsSavedPasswordStore(root);
+    expect(await passwords.read(), isNull);
+    await passwords.write('fixture-local-password');
+    expect(await passwords.read(), 'fixture-local-password');
+    await passwords.write('fixture-replacement-password');
+    expect(await passwords.read(), 'fixture-replacement-password');
+    final bytes =
+        await File('${root.path}/security/saved-login.bin').readAsBytes();
+    expect(utf8.decode(bytes, allowMalformed: true),
+        isNot(contains('fixture-replacement-password')));
+    await passwords.write(null);
+    expect(await passwords.read(), isNull);
+  }, skip: !Platform.isWindows);
+
   test('account scope authorizes different devices using the same signed bytes',
       () async {
     final first =

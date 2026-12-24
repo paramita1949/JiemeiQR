@@ -2,12 +2,11 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/services.dart';
 import 'package:jiemei_secure_backup/jiemei_secure_backup.dart';
 
 import 'package:qrscan_windows/features/security/security_gate.dart';
-import 'package:qrscan_windows/features/desktop/desktop_window_lifecycle.dart';
 
 // UI fixtures only: no native crypto, real database, or customer data.
 class GateSession implements VaultSession {
@@ -107,8 +106,10 @@ Finder field(String label) => find.ancestor(
 Future<void> mountGate(WidgetTester tester, GateSession session,
     {bool windows = true,
     double scale = 1,
-    String? deviceHash,
     Future<void> Function(String)? authorize,
+    Future<String?> Function()? loadSavedPassword,
+    Future<void> Function(String?)? saveSavedPassword,
+    Future<void> Function(String, String)? saveRecoveryCodes,
     String? Function()? authorizationBlock,
     VoidCallback? built,
     ValueListenable<String?>? lifecycleWarning}) async {
@@ -118,10 +119,12 @@ Future<void> mountGate(WidgetTester tester, GateSession session,
     child: SecurityGate(
         session: session,
         windows: windows,
-        deviceHash: deviceHash,
-        acquireLicense: authorize,
+        acquireLicense: authorize ?? (windows ? (_) async {} : null),
         authorizationBlock: authorizationBlock,
         lifecycleWarning: lifecycleWarning,
+        loadSavedPassword: loadSavedPassword,
+        saveSavedPassword: saveSavedPassword,
+        saveRecoveryCodes: saveRecoveryCodes ?? ((_, __) async {}),
         builder: (_) {
           built?.call();
           return const Text('BUSINESS-FIXTURE');
@@ -131,49 +134,23 @@ Future<void> mountGate(WidgetTester tester, GateSession session,
 }
 
 void main() {
-  testWidgets(
-      'persisted Windows denial shows contact image and no password/reset/setup',
-      (tester) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(800, 600);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    addTearDown(tester.view.resetPhysicalSize);
-    for (final code in [
-      'account_disabled',
-      'expired',
-      'subject_not_approved',
-      'license_online_required'
-    ]) {
-      final session = GateSession()..subjectId = 'jm';
-      addTearDown(session.events.close);
-      var builds = 0;
-      await mountGate(tester, session,
-          authorizationBlock: () => code, built: () => builds++);
-      await tester.pumpAndSettle();
-      expect(find.text('请授权，联系商家'), findsOneWidget);
-      expect(find.byKey(const ValueKey('security-authorization-contact-image')),
-          findsOneWidget);
-      expect(
-          (tester.widget<Image>(find.byType(Image)).image as AssetImage)
-              .assetName,
-          'WECHAT.png');
-      expect(find.text('联系图片加载失败。'), findsNothing);
-      expect(field('本地密码'), findsNothing);
-      expect(field('新密码'), findsNothing);
-      expect(field('本机密码恢复码'), findsNothing);
-      expect(find.text('忘记密码？'), findsNothing);
-      expect(find.text('重新获取授权'), findsOneWidget);
-      expect(builds, 0);
-      expect(
-          session.unlockCalls + session.setupCalls + session.recoverCalls, 0);
-      await tester.pumpWidget(const SizedBox.shrink());
-    }
-  });
-
-  testWidgets(
-      'contact card measures <=480 and image220; retry reachable at height600 and text1.5',
+  testWidgets('authorization failure keeps a compact login form',
       (tester) async {
     final session = GateSession()..subjectId = 'jm';
+    addTearDown(session.events.close);
+    await mountGate(tester, session, authorizationBlock: () => 'expired');
+    expect(find.text('登录'), findsWidgets);
+    expect(field('账号'), findsOneWidget);
+    expect(field('密码'), findsOneWidget);
+    expect(find.byType(Image), findsNothing);
+    expect(find.text('联网获取授权'), findsNothing);
+    expect(find.text('重新获取授权'), findsNothing);
+    expect(find.textContaining('资料已锁定'), findsNothing);
+  });
+
+  testWidgets('login card stays bounded across window widths and text scales',
+      (tester) async {
+    final session = GateSession();
     addTearDown(session.events.close);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -181,264 +158,154 @@ void main() {
     for (final width in [320.0, 375.0, 480.0, 800.0, 1024.0]) {
       for (final scale in [1.0, 1.25, 1.5]) {
         tester.view.physicalSize = Size(width, 600);
-        await mountGate(tester, session,
-            scale: scale, authorizationBlock: () => 'expired');
-        await tester.pumpAndSettle();
+        await mountGate(tester, session, scale: scale);
         final card = tester.getSize(find.byType(Card));
         expect(card.width, closeTo(width - 32 < 480 ? width - 32 : 480, 0.01));
-        final image = tester.getSize(
-            find.byKey(const ValueKey('security-authorization-contact-image')));
-        expect(image, const Size(220, 220));
-        expect(image.width, inInclusiveRange(180, 220));
-        await tester.ensureVisible(find.text('重新获取授权'));
-        await tester.pump();
-        final retry =
-            tester.getRect(find.widgetWithText(FilledButton, '重新获取授权'));
-        expect(retry.bottom, lessThanOrEqualTo(600.01));
-        expect(retry.left, greaterThanOrEqualTo(0));
-        expect(retry.right, lessThanOrEqualTo(width));
+        expect(field('账号'), findsOneWidget);
+        expect(field('密码'), findsOneWidget);
+        await tester.ensureVisible(find.widgetWithText(FilledButton, '登录'));
         expect(tester.takeException(), isNull);
       }
     }
   });
-
-  testWidgets(
-      'typed LicenseException with null session.error contacts; signed retry preserves drafts',
+  testWidgets('disabled account cannot be replaced in the login form',
       (tester) async {
     final session = GateSession()
       ..configured = false
-      ..subjectId = ''
-      ..rejectLicense = const LicenseException('account_disabled');
+      ..subjectId = 'jm';
     addTearDown(session.events.close);
-    var authorizations = 0;
-    await mountGate(tester, session, authorize: (account) async {
-      expect(account, 'jm');
-      authorizations++;
-      session.rejectLicense = null;
-      session.error = null;
-    });
-    await tester.enterText(field('新密码'), 'correct-password');
-    await tester.enterText(field('确认密码'), 'correct-password');
-    await tester.tap(find.text('设置密码'));
-    await tester.pumpAndSettle();
-    expect(session.error, isNull);
-    expect(find.text('请授权，联系商家'), findsOneWidget);
-    expect(session.setupCalls, 1);
-    expect(session.unlockCalls, 0);
-    await tester.tap(find.text('重新获取授权'));
-    await tester.pumpAndSettle();
-    expect(authorizations, 1);
-    expect(find.text('请授权，联系商家'), findsNothing);
-    expect(tester.widget<TextFormField>(field('新密码')).controller!.text,
-        'correct-password');
-    expect(tester.widget<TextFormField>(field('确认密码')).controller!.text,
-        'correct-password');
-    expect(session.setupCalls,
-        1); // Reauthorization does not perform local setup/unlock.
-    expect(session.isUnlocked, isFalse);
-  });
-
-  testWidgets(
-      'known disabled subject cannot become another account through stale controller',
-      (tester) async {
-    final session = GateSession()
-      ..configured = false
-      ..subjectId = 'jm'
-      ..error = '请授权，联系商家';
-    addTearDown(session.events.close);
-    String? attempted;
+    var attempts = 0;
     await mountGate(tester, session,
         authorizationBlock: () => 'account_disabled',
-        authorize: (account) async => attempted = account);
-    final account = tester.widget<TextFormField>(field('账号'));
+        authorize: (_) async => attempts++);
     expect(
         tester
             .widget<TextField>(find.descendant(
                 of: field('账号'), matching: find.byType(TextField)))
             .readOnly,
         isTrue);
-    expect(find.byType(DropdownButtonFormField<String>), findsNothing);
-    expect(find.text('使用已签发账号'), findsNothing);
-    account.controller!.text = 'jm02';
-    await tester.tap(find.text('重新获取授权'));
+    await tester.tap(find.widgetWithText(FilledButton, '设置密码'));
     await tester.pumpAndSettle();
-    expect(attempted, 'jm');
-    expect(find.text('请授权，联系商家'), findsOneWidget);
-    expect(session.setupCalls + session.unlockCalls + session.recoverCalls, 0);
+    expect(attempts, 0);
+    expect(session.setupCalls, 0);
   });
 
-  testWidgets(
-      'first online activation can enter account without exposing password bypass',
+  testWidgets('locking during first authorization cancels setup',
       (tester) async {
-    final session = GateSession()
-      ..configured = false
-      ..subjectId = '';
+    final session = GateSession()..configured = false;
     addTearDown(session.events.close);
-    String? attempted;
-    await mountGate(tester, session,
-        authorizationBlock: () => 'license_online_required',
-        authorize: (account) async => attempted = account);
-    await tester.tap(find.text('使用已签发账号'));
+    final response = Completer<void>();
+    await mountGate(tester, session, authorize: (_) => response.future);
+    await tester.enterText(field('新密码'), 'correct-password');
+    await tester.enterText(field('确认密码'), 'correct-password');
+    await tester.tap(find.widgetWithText(FilledButton, '设置密码'));
     await tester.pump();
-    expect(
-        tester
-            .widget<TextField>(find.descendant(
-                of: field('账号'), matching: find.byType(TextField)))
-            .readOnly,
-        isFalse);
-    await tester.enterText(field('账号'), 'issued-device-account');
-    await tester.tap(find.text('重新获取授权'));
+    await session.lock();
+    response.complete();
     await tester.pumpAndSettle();
-    expect(attempted, 'issued-device-account');
-    expect(field('新密码'), findsNothing);
-    expect(session.setupCalls + session.unlockCalls + session.recoverCalls, 0);
+    expect(session.setupCalls, 0);
+    expect(session.isUnlocked, isFalse);
   });
 
-  testWidgets(
-      'persisted session.error contact needs no callback or local password',
+  testWidgets('recovery codes copy together and a failed TXT write is visible',
       (tester) async {
-    final session = GateSession()..error = '请授权，联系商家';
+    final session = GateSession()..configured = false;
     addTearDown(session.events.close);
-    await mountGate(tester, session);
-    expect(find.text('请授权，联系商家'), findsOneWidget);
-    expect(field('本地密码'), findsNothing);
-    expect(session.unlockCalls, 0);
-  });
-
-  testWidgets(
-      'stale setup/unlock/recovery callbacks cannot bypass a new rejection',
-      (tester) async {
-    for (final mode in ['setup', 'unlock', 'recover']) {
-      final session = GateSession()
-        ..configured = mode != 'setup'
-        ..subjectId = 'jm';
-      addTearDown(session.events.close);
-      String? reason;
-      await mountGate(tester, session, authorizationBlock: () => reason);
-      if (mode == 'recover') {
-        await tester.tap(find.text('忘记密码？'));
-        await tester.pump();
-      }
-      if (mode == 'recover') {
-        await tester.enterText(field('本机密码恢复码'), 'RECOVERY-FIXTURE');
-      }
-      await tester.enterText(
-          field(mode == 'unlock' ? '本地密码' : '新密码'), 'correct-password');
-      if (mode != 'unlock') {
-        await tester.enterText(field('确认密码'), 'correct-password');
-      }
-      final oldAction =
-          tester.widget<FilledButton>(find.byType(FilledButton)).onPressed!;
-      reason = 'expired';
-      session.error = '请授权，联系商家';
-      await mountGate(tester, session, authorizationBlock: () => reason);
-      oldAction();
-      await tester.pumpAndSettle();
-      expect(
-          session.setupCalls + session.unlockCalls + session.recoverCalls, 0);
-      expect(find.text('请授权，联系商家'), findsOneWidget);
-      await tester.pumpWidget(const SizedBox.shrink());
-    }
-  });
-
-  testWidgets(
-      'Windows default accounts need no device request code and retain signed-account input',
-      (tester) async {
-    final session = GateSession()
-      ..configured = false
-      ..subjectId = '';
-    addTearDown(session.events.close);
-    await mountGate(tester, session);
-    expect(
-        tester
-            .widget<DropdownButtonFormField<String>>(
-                find.byType(DropdownButtonFormField<String>))
-            .initialValue,
-        'jm');
-    expect(find.text('默认账号为账号级授权，不限制设备数量。'), findsOneWidget);
-    expect(find.text('设备授权配置暂不可用，请联系负责人。'), findsNothing);
-    expect(session.unlockCalls, 0);
-    await tester.tap(find.text('使用已签发账号'));
-    await tester.pump();
-    expect(field('账号'), findsOneWidget);
-  });
-
-  testWidgets('native lock reply waits for session cleanup; show never unlocks',
-      (tester) async {
-    final session = GateSession()
-      ..isUnlocked = true
-      ..dbOpen = true;
-    addTearDown(session.events.close);
-    const channel = MethodChannel('jiemei/security_window');
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel,
-        (call) async {
-      if (call.method == 'initialize') {
-        return {
-          'tray': true,
-          'hotkey': true,
-          'sessionNotifications': true,
-          'idleTimer': true
-        };
+    String? copied;
+    tester.binding.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copied = (call.arguments as Map)['text'] as String;
       }
       return null;
     });
     addTearDown(() => tester.binding.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, null));
-    final lifecycle = DesktopWindowLifecycle(session);
-    addTearDown(lifecycle.dispose);
-    await lifecycle.initialize();
-    session.closing = Completer<void>();
-    ByteData? reply;
-    unawaited(tester.binding.defaultBinaryMessenger.handlePlatformMessage(
-        channel.name,
-        const StandardMethodCodec()
-            .encodeMethodCall(const MethodCall('lock', {'reason': 'fixture'})),
-        (value) => reply = value));
-    await tester.pump();
-    expect(session.lockCalls, 1);
-    expect(reply, isNull);
-    session.closing!.complete();
-    await tester.pump();
-    await tester.pump();
-    expect(const StandardMethodCodec().decodeEnvelope(reply!), isTrue);
-    expect(session.dbOpen, isFalse);
-    await lifecycle.show();
+        .setMockMethodCallHandler(SystemChannels.platform, null));
+    await mountGate(tester, session, saveRecoveryCodes: (_, __) async {
+      throw StateError('fixture disk write failure');
+    });
+    await tester.enterText(field('新密码'), 'correct-password');
+    await tester.enterText(field('确认密码'), 'correct-password');
+    await tester.tap(find.widgetWithText(FilledButton, '设置密码'));
+    await tester.pumpAndSettle();
+    expect(find.text('恢复码文件保存失败，请先复制并保存恢复码。'), findsOneWidget);
+    await tester.tap(find.text('一键复制恢复码'));
+    await tester.pumpAndSettle();
+    expect(copied, contains('LOCAL-RECOVERY-FIXTURE'));
+    expect(copied, contains('BACKUP-RECOVERY-FIXTURE'));
+    await tester.tap(find.text('进入软件'));
+    await tester.pumpAndSettle();
+    expect(find.text('BUSINESS-FIXTURE'), findsOneWidget);
+  });
+
+  testWidgets('manual lock cancels an outstanding saved-password load',
+      (tester) async {
+    final session = GateSession();
+    addTearDown(session.events.close);
+    final pending = Completer<String?>();
+    await mountGate(tester, session, loadSavedPassword: () => pending.future);
+    await session.lock();
+    pending.complete('correct-password');
+    await tester.pumpAndSettle();
     expect(session.unlockCalls, 0);
+    expect(session.isUnlocked, isFalse);
+  });
+
+  testWidgets('saved password is restored and submitted locally',
+      (tester) async {
+    final session = GateSession();
+    addTearDown(session.events.close);
+    String? persisted;
+    await mountGate(tester, session,
+        loadSavedPassword: () async => 'correct-password',
+        saveSavedPassword: (value) async => persisted = value);
+    await tester.pumpAndSettle();
+    expect(session.unlockCalls, 1);
+    expect(session.isUnlocked, isTrue);
+    expect(persisted, 'correct-password');
+    expect(find.text('BUSINESS-FIXTURE'), findsOneWidget);
+  });
+
+  testWidgets('authorization errors retain the normal local login fields',
+      (tester) async {
+    final session = GateSession()..error = '授权未通过，请检查账号或稍后重试。';
+    addTearDown(session.events.close);
+    await mountGate(tester, session);
+    expect(find.text('授权未通过，请检查账号或稍后重试。'), findsOneWidget);
+    expect(field('账号'), findsOneWidget);
+    expect(field('密码'), findsOneWidget);
+    expect(find.byType(Image), findsNothing);
   });
 
   testWidgets(
-      'unlock after failed setup still requires unacknowledged recovery card',
+      'stale submit callback cannot cross a changed authorization state',
       (tester) async {
-    final session = GateSession()
-      ..configured = false
-      ..rejectSetup = true
-      ..metadataOnFailure = true;
+    final session = GateSession();
     addTearDown(session.events.close);
-    await mountGate(tester, session);
-    await tester.enterText(field('新密码'), 'correct-password');
-    await tester.enterText(field('确认密码'), 'correct-password');
-    await tester.tap(find.text('设置密码'));
+    String? reason;
+    await mountGate(tester, session, authorizationBlock: () => reason);
+    await tester.enterText(field('密码'), 'correct-password');
+    final oldAction = tester
+        .widget<FilledButton>(find.widgetWithText(FilledButton, '登录'))
+        .onPressed!;
+    reason = 'expired';
+    await mountGate(tester, session, authorizationBlock: () => reason);
+    oldAction();
     await tester.pumpAndSettle();
-    expect(session.configured, isTrue);
-    await tester.enterText(field('本地密码'), 'correct-password');
-    await tester.tap(find.text('解锁'));
-    await tester.pumpAndSettle();
-    expect(find.text('UNACKNOWLEDGED-LOCAL-FIXTURE'), findsOneWidget);
-    expect(find.text('BUSINESS-FIXTURE'), findsNothing);
+    expect(session.unlockCalls, 0);
   });
-
   testWidgets(
       'lifecycle warning is visible and updates without authorization changes',
       (tester) async {
     final session = GateSession();
-    final warning = ValueNotifier<String?>('托盘不可用，窗口不会隐藏。');
+    final warning = ValueNotifier<String?>('托盘不可用，无法从图标菜单锁定。');
     addTearDown(session.events.close);
     addTearDown(warning.dispose);
     await mountGate(tester, session, lifecycleWarning: warning);
-    expect(find.text('托盘不可用，窗口不会隐藏。'), findsOneWidget);
-    warning.value = 'Ctrl+Alt+L 注册失败，请使用托盘锁定。';
+    expect(find.text('托盘不可用，无法从图标菜单锁定。'), findsOneWidget);
+    warning.value = null;
     await tester.pump();
-    expect(find.text('Ctrl+Alt+L 注册失败，请使用托盘锁定。'), findsOneWidget);
+    expect(find.textContaining('Ctrl+Alt+L'), findsNothing);
     expect(session.unlockCalls, 0);
   });
 
@@ -450,50 +317,55 @@ void main() {
     var builds = 0;
     await mountGate(tester, session, built: () => builds++);
     expect(builds, 0);
-    await tester.enterText(field('本地密码'), 'correct-password');
-    await tester.tap(find.text('解锁'));
+    await tester.enterText(field('密码'), 'correct-password');
+    await tester.tap(find.widgetWithText(FilledButton, '登录'));
     await tester.pumpAndSettle();
     expect(find.text('BUSINESS-FIXTURE'), findsOneWidget);
     expect(session.dbOpen, isTrue);
     session.closing = Completer<void>();
-    await tester.tap(find.text('锁定资料'));
+    expect(find.text('锁定资料'), findsNothing);
+    final locking = session.lock();
     await tester.pump();
     expect(find.text('BUSINESS-FIXTURE'), findsNothing);
     expect(session.lockCalls, 1);
     session.closing!.complete();
+    await locking;
     await tester.pumpAndSettle();
     expect(session.dbOpen, isFalse);
   });
 
   testWidgets(
-      'setup requires matching passwords and both recovery codes acknowledged',
+      'setup requires matching passwords and writes recovery codes before entry',
       (tester) async {
     final session = GateSession()..configured = false;
     addTearDown(session.events.close);
     await mountGate(tester, session);
     await tester.enterText(field('新密码'), 'correct-password');
     await tester.enterText(field('确认密码'), 'different');
-    await tester.tap(find.text('设置密码'));
+    await tester.tap(find.widgetWithText(FilledButton, '设置密码'));
     await tester.pumpAndSettle();
     expect(session.setupCalls, 0);
     expect(find.text('两次密码不一致。'), findsOneWidget);
     await tester.enterText(field('确认密码'), 'correct-password');
-    await tester.tap(find.text('设置密码'));
+    String? savedLocal, savedBackup;
+    await tester.pumpWidget(const SizedBox.shrink());
+    await mountGate(tester, session, saveRecoveryCodes: (local, backup) async {
+      savedLocal = local;
+      savedBackup = backup;
+    });
+    await tester.enterText(field('新密码'), 'correct-password');
+    await tester.enterText(field('确认密码'), 'correct-password');
+    await tester.tap(find.widgetWithText(FilledButton, '设置密码'));
     await tester.pumpAndSettle();
     expect(find.text('LOCAL-RECOVERY-FIXTURE'), findsOneWidget);
     expect(find.text('BACKUP-RECOVERY-FIXTURE'), findsOneWidget);
     expect(find.text('BUSINESS-FIXTURE'), findsNothing);
-    expect(
-        tester
-            .widget<FilledButton>(find.widgetWithText(FilledButton, '已保存，进入软件'))
-            .onPressed,
-        isNull);
-    await tester.tap(find.byType(CheckboxListTile));
-    await tester.pump();
-    await tester.tap(find.text('已保存，进入软件'));
+    await tester.tap(find.text('进入软件'));
     await tester.pumpAndSettle();
     expect(find.text('BUSINESS-FIXTURE'), findsOneWidget);
     expect(session.recoveryCodeOnSetup, isNull);
+    expect(savedLocal, 'LOCAL-RECOVERY-FIXTURE');
+    expect(savedBackup, 'BACKUP-RECOVERY-FIXTURE');
   });
 
   testWidgets(
@@ -515,33 +387,27 @@ void main() {
     expect(find.text('BUSINESS-FIXTURE'), findsNothing);
   });
 
-  testWidgets('online authorization passes account only and never unlocks',
+  testWidgets('first login automatically acquires account authorization',
       (tester) async {
-    final session = GateSession();
+    final session = GateSession()
+      ..configured = false
+      ..subjectId = '';
     addTearDown(session.events.close);
     String? account;
-    String? copied;
-    tester.binding.defaultBinaryMessenger
-        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
-      if (call.method == 'Clipboard.setData') {
-        copied = (call.arguments as Map)['text'] as String;
-      }
-      return null;
-    });
-    addTearDown(() => tester.binding.defaultBinaryMessenger
-        .setMockMethodCallHandler(SystemChannels.platform, null));
     await mountGate(tester, session,
-        deviceHash: 'PUBLIC-HASH-FIXTURE',
         authorize: (value) async => account = value);
-    await tester.tap(find.byTooltip('复制设备申请码'));
+    expect(tester.widget<TextFormField>(field('账号')).controller!.text, '');
+    expect(find.text('记住密码'), findsOneWidget);
+    await tester.enterText(field('账号'), 'jm');
+    await tester.enterText(field('新密码'), 'correct-password');
+    await tester.enterText(field('确认密码'), 'correct-password');
+    await tester.tap(find.widgetWithText(FilledButton, '设置密码'));
     await tester.pumpAndSettle();
-    expect(copied, 'PUBLIC-HASH-FIXTURE');
-    await tester.tap(find.text('联网获取授权'));
-    await tester.pumpAndSettle();
-    expect(account, 'warehouse_01');
-    expect(session.unlockCalls, 0);
+    expect(account, 'jm');
+    expect(session.setupCalls, 1);
+    expect(session.unlockCalls, 1);
+    expect(find.text('保存恢复码'), findsOneWidget);
     expect(find.text('BUSINESS-FIXTURE'), findsNothing);
-    expect(find.textContaining('离线导入许可'), findsNothing);
   });
 
   testWidgets(
@@ -554,7 +420,7 @@ void main() {
     await mountGate(tester, session);
     await tester.enterText(field('新密码'), 'correct-password');
     await tester.enterText(field('确认密码'), 'correct-password');
-    await tester.tap(find.text('设置密码'));
+    await tester.tap(find.widgetWithText(FilledButton, '设置密码'));
     await tester.pumpAndSettle();
     expect(find.text('授权配置未完成，请联系发行方。'), findsOneWidget);
     expect(find.text('BUSINESS-FIXTURE'), findsNothing);
@@ -588,7 +454,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
     await mountGate(tester, session);
-    await tester.enterText(field('本地密码'), 'draft-password');
+    await tester.enterText(field('密码'), 'draft-password');
     for (final width in [
       375.0,
       420.0,
@@ -605,10 +471,10 @@ void main() {
         expect(tester.getSize(find.byType(Card)).width, lessThanOrEqualTo(480));
         expect(tester.getSize(find.byType(Card)).width,
             lessThanOrEqualTo(width - 32));
-        expect(tester.widget<TextFormField>(field('本地密码')).controller!.text,
+        expect(tester.widget<TextFormField>(field('密码')).controller!.text,
             'draft-password');
         expect(tester.takeException(), isNull);
-        await tester.ensureVisible(find.text('解锁'));
+        await tester.ensureVisible(find.widgetWithText(FilledButton, '登录'));
         await tester.pump();
         expect(tester.takeException(), isNull);
       }
