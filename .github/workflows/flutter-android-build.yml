@@ -152,6 +152,7 @@ jobs:
           retention-days: 14
 
       - name: Publish compiled APK to JIEMEI
+        working-directory: .
         env:
           GH_TOKEN: ${{ secrets.JIEMEI_RELEASE_TOKEN }}
         shell: bash
