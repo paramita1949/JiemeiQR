@@ -4,10 +4,20 @@ import 'package:jiemei_secure_backup/jiemei_secure_backup.dart';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
+import 'package:qrscan_flutter/features/security/mobile_backup_session.dart';
 import 'package:qrscan_flutter/shared/platform/app_storage_paths.dart';
 
 typedef CloudDocumentsDirectoryProvider = Future<Directory> Function();
 typedef CloudNowProvider = DateTime Function();
+
+class _AttendanceBackupReadException implements Exception {
+  const _AttendanceBackupReadException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
 
 enum CloudBackupRole {
   admin,
@@ -886,17 +896,67 @@ class CloudBackupService {
       ),
     );
     _checkVault(vault, generation);
-    if (PortableBackup.isBuiltInEnvelope(bytes)) {
-      if (vault == null) throw StateError('请先打开应用安全会话');
-      final payload =
-          await AppBackupCodec(vault.crypto).decode(Uint8List.fromList(bytes));
-      _checkVault(vault, generation);
-      return utf8.decode(payload);
+    List<int> payload = bytes;
+    try {
+      if (PortableBackup.isBuiltInEnvelope(bytes)) {
+        if (vault == null) throw StateError('请先打开应用安全会话');
+        payload = await AppBackupCodec(vault.crypto)
+            .decode(Uint8List.fromList(bytes));
+      } else if (PortableBackup.isEnvelope(bytes)) {
+        final legacyCode = vault is MobileBackupSession
+            ? await _readPreviousAttendanceKey(vault)
+            : null;
+        _checkVault(vault, generation);
+        if (vault == null || legacyCode == null) {
+          throw const _AttendanceBackupReadException(
+              '本机没有这份旧签到备份的密钥。请在保留原应用数据的原手机恢复；本机签到未改动。');
+        }
+        // Only use the credential the previous app saved on this device. The
+        // legacy authenticated decoder must succeed before returning any data.
+        payload = await SecureBackupCodec(vault.crypto)
+            .decode(Uint8List.fromList(bytes), legacyCode);
+      }
+    } on BackupAuthenticationException {
+      throw const _AttendanceBackupReadException(
+          '签到备份校验失败，可能来自其他手机或文件已损坏；本机签到未改动。');
     }
-    if (PortableBackup.isEnvelope(bytes)) {
-      throw StateError('旧版口令加密附属备份不再支持恢复');
+    _checkVault(vault, generation);
+    try {
+      final text = utf8.decode(payload);
+      final data = jsonDecode(text);
+      if (data is! Map<String, dynamic> ||
+          data['type'] != 'attendance-backup' ||
+          data['rules'] is! List ||
+          data['records'] is! List) {
+        throw const FormatException('invalid attendance backup');
+      }
+      return text;
+    } on FormatException {
+      throw const _AttendanceBackupReadException('这不是完整的签到备份；本机签到未改动。');
     }
-    return utf8.decode(bytes, allowMalformed: true);
+  }
+
+  Future<String?> _readPreviousAttendanceKey(MobileBackupSession vault) async {
+    final path = p.join(vault.root.path, 'security', 'mobile-backup-code.txt');
+    try {
+      if (await FileSystemEntity.type(path, followLinks: false) !=
+          FileSystemEntityType.file) {
+        return null;
+      }
+      final input = await File(path).open();
+      try {
+        final bytes = await input.read(65);
+        if (bytes.length > 64) return null;
+        final code = utf8.decode(bytes).trim();
+        return RegExp(r'^[0-9A-F]{32}$').hasMatch(code) ? code : null;
+      } finally {
+        await input.close();
+      }
+    } on FileSystemException {
+      return null;
+    } on FormatException {
+      return null;
+    }
   }
 
   Future<void> _saveSession(

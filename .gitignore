@@ -72,4 +72,5 @@ flutter_app/test/*
 !flutter_app/test/security_gate_test.dart
 !flutter_app/test/secure_transfer_integration_test.dart
 !flutter_app/test/cloud_download_isolation_test.dart
+!flutter_app/test/attendance_cloud_backup_test.dart
 !flutter_app/test/sensitive_storage_adapters_test.dart
