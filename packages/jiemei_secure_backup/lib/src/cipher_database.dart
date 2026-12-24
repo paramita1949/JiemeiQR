@@ -86,7 +86,7 @@ class CipherDatabase {
       final to = destination.toNativeUtf16();
       try {
         if (move(from, to, 8) == 0) {
-          throw const FileSystemException('密文发布失败，目标已存在或不可写');
+          throw FileSystemException('密文发布失败：目标已存在或不可写', destination);
         }
       } finally {
         calloc.free(from);
@@ -107,7 +107,7 @@ class CipherDatabase {
       final to = destination.toNativeUtf8();
       try {
         if (link(from, to) != 0) {
-          throw const FileSystemException('密文发布失败，目标已存在或不可写');
+          throw FileSystemException('密文发布失败：目标已存在或不可写', destination);
         }
         staged.deleteSync();
       } finally {

@@ -552,11 +552,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         context: context,
         builder: (context) => AlertDialog(
           title: const Text('Windows 手动更新'),
-          content: const Text('请在发布页查看是否有 Windows ZIP。下载后退出应用，解压并手动替换程序。不要下载或安装 Android APK；Documents/JiemeiQR 中的数据应保留。'),
+          content: const Text(
+              '请在发布页查看是否有 Windows ZIP。下载后退出应用，解压并手动替换程序。不要下载或安装 Android APK；Documents/JiemeiQR 中的数据应保留。'),
           actions: [
-            TextButton(onPressed: () => Navigator.of(context).pop(false),
+            TextButton(
+                onPressed: () => Navigator.of(context).pop(false),
                 child: const Text('取消')),
-            FilledButton(onPressed: () => Navigator.of(context).pop(true),
+            FilledButton(
+                onPressed: () => Navigator.of(context).pop(true),
                 child: const Text('打开发布页')),
           ],
         ),
@@ -567,7 +570,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         } catch (error) {
           if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-              content: Text('无法打开浏览器，请手动访问 ${_appUpdateService.releasePageUri}')));
+                content:
+                    Text('无法打开浏览器，请手动访问 ${_appUpdateService.releasePageUri}')));
           }
         }
       }
@@ -1209,6 +1213,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     buffer.writeln('--- recent_debug_events ---');
     final events = DebugEventLog.dump();
     const visibleKeywords = <String>[
+      '[CLOUD_RESTORE]',
       '[AI_OCR]',
       '[APP_UPDATE]',
       'ocr',

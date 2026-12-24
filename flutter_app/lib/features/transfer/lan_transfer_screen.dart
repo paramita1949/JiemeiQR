@@ -12,6 +12,7 @@ import 'package:qrscan_flutter/features/transfer/cloud_backup_service.dart';
 import 'package:qrscan_flutter/features/transfer/lan_transfer_service.dart';
 import 'package:qrscan_flutter/shared/theme/app_theme.dart';
 import 'package:qrscan_flutter/shared/widgets/page_title.dart';
+import 'package:qrscan_flutter/shared/utils/debug_event_log.dart';
 import 'package:qrscan_flutter/shared/platform/platform_capabilities.dart';
 import 'package:qrscan_flutter/shared/platform/file_export.dart';
 
@@ -932,6 +933,10 @@ class _LanTransferScreenState extends State<LanTransferScreen> {
     if (session == null) {
       return;
     }
+    DebugEventLog.add(
+      'CLOUD_RESTORE',
+      'begin selection=${backup == null ? 'latest' : 'history'} vault=${vault?.runtimeType ?? 'none'} generation=$generation',
+    );
     final backupText = backup == null
         ? '云端最新备份'
         : '云端备份 ${_formatSnapshotTime(backup.createdAt)}';
@@ -965,17 +970,22 @@ class _LanTransferScreenState extends State<LanTransferScreen> {
     });
     var prepared = false;
     try {
+      DebugEventLog.add('CLOUD_RESTORE', 'download begin');
       final packageFile = await _cloudBackupService.downloadPackage(
         session: session,
         backup: backup,
       );
       _checkImportSession(vault, generation);
-      final code = await _backupService.requiresRecoveryCode(packageFile.path)
-          ? await _askBackupRecoveryCode()
-          : null;
+      final codeRequired =
+          await _backupService.requiresRecoveryCode(packageFile.path);
+      DebugEventLog.add(
+        'CLOUD_RESTORE',
+        'download complete bytes=${await packageFile.length()} file=${packageFile.uri.pathSegments.last} recoveryCodeRequired=$codeRequired',
+      );
+      final code = codeRequired ? await _askBackupRecoveryCode() : null;
       if (!mounted) return;
-      if (code == null &&
-          await _backupService.requiresRecoveryCode(packageFile.path)) {
+      if (codeRequired && code == null) {
+        DebugEventLog.add('CLOUD_RESTORE', 'cancelled recovery code dialog');
         if (!mounted) return;
         setState(() {
           _receiveStage = _ReceiveStage.idle;
@@ -984,8 +994,13 @@ class _LanTransferScreenState extends State<LanTransferScreen> {
         return;
       }
       _checkImportSession(vault, generation);
+      DebugEventLog.add('CLOUD_RESTORE', 'closing current database');
       await widget.onPrepareImport?.call();
       prepared = true;
+      DebugEventLog.add(
+        'CLOUD_RESTORE',
+        'import begin session=${vault?.runtimeType ?? 'none'} codeProvided=${code != null}',
+      );
       final result = vault == null
           ? await _backupService.importSharedBackupPackage(packageFile.path)
           : await _backupService.importEncryptedBackupPackage(packageFile.path,
@@ -993,6 +1008,10 @@ class _LanTransferScreenState extends State<LanTransferScreen> {
       _checkImportSession(vault, generation);
       await widget.onImportCompleted?.call(seedIfEmpty: false);
       prepared = false;
+      DebugEventLog.add(
+        'CLOUD_RESTORE',
+        'import complete localBackup=${result.backupFileName}',
+      );
       if (!mounted) {
         return;
       }
@@ -1039,7 +1058,15 @@ class _LanTransferScreenState extends State<LanTransferScreen> {
           _statusText = message;
         });
       }
-    } catch (error) {
+    } catch (error, stackTrace) {
+      final failure = error is FileSystemException
+          ? 'FileSystemException path=${error.path} os=${error.osError?.errorCode}'
+          : 'type=${error.runtimeType}';
+      final frames = stackTrace.toString().split('\n').take(6).join(' <- ');
+      DebugEventLog.add(
+        'CLOUD_RESTORE',
+        'failed $failure trace=$frames',
+      );
       final message = '云备份恢复失败：$error';
       _showSnack(message);
       if (mounted) {
@@ -1049,6 +1076,10 @@ class _LanTransferScreenState extends State<LanTransferScreen> {
         });
       }
     } finally {
+      DebugEventLog.add(
+        'CLOUD_RESTORE',
+        'finish prepared=$prepared current=${_isCurrentImport(vault, generation)}',
+      );
       if (prepared && _isCurrentImport(vault, generation)) {
         try {
           _checkImportSession(vault, generation);

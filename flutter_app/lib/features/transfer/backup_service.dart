@@ -8,6 +8,7 @@ import 'dart:math';
 import 'package:archive/archive.dart';
 import 'package:path/path.dart' as p;
 import 'package:qrscan_flutter/shared/platform/app_storage_paths.dart';
+import 'package:qrscan_flutter/shared/utils/debug_event_log.dart';
 import 'package:sqflite/sqflite.dart' show getDatabasesPath;
 import 'package:sqlite3/sqlite3.dart' as sqlite;
 
@@ -203,12 +204,25 @@ class BackupService {
     if (!PortableBackup.isEnvelope(bytes)) throw StateError('拒绝导出非加密备份');
     _guardSession(session, generation);
     await target.parent.create(recursive: true);
+    DebugEventLog.add(
+      'CLOUD_RESTORE',
+      'encrypted package publish begin name=${target.uri.pathSegments.last} bytes=${bytes.length} destinationExists=${await target.exists()}',
+    );
     final stage = await target.parent.createTemp('.jiemei-publish-');
     try {
       final file = File(p.join(stage.path, 'package.jiemei'));
       await file.writeAsBytes(bytes, flush: true);
       _guardSession(session, generation);
-      CipherDatabase.publishNoReplace(file, target.path);
+      try {
+        CipherDatabase.publishNoReplace(file, target.path);
+      } catch (error) {
+        DebugEventLog.add(
+          'CLOUD_RESTORE',
+          'encrypted package publish failed type=${error.runtimeType} destination=${target.uri.pathSegments.last}',
+        );
+        rethrow;
+      }
+      DebugEventLog.add('CLOUD_RESTORE', 'encrypted package publish complete');
     } finally {
       await stage.delete(recursive: true);
     }
@@ -266,7 +280,21 @@ class BackupService {
         late final int schema;
         try {
           schema = db.select('PRAGMA user_version').first.values.first as int;
-          CipherDatabase.exportSnapshot(db, snapshot.path, snapshotKey);
+          DebugEventLog.add(
+            'CLOUD_RESTORE',
+            'SQLCipher snapshot export begin schema=$schema',
+          );
+          try {
+            CipherDatabase.exportSnapshot(db, snapshot.path, snapshotKey);
+          } catch (error) {
+            DebugEventLog.add(
+              'CLOUD_RESTORE',
+              'SQLCipher snapshot export failed type=${error.runtimeType}',
+            );
+            rethrow;
+          }
+          DebugEventLog.add(
+              'CLOUD_RESTORE', 'SQLCipher snapshot export complete');
         } finally {
           db.close();
         }
@@ -479,11 +507,29 @@ class BackupService {
             throw InvalidImportDatabaseException(incoming.path);
           }
           if (session is MobileBackupSession) {
+            DebugEventLog.add(
+              'CLOUD_RESTORE',
+              'decoded SQLCipher snapshot export begin schema=$schema destination=local.sqlite mobile=true',
+            );
             session.exportLocalSnapshot(db, local.path);
           } else {
-            session.withKey(
-                (key) => CipherDatabase.exportSnapshot(db, local.path, key));
+            DebugEventLog.add(
+              'CLOUD_RESTORE',
+              'decoded SQLCipher snapshot export begin schema=$schema destination=local.sqlite mobile=false',
+            );
+            try {
+              session.withKey(
+                  (key) => CipherDatabase.exportSnapshot(db, local.path, key));
+            } catch (error) {
+              DebugEventLog.add(
+                'CLOUD_RESTORE',
+                'decoded SQLCipher snapshot export failed type=${error.runtimeType}',
+              );
+              rethrow;
+            }
           }
+          DebugEventLog.add(
+              'CLOUD_RESTORE', 'decoded SQLCipher snapshot export complete');
         } finally {
           db.close();
         }
@@ -593,7 +639,15 @@ class BackupService {
       throw StateError('不能把当前资料库导入自身');
     }
     _guardSession(session, generation);
+    DebugEventLog.add(
+      'CLOUD_RESTORE',
+      'automatic pre-restore backup begin session=${session?.runtimeType ?? 'none'}',
+    );
     final backup = await createLocalBackup(reason: BackupReason.beforeImport);
+    DebugEventLog.add(
+      'CLOUD_RESTORE',
+      'automatic pre-restore backup complete name=${backup.fileName}',
+    );
     _guardSession(session, generation);
     try {
       _overwriteBusinessTables(target: target, incoming: incoming);

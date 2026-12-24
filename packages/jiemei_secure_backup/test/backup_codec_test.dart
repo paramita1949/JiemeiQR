@@ -22,10 +22,13 @@ void main() {
           ..writeAsStringSync('candidate');
         final destination = File('${directory.path}/destination')
           ..writeAsStringSync('other-process');
-        expect(
-          () => CipherDatabase.publishNoReplace(staged, destination.path),
-          throwsA(isA<FileSystemException>()),
-        );
+        try {
+          CipherDatabase.publishNoReplace(staged, destination.path);
+          fail('expected existing destination to be rejected');
+        } on FileSystemException catch (error) {
+          expect(error.path, destination.path);
+          expect(error.message, contains('目标已存在或不可写'));
+        }
         expect(destination.readAsStringSync(), 'other-process');
         expect(staged.readAsStringSync(), 'candidate');
       } finally {
