@@ -70,7 +70,7 @@ void main() {
             const Printer(url: 'test://R32P', name: 'R32P'), batch(), font,
             onFormat: observed.add),
         isTrue);
-    expect(probe.printers.single, isNull);
+    expect(probe.printers.single?.url, 'test://R32P');
     expect(observed, probe.formats);
     expect(probe.documents.length, 2);
     for (var i = 0; i < probe.documents.length; i++) {
@@ -114,16 +114,22 @@ void main() {
             {...layout.toJson(), 'columnGapMm': -1}),
         throwsFormatException);
   });
-  test('native dialog uses driver settings; cancel builds no PDF', () async {
+  test(
+      'system default sends directly with driver settings; failure builds no PDF',
+      () async {
     final probe = DriverProbe()..completed = false;
     final old = PrintingPlatform.instance;
     PrintingPlatform.instance = probe;
     addTearDown(() => PrintingPlatform.instance = old);
     expect(
-        await DesktopLabelServices().printBatch(
+        await DesktopLabelServices(
+            listPrinters: () async => [
+                  const Printer(
+                      url: 'test://DEFAULT', name: 'Default', isDefault: true)
+                ]).printBatch(
             const Printer(url: '', name: '系统打印对话框'), batch(), Uint8List(0)),
         isFalse);
-    expect(probe.printers.single, isNull);
+    expect(probe.printers.single?.url, 'test://DEFAULT');
     expect(probe.documents, isEmpty);
   });
 }

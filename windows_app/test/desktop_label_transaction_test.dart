@@ -25,7 +25,7 @@ class TransactionPrintProbe extends PrintingPlatform {
 }
 
 void main() {
-  test('transaction native dialog and cancellation', () async {
+  test('transaction direct printer and failure', () async {
     final old = PrintingPlatform.instance;
     final p = TransactionPrintProbe();
     PrintingPlatform.instance = p;
@@ -37,7 +37,7 @@ void main() {
                 id: 1, merchant: '华南RDC', waybill: '1719034', boxes: 2)),
         Uint8List(0));
     print('NATIVE_DIALOG=${p.called && p.selected == null}; RESULT=$result');
-    expect(p.selected, isNull);
+    expect(p.selected?.url, 'test://HPRT');
     expect(result, isFalse);
   });
   test('transaction default dimensions fonts and signed offsets', () {
@@ -90,9 +90,9 @@ void main() {
         t.widget<Text>(find.text(value).first).style?.fontFamily;
     print(
         'FONT_FAMILIES=${family("浙江洁美花露水库")},${family("华南RDC")},${family("宁波洁美")},${family("1719034")}');
-    expect(family('浙江洁美花露水库'), 'SimSun');
+    expect(family('浙江洁美花露水库'), 'Microsoft YaHei');
     expect(family('华南RDC'), 'Microsoft YaHei');
-    expect(family('宁波洁美'), 'SimSun');
-    expect(family('1719034'), 'Calibri');
+    expect(family('宁波洁美'), 'Microsoft YaHei');
+    expect(family('1719034'), 'Microsoft YaHei');
   });
 }

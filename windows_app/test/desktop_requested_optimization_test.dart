@@ -1,3 +1,4 @@
+import 'package:printing/printing.dart';
 // ignore_for_file: avoid_print
 import 'package:drift/native.dart';
 import 'package:flutter/gestures.dart';
@@ -97,7 +98,12 @@ void main() {
                 detail: fixture(10),
                 services: DesktopLabelServices(
                     layoutStore: store,
-                    listPrinters: () async => [],
+                    listPrinters: () async => [
+                          const Printer(
+                              url: 'test://DEFAULT',
+                              name: '默认打印机',
+                              isDefault: true)
+                        ],
                     readResume: (_) async => null)))));
     await t.pumpAndSettle();
     final layout = key('label-layout-默认方案');
@@ -137,7 +143,12 @@ void main() {
                 services: DesktopLabelServices(
                     layoutStore: MemoryDesktopStore(),
                     readResume: (_) async => null,
-                    listPrinters: () async => [],
+                    listPrinters: () async => [
+                          const Printer(
+                              url: 'test://DEFAULT',
+                              name: '默认打印机',
+                              isDefault: true)
+                        ],
                     fontLoader: () async => Uint8List(0),
                     pdfBuilder: (batch, _) async {
                       sent.add(
@@ -161,7 +172,7 @@ void main() {
     await t.ensureVisible(key('label-printers'));
     await t.tap(key('label-printers'));
     await t.pumpAndSettle();
-    await t.tap(find.text('系统打印对话框').last);
+    await t.tap(find.text('系统默认打印机').last);
     await t.pumpAndSettle();
     await t.tap(key('label-send'));
     await t.pumpAndSettle();

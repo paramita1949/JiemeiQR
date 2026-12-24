@@ -423,19 +423,8 @@ Future<Uint8List> buildDesktopOrderLabelPdf(DesktopLabelBatch batch,
       ? pw.Font.ttf(
           ByteData.sublistView(await loadDesktopLabelFont(bold: true)))
       : font;
-  final song = pw.Font.ttf(
-      ByteData.sublistView(await loadDesktopLabelFont(family: 'SimSun')));
-  final calibri = pw.Font.ttf(
-      ByteData.sublistView(await loadDesktopLabelFont(family: 'Calibri')));
-  final calibriBold = batch.layout.bold.values.any((v) => v)
-      ? pw.Font.ttf(ByteData.sublistView(
-          await loadDesktopLabelFont(family: 'Calibri', bold: true)))
-      : calibri;
-  pw.Font elementFont(String id) => desktopLabelFontFamily(id) == 'SimSun'
-      ? song
-      : desktopLabelFontFamily(id) == 'Calibri'
-          ? (batch.layout.bold[id] == true ? calibriBold : calibri)
-          : (batch.layout.bold[id] == true ? boldFont : font);
+  pw.Font elementFont(String id) =>
+      batch.layout.bold[id] == true ? boldFont : font;
   final document = pw.Document(
       theme: pw.ThemeData.withFont(base: font, bold: boldFont),
       compress: false);
@@ -650,6 +639,12 @@ class DesktopLabelServices {
   Future<bool> printBatch(
       Printer printer, DesktopLabelBatch batch, Uint8List font,
       {void Function(PdfPageFormat)? onFormat}) async {
+    if (printer.url.isEmpty) {
+      printer = await defaultPrinter();
+    }
+    if (!printer.isAvailable) {
+      throw StateError('已保存的打印机不可用，请在标签属性设置中重新选择');
+    }
     if (_injectedPrint != null) {
       return _injectedPrint(
           printer, await pdfBuilder(batch, font), batch.pageFormat);
@@ -667,12 +662,79 @@ class DesktopLabelServices {
   final Future<void> Function(DesktopLabelOrder, int) saveResume;
   static Future<bool> _directPrint(Printer printer, LayoutCallback onLayout,
           PdfPageFormat format) async =>
-      Printing.layoutPdf(
+      Printing.directPrintPdf(
+          printer: printer,
           onLayout: onLayout,
           format: format,
           name: '洁美双列订单标签',
           usePrinterSettings: true,
           dynamicLayout: true);
+
+  Future<Printer> defaultPrinter() async {
+    final printer = (await listPrinters())
+        .where((p) => p.isDefault && p.isAvailable && p.url.isNotEmpty)
+        .firstOrNull;
+    if (printer == null) {
+      throw StateError('没有可用的系统默认打印机，请在标签属性设置中选择打印机');
+    }
+    return printer;
+  }
+
+  /// The order toolbar prints immediately; editing stays in label properties.
+  Future<String> printOrder(OrderDetail detail) async {
+    final savedPrinter = await layoutStore.read('order_label_printer');
+    Printer printer;
+    if (savedPrinter == null ||
+        (jsonDecode(savedPrinter) as Map<String, dynamic>)['url'] == '') {
+      printer = await defaultPrinter();
+    } else {
+      final url = (jsonDecode(savedPrinter) as Map<String, dynamic>)['url'];
+      final selected = (await listPrinters())
+          .where((p) => p.url == url && p.isAvailable)
+          .firstOrNull;
+      if (selected == null) {
+        throw StateError('已保存的打印机不可用，请在标签属性设置中重新选择');
+      }
+      printer = selected;
+    }
+    var layout = DesktopLabelLayout.defaults;
+    final current = await layoutStore.read('order_label_current');
+    if (current != null) {
+      final data = jsonDecode(current) as Map<String, dynamic>;
+      layout = DesktopLabelLayout.fromJson(data);
+      if (data['orderFingerprint'] !=
+          DesktopLabelOrder.fromDetail(detail).fingerprint) {
+        layout = layout.copyWith(
+            textOverrides: Map.of(layout.textOverrides)
+              ..remove('merchant')
+              ..remove('waybill'));
+      }
+    }
+    final order = DesktopLabelOrder.fromDetail(detail);
+    _validatePrintableText(order);
+    final start = await readResume(order) ?? 1;
+    if (start < 1 || start > order.boxes + 1) {
+      throw StateError('接续编号无效，请在标签属性设置中核对');
+    }
+    if (start > order.boxes) return '此订单已全部发送；重打请在标签属性设置中调整';
+    final batch = DesktopLabelBatch(
+        order: order,
+        groups: (order.boxes - start + 2) ~/ 2,
+        startNumber: start,
+        layout: layout,
+        gapMm: layout.columnGapMm);
+    final font = await fontLoader();
+    if (!await printBatch(printer, batch, font)) {
+      return '打印未完成；接续编号未推进，请核对实际出纸';
+    }
+    try {
+      await saveResume(order, batch.nextNumber);
+    } catch (_) {
+      return '已发送，但接续保存失败；请核对出纸，不要重复打印';
+    }
+    return '订单标签已发送，请核对实际出纸';
+  }
+
   static Future<File> _resumeFile(DesktopLabelOrder order) async {
     final root = await getApplicationSupportDirectory();
     final dir = Directory('${root.path}/order_label_progress');
@@ -1055,7 +1117,7 @@ class _DesktopOrderLabelsDialogState extends State<DesktopOrderLabelsDialog> {
           final j = jsonDecode(saved) as Map<String, dynamic>;
           final url = j['url'] as String;
           _printer = url.isEmpty
-              ? const Printer(url: '', name: '系统打印对话框', isAvailable: true)
+              ? const Printer(url: '', name: '系统默认打印机', isAvailable: true)
               : _printers.where((p) => p.url == url).firstOrNull;
           if (_printer == null || !_printer!.isAvailable) {
             _printer ??= Printer(
@@ -1063,6 +1125,9 @@ class _DesktopOrderLabelsDialogState extends State<DesktopOrderLabelsDialog> {
             if (!_printers.any((p) => p.url == url)) _printers.add(_printer!);
             error = '已保存的打印机不可用，请连接设备或重新选择';
           }
+        } else {
+          _printer =
+              _printers.where((p) => p.isDefault && p.isAvailable).firstOrNull;
         }
       }
     } catch (e) {
@@ -1526,8 +1591,8 @@ class _DesktopOrderLabelsDialogState extends State<DesktopOrderLabelsDialog> {
                 items: [
                   const DropdownMenuItem(
                       value:
-                          Printer(url: '', name: '系统打印对话框', isAvailable: true),
-                      child: Text('系统打印对话框')),
+                          Printer(url: '', name: '系统默认打印机', isAvailable: true),
+                      child: Text('系统默认打印机')),
                   for (final p in _printers)
                     DropdownMenuItem(
                         value: p,
@@ -1801,11 +1866,7 @@ Map<String, String> desktopLabelTexts(DesktopLabelBatch batch, int number) => {
       for (final e in batch.layout.textOverrides.entries)
         if (e.key != 'product' && e.key != 'number') e.key: e.value,
     };
-String desktopLabelFontFamily(String id) => switch (id) {
-      'warehouse' || 'brand' => 'SimSun',
-      'waybill' => 'Calibri',
-      _ => 'Microsoft YaHei',
-    };
+String desktopLabelFontFamily(String id) => 'Microsoft YaHei';
 Rect desktopLabelRect(DesktopLabelBatch batch, String key) {
   final r = batch.layout.elements[key]!;
   return r;

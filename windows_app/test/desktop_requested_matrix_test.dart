@@ -1,3 +1,4 @@
+import 'package:printing/printing.dart';
 // ignore_for_file: avoid_print
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -33,13 +34,18 @@ Widget app({DesktopLabelServices? services, double scale = 1}) =>
                     services: services ??
                         DesktopLabelServices(
                             layoutStore: MemoryDesktopStore(),
-                            listPrinters: () async => [],
+                            listPrinters: () async => [
+                                  const Printer(
+                                      url: 'test://DEFAULT',
+                                      name: '默认打印机',
+                                      isDefault: true)
+                                ],
                             readResume: (_) async => null))))));
 Future<void> printer(WidgetTester t) async {
   await t.ensureVisible(key('label-printers'));
   await t.tap(key('label-printers'));
   await t.pumpAndSettle();
-  await t.tap(find.text('系统打印对话框').last);
+  await t.tap(find.text('系统默认打印机').last);
   await t.pumpAndSettle();
 }
 
@@ -104,7 +110,10 @@ void main() {
         services: DesktopLabelServices(
             layoutStore: MemoryDesktopStore(),
             readResume: (_) async => null,
-            listPrinters: () async => [],
+            listPrinters: () async => [
+                  const Printer(
+                      url: 'test://DEFAULT', name: '默认打印机', isDefault: true)
+                ],
             fontLoader: () async => Uint8List(0),
             pdfBuilder: (batch, _) async {
               attempted.add(batch.order.productCode!);

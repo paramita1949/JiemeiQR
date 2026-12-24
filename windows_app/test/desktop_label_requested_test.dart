@@ -38,14 +38,14 @@ void main() {
   setUpAll(() async {
     await loadCaptureFonts();
     if (Platform.environment['QRSCAN_UI_CAPTURE_DIR'] == null) return;
-    for (final family in ['SimSun', 'Microsoft YaHei', 'Calibri']) {
+    for (final family in ['Microsoft YaHei']) {
       final bytes = await loadDesktopLabelFont(family: family);
       await (FontLoader(family)
             ..addFont(Future.value(ByteData.sublistView(bytes))))
           .load();
     }
   });
-  test('selected printer still opens native dialog before any job', () async {
+  test('selected printer sends directly without a native dialog', () async {
     final old = PrintingPlatform.instance;
     final probe = DialogProbe();
     PrintingPlatform.instance = probe;
@@ -61,7 +61,7 @@ void main() {
     print(
         'NATIVE_DIALOG=${probe.called && probe.selected == null}; CANCEL=false');
     expect(probe.called, isTrue);
-    expect(probe.selected, isNull);
+    expect(probe.selected?.url, 'test://HPRT');
   });
   for (final size in [const Size(1366, 900), const Size(800, 1000)]) {
     for (final scale in [1.0, 1.5]) {
@@ -137,10 +137,10 @@ void main() {
     Text text(String value) => t.widget<Text>(find.text(value).first);
     print(
         'FONTS=${text("浙江洁美花露水库").style?.fontFamily},${text("华南商家").style?.fontFamily},${text("宁波洁美").style?.fontFamily},${text("1719034").style?.fontFamily}');
-    expect(text('浙江洁美花露水库').style?.fontFamily, 'SimSun');
+    expect(text('浙江洁美花露水库').style?.fontFamily, 'Microsoft YaHei');
     expect(text('华南商家').style?.fontFamily, 'Microsoft YaHei');
-    expect(text('宁波洁美').style?.fontFamily, 'SimSun');
-    expect(text('1719034').style?.fontFamily, 'Calibri');
+    expect(text('宁波洁美').style?.fontFamily, 'Microsoft YaHei');
+    expect(text('1719034').style?.fontFamily, 'Microsoft YaHei');
     expect(text('浙江洁美花露水库').style?.letterSpacing, greaterThan(0));
     expect(text('华南商家').style?.letterSpacing, greaterThan(0));
     final brand = t.getRect(find.text('宁波洁美').first);
@@ -151,21 +151,20 @@ void main() {
     expect(bill.right, closeTo(merchant.right, 1));
     await captureDesktopUi(t, 'label-request-fonts');
   });
-  test('PDF embeds Song YaHei and Calibri with fixed label dimensions',
-      () async {
+  test('PDF embeds only YaHei with fixed label dimensions', () async {
     final batch = DesktopLabelBatch(
         order: const DesktopLabelOrder(
             id: 1, merchant: '华南商家', waybill: '1719034', boxes: 2));
     final bytes = await buildDesktopOrderLabelPdf(batch);
     final pdf = String.fromCharCodes(bytes);
-    expect(pdf, contains('Calibri'));
-    expect(pdf, contains('SimSun'));
+    expect(pdf, isNot(contains('Calibri')));
+    expect(pdf, isNot(contains('SimSun')));
     expect(pdf, contains('MicrosoftYaHei'));
     final dir = Platform.environment['QRSCAN_LABEL_ARTIFACT_DIR'];
     if (dir != null) {
       await File('$dir/labels-requested.pdf').writeAsBytes(bytes);
     }
-    print('PDF_FONTS=SimSun,MicrosoftYaHei,Calibri; LABEL=40x30; SHEET=80x30');
+    print('PDF_FONTS=MicrosoftYaHei; LABEL=40x30; SHEET=80x30');
   });
   testWidgets('properties calls selected system printer without printing',
       (t) async {

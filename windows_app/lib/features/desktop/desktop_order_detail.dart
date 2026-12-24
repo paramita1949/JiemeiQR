@@ -111,6 +111,23 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
     }
   }
 
+  Future<void> _printLabels(OrderDetail detail) async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+      _notice = null;
+    });
+    try {
+      final message = await DesktopLabelServices().printOrder(detail);
+      if (mounted) setState(() => _notice = message);
+    } catch (e) {
+      if (mounted) setState(() => _error = '打印失败：$e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _run(Future<void> Function() action,
       {bool refresh = true, String? success}) async {
     if (_busy) return;
@@ -419,13 +436,24 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
                                     child: Wrap(children: [
                                       _headerEditButton(),
                                       IconButton(
+                                          key: const ValueKey(
+                                              'desktop-order-print'),
                                           tooltip: '打印订单标签',
+                                          onPressed: _busy
+                                              ? null
+                                              : () => _printLabels(d),
+                                          icon: const Icon(Icons.print_outlined,
+                                              size: 20)),
+                                      IconButton(
+                                          key: const ValueKey(
+                                              'desktop-order-label-properties'),
+                                          tooltip: '标签属性设置',
                                           onPressed: _busy
                                               ? null
                                               : () => showDesktopOrderLabels(
                                                   context, d),
-                                          icon: const Icon(Icons.print_outlined,
-                                              size: 20)),
+                                          icon:
+                                              const Icon(Icons.tune, size: 20)),
                                       IconButton(
                                           tooltip: '扫码定位产品',
                                           onPressed: _busy ? null : _scanLine,
