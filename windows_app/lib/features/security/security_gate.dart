@@ -232,7 +232,25 @@ class _SecurityGateState extends State<SecurityGate>
         (firstSetup || recovering || account.isEmpty || password.isEmpty)) {
       return Future.value();
     }
+    Uint8List? savedKey;
+    Object? savedKeyError;
+    StackTrace? savedKeyStack;
+    Future<Uint8List?>? savedKeyRead;
     return _run(() async {
+      if (widget.windows && !firstSetup && !recovering) {
+        final loadKey = widget.loadVaultKey;
+        if (loadKey != null) {
+          // The DPAPI key read is local and independent of signed-license
+          // validation. Start both together, but do not use the key until the
+          // license check has succeeded.
+          savedKeyRead = loadKey().then((key) => key,
+              onError: (Object error, StackTrace stack) {
+            savedKeyError = error;
+            savedKeyStack = stack;
+            return null;
+          });
+        }
+      }
       if (widget.windows) {
         final acquire = widget.acquireLicense;
         if (acquire == null) throw const LicenseException('license_config');
@@ -242,6 +260,12 @@ class _SecurityGateState extends State<SecurityGate>
         } on LicenseException catch (error) {
           _authorizationError = LicenseController.userMessage(error);
           rethrow;
+        }
+        if (savedKeyRead != null) {
+          savedKey = await savedKeyRead;
+          if (savedKeyError != null) {
+            Error.throwWithStackTrace(savedKeyError!, savedKeyStack!);
+          }
         }
         if (!mounted ||
             !identical(session, widget.session) ||
@@ -254,10 +278,10 @@ class _SecurityGateState extends State<SecurityGate>
       } else if (recovering) {
         await session.recover(recovery, password);
       } else {
-        final savedKey = await widget.loadVaultKey?.call();
-        if (savedKey != null) {
+        final vaultKey = savedKey ?? await widget.loadVaultKey?.call();
+        if (vaultKey != null) {
           try {
-            await session.unlockWithMasterKey(savedKey);
+            await session.unlockWithMasterKey(vaultKey);
           } on Object {
             await widget.saveVaultKey?.call(null, false);
             await session.unlock(password);

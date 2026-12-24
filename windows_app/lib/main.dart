@@ -18,8 +18,12 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final updates = WindowsUpdateController(WindowsUpdateService());
   try {
-    final root = await appDocumentsDirectory();
-    final crypto = await initializeSecurityCrypto();
+    // Documents migration/path resolution and sodium startup are independent;
+    // overlap them so the protected login gate can be mounted sooner.
+    final rootRead = appDocumentsDirectory();
+    final cryptoInit = initializeSecurityCrypto();
+    final root = await rootRead;
+    final crypto = await cryptoInit;
     LicenseController? license;
     try {
       license = LicenseController(root: root, crypto: crypto);

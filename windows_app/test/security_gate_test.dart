@@ -260,6 +260,34 @@ void main() {
     expect(find.text('BUSINESS-FIXTURE'), findsOneWidget);
   });
 
+  testWidgets('local license validation overlaps saved vault-key read',
+      (tester) async {
+    final session = GateSession();
+    addTearDown(session.events.close);
+    final authorization = Completer<void>();
+    final keyRead = Completer<Uint8List?>();
+    var keyReadStarted = false;
+    await mountGate(tester, session,
+        loadSavedPassword: () async => 'correct-password',
+        loadVaultKey: () {
+          keyReadStarted = true;
+          return keyRead.future;
+        },
+        authorize: (_) => authorization.future);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, '登录'));
+    await tester.pump();
+    expect(keyReadStarted, isTrue);
+    expect(session.keyUnlockCalls, 0);
+    keyRead.complete(Uint8List.fromList(List<int>.filled(32, 17)));
+    await tester.pump();
+    expect(session.keyUnlockCalls, 0);
+    authorization.complete();
+    await tester.pumpAndSettle();
+    expect(session.keyUnlockCalls, 1);
+    expect(session.isUnlocked, isTrue);
+  });
+
   testWidgets(
       'late saved password never replaces manual entry or unlocks after recovery starts',
       (tester) async {
