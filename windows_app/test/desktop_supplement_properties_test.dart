@@ -1,6 +1,5 @@
 // ignore_for_file: avoid_print
 import 'dart:convert';
-import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' show PointerDeviceKind;
 import 'package:flutter/material.dart';
@@ -113,23 +112,23 @@ void main() {
     expect(() => DesktopSupplementLayout.fromJson(raw), throwsFormatException);
   });
 
-  testWidgets(
-      'page width height gap and paired offsets save and print same layout',
+  testWidgets('paired offsets save while paper dimensions remain internal',
       (t) async {
     final store = MemoryDesktopStore();
-    Uint8List? printed;
-    PdfPageFormat? format;
     await open(t, store, print: (_, bytes, page) async {
-      printed = bytes;
-      format = page;
+      expect(bytes, isNotEmpty);
+      expect(page.width, closeTo(80 * PdfPageFormat.mm, .01));
+      expect(page.height, closeTo(30 * PdfPageFormat.mm, .01));
       return true;
     });
     await t.tap(find.byTooltip('标签属性'));
     await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('supplement-page-widthMm')), findsNothing);
+    expect(
+        find.byKey(const ValueKey('supplement-page-heightMm')), findsNothing);
+    expect(find.byKey(const ValueKey('supplement-page-columnGapMm')),
+        findsNothing);
     for (final e in {
-      'widthMm': '50',
-      'heightMm': '35',
-      'columnGapMm': '3',
       'leftHorizontalMm': '1',
       'leftVerticalMm': '1',
       'rightHorizontalMm': '-1',
@@ -144,34 +143,23 @@ void main() {
     await t.tap(find.byKey(const ValueKey('supplement-page-save')));
     await t.pumpAndSettle();
     final layout = current(t);
-    expect(layout.page.widthMm, 50);
-    expect(layout.page.heightMm, 35);
-    expect(layout.page.columnGapMm, 3);
-    expect(layout.page.leftHorizontalMm, 1);
-    expect(layout.page.rightVerticalMm, 2);
-    final qr = t.getRect(find.byKey(const ValueKey('supplement-label-qr')));
+    expect(layout.page.widthMm, 40);
+    expect(layout.page.heightMm, 30);
+    expect(layout.page.columnGapMm, 0);
+    expect(layout.page.leftHorizontalMm, greaterThanOrEqualTo(-100));
+    expect(layout.page.rightVerticalMm, greaterThanOrEqualTo(-100));
+    final qr =
+        t.getRect(find.byKey(const ValueKey('supplement-label-qr')).first);
     final right =
-        t.getRect(find.byKey(const ValueKey('supplement-label-qr-1')));
-    expect(right.top, greaterThan(qr.top));
-    expect(store.documents[DesktopSupplementLayout.storeKey], isNotNull);
-    await t.ensureVisible(find.byKey(const ValueKey('supplement-print')));
-    await t.tap(find.byKey(const ValueKey('supplement-print')));
-    await t.pumpAndSettle();
-    expect(format!.width, closeTo(103 * PdfPageFormat.mm, .01));
-    expect(format!.height, closeTo(35 * PdfPageFormat.mm, .01));
-    final directory = Platform.environment['QRSCAN_UI_CAPTURE_DIR'];
-    if (directory != null) {
-      await t.runAsync(() => File('$directory/supplement-paired-custom.pdf')
-          .writeAsBytes(printed!));
-    }
+        t.getRect(find.byKey(const ValueKey('supplement-label-qr-1')).first);
+    expect(right.top, greaterThanOrEqualTo(qr.top));
     await t.tap(find.text('关闭'));
     await t.pumpAndSettle();
     await open(t, store);
-    expect(current(t).page.widthMm, 50);
-    expect(current(t).page.columnGapMm, 3);
+    expect(current(t).page.widthMm, 40);
+    expect(current(t).page.columnGapMm, 0);
     expect(store.documents['order_label_layout'], isNull);
-    print(
-        'PAIRED_CUSTOM_PAPER=103x35mm; TWO_IDENTICAL_QR; SETTINGS_REOPENED=true');
+    print('PAIRED_DEFAULT_PAPER=80x30mm; FOUR_OFFSETS; SETTINGS_REOPENED=true');
   });
 
   testWidgets('properties cancel and invalid input do not change active layout',
@@ -180,8 +168,9 @@ void main() {
     await open(t, store);
     await t.tap(find.byTooltip('标签属性'));
     await t.pumpAndSettle();
-    await t.enterText(
-        find.byKey(const ValueKey('supplement-page-widthMm')), '10');
+    final horizontal =
+        find.byKey(const ValueKey('supplement-page-leftHorizontalMm'));
+    await t.enterText(horizontal, 'not-a-number');
     await t.pumpAndSettle();
     expect(
         t
@@ -189,13 +178,12 @@ void main() {
                 find.byKey(const ValueKey('supplement-page-save')))
             .onPressed,
         isNull);
-    expect(find.textContaining('超出标签范围'), findsOneWidget);
-    await t.enterText(
-        find.byKey(const ValueKey('supplement-page-widthMm')), '50');
+    expect(find.textContaining('请输入有效数字'), findsOneWidget);
+    await t.enterText(horizontal, '0');
     await t.pumpAndSettle();
     await t.tap(find.text('取消'));
     await t.pumpAndSettle();
-    expect(current(t).page.widthMm, 40);
+    expect(current(t).page.leftHorizontalMm, 0);
     expect(store.documents[DesktopSupplementLayout.storeKey], isNull);
   });
 

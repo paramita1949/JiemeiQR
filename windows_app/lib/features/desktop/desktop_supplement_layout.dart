@@ -140,13 +140,10 @@ class DesktopSupplementPropertiesDialog extends StatefulWidget {
 class _DesktopSupplementPropertiesDialogState
     extends State<DesktopSupplementPropertiesDialog> {
   static const labels = {
-    'widthMm': '标签宽',
-    'heightMm': '标签高',
-    'columnGapMm': '列间距',
-    'leftHorizontalMm': '左标签水平',
     'leftVerticalMm': '左标签垂直',
-    'rightHorizontalMm': '右标签水平',
-    'rightVerticalMm': '右标签垂直'
+    'leftHorizontalMm': '左标签水平',
+    'rightVerticalMm': '右标签垂直',
+    'rightHorizontalMm': '右标签水平'
   };
   late final values = {
     for (final id in labels.keys) id: widget.layout.page.toJson()[id].toString()
