@@ -9,7 +9,7 @@ import 'package:sqflite/sqflite.dart';
 import 'package:jiemei_secure_backup/jiemei_secure_backup.dart';
 import 'package:qrscan_flutter/shared/platform/app_storage_paths.dart';
 import 'package:qrscan_flutter/features/security/security_runtime.dart';
-import 'package:qrscan_flutter/features/security/security_gate.dart';
+import 'package:qrscan_flutter/features/security/mobile_backup_session.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -19,26 +19,11 @@ Future<void> main() async {
     final databasePath = Platform.isAndroid || Platform.isIOS
         ? p.join(await getDatabasesPath(), 'jiemei.sqlite')
         : p.join(root.path, 'jiemei.sqlite');
-    final session =
-        VaultSession(crypto: crypto, root: root, databasePath: databasePath,
-        additionalRoots: [await appSupportDirectory()],
-        legacyFiles: await managedLegacySecurityFiles());
+    final session = MobileBackupSession(
+        crypto: crypto, root: root, databasePath: databasePath);
     VaultSession.active = session;
     await session.load();
-    runApp(MaterialApp(
-        title: '洁美',
-        debugShowCheckedModeBanner: false,
-        theme: AppTheme.light(),
-        locale: const Locale('zh', 'CN'),
-        supportedLocales: const [Locale('zh', 'CN'), Locale('en', 'US')],
-        localizationsDelegates: const [
-          GlobalMaterialLocalizations.delegate,
-          GlobalWidgetsLocalizations.delegate,
-          GlobalCupertinoLocalizations.delegate
-        ],
-        home: SecurityGate(
-            session: session,
-            builder: (_) => QrScanApp(key: ValueKey(session.generation)))));
+    runApp(const QrScanApp());
   } catch (_) {
     runApp(MaterialApp(
         theme: AppTheme.light(),

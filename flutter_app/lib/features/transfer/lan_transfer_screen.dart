@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:jiemei_secure_backup/jiemei_secure_backup.dart';
+import 'package:qrscan_flutter/features/security/mobile_backup_session.dart';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -160,6 +161,14 @@ class _LanTransferScreenState extends State<LanTransferScreen> {
               title: '数据备份',
             ),
             const SizedBox(height: 16),
+            if (VaultSession.active is MobileBackupSession)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  onPressed: _showMobileBackupCode,
+                  child: const Text('查看本机备份恢复码'),
+                ),
+              ),
             _BackupTabSwitch(
               selected: _selectedTab,
               onSelected: (tab) => setState(() => _selectedTab = tab),
@@ -202,6 +211,27 @@ class _LanTransferScreenState extends State<LanTransferScreen> {
           : (backup) => _confirmAndRestoreCloudBackup(backup: backup),
       onManageAccounts:
           _cloudSession?.canUpload == true ? _showCloudAccountManager : null,
+    );
+  }
+
+  Future<void> _showMobileBackupCode() async {
+    final session = VaultSession.active;
+    if (session is! MobileBackupSession) return;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('本机备份恢复码'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text('请单独保存此码。其他设备导入本机加密备份时需要使用，不是登录密码。'),
+          const SizedBox(height: 12),
+          SelectableText(session.backupCode),
+        ]),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('关闭'))
+        ],
+      ),
     );
   }
 

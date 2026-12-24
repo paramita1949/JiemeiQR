@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:jiemei_secure_backup/jiemei_secure_backup.dart';
+import 'package:qrscan_flutter/features/security/mobile_backup_session.dart';
 import 'dart:io';
 import 'dart:math';
 
@@ -148,6 +149,9 @@ class BackupService {
       if (session == null) {
         _requirePlainFixture(incoming);
         db.execute('ATTACH DATABASE ? AS incoming;', [incoming.path]);
+      } else if (session is MobileBackupSession) {
+        _requirePlainFixture(incoming);
+        db.execute("ATTACH DATABASE ? AS incoming KEY ''", [incoming.path]);
       } else {
         session.withKey((key) => key.runUnlockedSync((bytes) {
               final hex =
@@ -474,8 +478,12 @@ class BackupService {
               db.select('PRAGMA integrity_check').first.values.first != 'ok') {
             throw InvalidImportDatabaseException(incoming.path);
           }
-          session.withKey(
-              (key) => CipherDatabase.exportSnapshot(db, local.path, key));
+          if (session is MobileBackupSession) {
+            session.exportLocalSnapshot(db, local.path);
+          } else {
+            session.withKey(
+                (key) => CipherDatabase.exportSnapshot(db, local.path, key));
+          }
         } finally {
           db.close();
         }
@@ -537,8 +545,12 @@ class BackupService {
       source.close();
       source = null;
       memory.execute('PRAGMA temp_store = MEMORY');
-      session.withKey((key) => CipherDatabase.exportSnapshot(
-          memory!, destination.absolute.path, key));
+      if (session is MobileBackupSession) {
+        session.exportLocalSnapshot(memory, destination.absolute.path);
+      } else {
+        session.withKey((key) => CipherDatabase.exportSnapshot(
+            memory!, destination.absolute.path, key));
+      }
       return destination;
     } catch (_) {
       throw InvalidImportDatabaseException(destination.path);
