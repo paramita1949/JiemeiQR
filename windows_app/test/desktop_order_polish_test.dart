@@ -113,7 +113,7 @@ void main() {
                   database: db, orderId: order, onFinished: (_) {})))));
       await t.pumpAndSettle();
       expect(find.byKey(const ValueKey('desktop-stock-product-code')),
-          findsNothing);
+          findsOneWidget);
       final cell = find
           .descendant(
               of: find.byType(DesktopLineTable), matching: find.text('20858'))

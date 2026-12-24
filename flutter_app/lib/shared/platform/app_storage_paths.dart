@@ -6,6 +6,32 @@ import 'package:path_provider/path_provider.dart';
 import 'package:qrscan_flutter/shared/platform/platform_capabilities.dart';
 import 'package:sqlite3/sqlite3.dart';
 
+const _legacyRootFiles = {
+  'ai_ocr_config.json',
+  'cloud_auto_backup_state.json',
+  'attendance_checkout_schedule.json',
+  'attendance_notification_diagnostics.jsonl',
+};
+
+const _legacySupportFiles = [
+  'search_preferences.json',
+  'qr_preview_size.txt',
+  'qr_preview_progress.json',
+  'app_update_download_lines.json'
+];
+
+bool _knownLegacyBackup(String folder, String name) => switch (folder) {
+      'backups' => name == '.backup_settings.json' ||
+          RegExp(r'^jiemei-backup-[0-9-]+\.(sqlite|backup_info\.json|ai_ocr_config\.json)$')
+              .hasMatch(name),
+      'cloud_backups' => name == 'session.json' ||
+          (name.startsWith('jiemei-cloud-') && name.endsWith('.jiemei')) ||
+          RegExp(r'^attendance-.+-[0-9]{8}-[0-9]{6}\.json$').hasMatch(name),
+      'attendance_backups' => name.startsWith('attendance-backup-') &&
+          name.endsWith('.attendance.json'),
+      _ => false,
+    };
+
 final _windowsDirectories = <String, Future<Directory>>{};
 
 /// Android retains its path_provider directory; Windows owns Documents/JiemeiQR.
@@ -54,18 +80,61 @@ Future<Directory> appSupportDirectory() => isWindowsDesktop
     ? appDocumentsDirectory()
     : getApplicationSupportDirectory();
 
+/// Only known legacy originals; main encrypts these in place for recovery.
+/// No recursive scan, symbolic links, unknown user files or isolated overrides.
+Future<List<File>> managedLegacySecurityFiles() async {
+  if (!isWindowsDesktop) return [];
+  if (windowsDataDirectoryOverride(Platform.environment['JIEMEI_DATA_DIR']) !=
+      null) {
+    return [];
+  }
+  final documents = await getApplicationDocumentsDirectory();
+  final files = <File>[];
+  final seen = <String>{};
+  Future<void> add(File file) async {
+    if (await FileSystemEntity.type(file.path, followLinks: false) !=
+        FileSystemEntityType.file) {
+      return;
+    }
+    final key = file.absolute.path.toLowerCase();
+    if (seen.add(key)) files.add(file);
+  }
+
+  for (final name in [..._legacyRootFiles, 'jiemei.sqlite']) {
+    await add(File(p.join(documents.path, name)));
+  }
+  for (final folder in ['backups', 'cloud_backups', 'attendance_backups']) {
+    final directory = Directory(p.join(documents.path, folder));
+    if (await FileSystemEntity.type(directory.path, followLinks: false) !=
+        FileSystemEntityType.directory) {
+      continue;
+    }
+    await for (final entry in directory.list(followLinks: false)) {
+      if (entry is File && _knownLegacyBackup(folder, p.basename(entry.path))) {
+        await add(entry);
+      }
+    }
+  }
+  final support = await getApplicationSupportDirectory();
+  if (await FileSystemEntity.type(support.path, followLinks: false) ==
+      FileSystemEntityType.directory) {
+    for (final name in _legacySupportFiles) {
+      await add(File(p.join(support.path, name)));
+    }
+  }
+  return files;
+}
+
 // Never move arbitrary user Documents, transient transfers or symbolic links.
 // Keep the legacy copies for recovery; run with any old app process closed.
 Future<void> _migrateKnownFiles(Directory source, Directory target) async {
-  const rootFiles = {
-    'ai_ocr_config.json',
-    'cloud_auto_backup_state.json',
-    'attendance_checkout_schedule.json',
-    'attendance_notification_diagnostics.jsonl',
-  };
+  // Activated vaults own migration; never reintroduce legacy plaintext.
+  if (await File(p.join(target.path, 'security', 'vault.json')).exists()) {
+    return;
+  }
   await migrateLegacyDatabase(File(p.join(source.path, 'jiemei.sqlite')),
       File(p.join(target.path, 'jiemei.sqlite')));
-  for (final name in rootFiles) {
+  for (final name in _legacyRootFiles) {
     await _copyAbsent(
         File(p.join(source.path, name)), File(p.join(target.path, name)));
   }
@@ -78,17 +147,7 @@ Future<void> _migrateKnownFiles(Directory source, Directory target) async {
     await for (final entity in old.list(followLinks: false)) {
       if (entity is! File) continue;
       final name = p.basename(entity.path);
-      final known = switch (folder) {
-        'backups' => name == '.backup_settings.json' ||
-            RegExp(r'^jiemei-backup-[0-9-]+\.(sqlite|backup_info\.json|ai_ocr_config\.json)$')
-                .hasMatch(name),
-        'cloud_backups' => name == 'session.json' ||
-            (name.startsWith('jiemei-cloud-') && name.endsWith('.jiemei')) ||
-            RegExp(r'^attendance-.+-[0-9]{8}-[0-9]{6}\.json$').hasMatch(name),
-        'attendance_backups' => name.startsWith('attendance-backup-') &&
-            name.endsWith('.attendance.json'),
-        _ => false,
-      };
+      final known = _knownLegacyBackup(folder, name);
       if (!known) continue;
       await _copyAbsent(entity, File(p.join(target.path, folder, name)));
     }
@@ -96,12 +155,7 @@ Future<void> _migrateKnownFiles(Directory source, Directory target) async {
   // These preferences formerly lived under path_provider's support directory.
   // Only these exact names migrate, and the isolated override never reaches here.
   final support = await getApplicationSupportDirectory();
-  for (final name in [
-    'search_preferences.json',
-    'qr_preview_size.txt',
-    'qr_preview_progress.json',
-    'app_update_download_lines.json'
-  ]) {
+  for (final name in _legacySupportFiles) {
     await _copyAbsent(
         File(p.join(support.path, name)), File(p.join(target.path, name)));
   }

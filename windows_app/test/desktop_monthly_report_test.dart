@@ -292,7 +292,7 @@ void main() {
       await mount(t, month: DateTime(value.$1, value.$2), empty: true);
       expect(find.byKey(ValueKey('monthly-day-${value.$3}')), findsOneWidget);
       expect(find.byKey(ValueKey('monthly-day-${value.$3 + 1}')), findsNothing);
-      expect(find.text('0 箱 / 0 件'), findsOneWidget);
+      expect(find.byTooltip('0 箱 / 0 件'), findsWidgets);
       expect(find.text('本月无出库记录'), findsOneWidget);
       await unmount(t);
     });
@@ -305,7 +305,7 @@ void main() {
         boxes: 1,
         movementDate: DateTime(2026, 7, 2)));
     await t.pumpAndSettle();
-    expect(find.text('226 箱 / 2724 件'), findsOneWidget);
+    expect(find.byTooltip('226 箱 / 2724 件'), findsWidgets);
     await t.scrollUntilVisible(
         find.byKey(ValueKey('monthly-identity-${batch + 44}')), 500,
         scrollable: find
@@ -398,7 +398,7 @@ void main() {
         'CREATE TABLE order_items (order_id INTEGER, batch_id INTEGER, pieces_per_box INTEGER, boxes_per_board INTEGER)');
     await t.tap(find.text('重试'));
     await t.pumpAndSettle();
-    expect(find.text('5 箱 / 120 件'), findsOneWidget);
+    expect(find.byTooltip('5 箱 / 120 件'), findsWidgets);
     expect(find.text('月报读取失败'), findsNothing);
     expect(t.takeException(), isNull);
     print('QUERY_ERROR_VISIBLE=true;RETRY_RECOVERED=true');

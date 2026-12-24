@@ -78,7 +78,7 @@ void main() {
     expect(find.text('取消'), findsNothing);
     expect(fixture.key('desktop-date-apply'), findsNothing);
     final picker =
-        t.widget<CalendarDatePicker>(find.byType(CalendarDatePicker));
+        t.widget<DesktopRangeCalendar>(find.byType(DesktopRangeCalendar));
     picker.onDateChanged(DateTime(2026, 7, 8));
     await t.pumpAndSettle();
     expect(value.start, DateTime(2026, 7, 8));
@@ -91,7 +91,7 @@ void main() {
     await t.pumpAndSettle();
     expect(value.start, DateTime(2026, 7, 8));
     t
-        .widget<CalendarDatePicker>(find.byType(CalendarDatePicker))
+        .widget<DesktopRangeCalendar>(find.byType(DesktopRangeCalendar))
         .onDateChanged(DateTime(2026, 7, 1));
     await t.pumpAndSettle();
     await t.tap(find.byTooltip('上一天'));
@@ -100,7 +100,8 @@ void main() {
     print('DATE immediate=true calls=$calls previousDay=2026-06-30');
     await fixture.close(t);
   });
-  testWidgets('outbound owning page applies date only after confirmation', (t) async {
+  testWidgets('outbound owning page applies date only after confirmation',
+      (t) async {
     fixture.viewport(t, 1920);
     final db = AppDatabase.forTesting(NativeDatabase.memory());
     addTearDown(db.close);
@@ -117,7 +118,7 @@ void main() {
                 onOpenBatch: (_) {}))));
     await t.pumpAndSettle();
     t
-        .widget<CalendarDatePicker>(find.byType(CalendarDatePicker))
+        .widget<DesktopRangeCalendar>(find.byType(DesktopRangeCalendar))
         .onDateChanged(DateTime(2026, 6, 3));
     await t.pumpAndSettle();
     expect(task.dateRange!.start, DateTime(2026, 6, 4));
@@ -156,7 +157,7 @@ void main() {
         await t.pumpAndSettle();
         final panel = fixture.key('desktop-order-date-panel');
         expect(panel, findsOneWidget);
-        expect(find.byType(CalendarDatePicker), findsOneWidget);
+        expect(find.byType(DesktopRangeCalendar), findsOneWidget);
         final rect = t.getRect(panel);
         expect(rect.width, 320);
         expect(rect.right, lessThanOrEqualTo(width));

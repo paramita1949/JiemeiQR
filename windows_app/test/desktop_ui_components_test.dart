@@ -29,7 +29,7 @@ void main() {
     await t.tap(find.byKey(const ValueKey('desktop-date-calendar')));
     await t.pumpAndSettle();
     expect(find.byType(DateRangePickerDialog), findsNothing);
-    expect(find.byType(CalendarDatePicker), findsOneWidget);
+    expect(find.byType(DesktopRangeCalendar), findsOneWidget);
     expect(find.byType(DropdownButton<DateTime>), findsNothing);
     await t.ensureVisible(find.text('取消'));
     await t.tap(find.text('取消'));

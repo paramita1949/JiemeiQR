@@ -6,6 +6,8 @@ import 'package:qrscan_windows/data/app_database.dart';
 import 'package:qrscan_windows/data/daos/product_dao.dart';
 import 'package:qrscan_windows/features/base_info/base_info_scan_parser.dart';
 import 'desktop_workspaces.dart';
+import 'desktop_order_labels.dart';
+import 'desktop_supplement_labels.dart';
 
 /// Persistent task draft, not another copy of business data.
 class DesktopBaseEditor extends StatefulWidget {
@@ -17,11 +19,13 @@ class DesktopBaseEditor extends StatefulWidget {
       required this.onCancel,
       this.entry,
       this.product,
+      this.labelServices,
       this.productTs = false});
   final AppDatabase database;
   final DesktopTaskContext task;
   final BaseInfoEntry? entry;
   final Product? product;
+  final DesktopLabelServices? labelServices;
   final bool productTs;
   final void Function(int batchId, bool sameProduct) onSaved;
   final VoidCallback onCancel;
@@ -237,6 +241,18 @@ class _DesktopBaseEditorState extends State<DesktopBaseEditor> {
               Expanded(
                   child: Text(widget.entry == null ? '新增成品资料' : '编辑批号资料',
                       style: Theme.of(context).textTheme.titleMedium)),
+              if (widget.entry != null)
+                IconButton(
+                    key: const ValueKey('base-supplement-print'),
+                    tooltip: '补码打印',
+                    onPressed: _saving || _photoBusy
+                        ? null
+                        : () => showDesktopSupplementLabels(context,
+                            productCode: _text('code'),
+                            actualBatch: _text('batch'),
+                            dateBatch: _text('dateBatch'),
+                            services: widget.labelServices),
+                    icon: const Icon(Icons.print_outlined)),
               TextButton(
                   onPressed: _saving || _photoBusy
                       ? null

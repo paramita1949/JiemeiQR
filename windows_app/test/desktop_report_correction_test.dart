@@ -192,14 +192,24 @@ void main() {
     expect(t.getTopLeft(b).dx, bx);
     expect(t.getTopLeft(header).dx, hx);
     expect(t.getTopLeft(total).dx, tx);
-    final a2 = t.getTopLeft(a).dx, b2 = t.getTopLeft(b).dx;
+    final a2 = t.getTopLeft(a).dx;
     await t.drag(total, const Offset(-160, 0));
     await t.pumpAndSettle();
     final delta = t.getTopLeft(header).dx - hx;
     expect(delta, lessThan(-80));
-    expect(t.getTopLeft(a).dx - a2, closeTo(delta, 1));
-    expect(t.getTopLeft(b).dx - b2, closeTo(delta, 1));
-    expect(find.byType(Scrollbar), findsNothing);
+    // A global drag synchronizes absolute columns, including a row that was
+    // previously scrolled locally; it does not add the old independent offset.
+    expect(t.getTopLeft(a).dx - ax, closeTo(delta, 1));
+    expect(t.getTopLeft(b).dx - bx, closeTo(delta, 1));
+    expect(t.getTopLeft(total).dx - tx, closeTo(delta, 1));
+    final barFinder = find.byWidgetPredicate((w) =>
+        w is Scrollbar &&
+        w.scrollbarOrientation == ScrollbarOrientation.bottom);
+    expect(barFinder, findsOneWidget);
+    final bar = t.widget<Scrollbar>(barFinder);
+    expect(bar.thumbVisibility, isTrue);
+    expect(bar.interactive, isTrue);
+    expect(bar.thickness, 15);
     final filled = t.widget<Container>(key('monthly-filled-${ids.$1}-1'));
     expect(
         (filled.decoration as BoxDecoration).color, isNot(Colors.transparent));
@@ -211,7 +221,7 @@ void main() {
     final border = ((line.decoration as BoxDecoration).border as Border).right;
     expect(border.width, greaterThanOrEqualTo(1));
     print(
-        'CORRECTION_MONTHLY global=$delta localOffsetRetained=true filled=true separator=${border.width}');
+        'CORRECTION_MONTHLY global=$delta localBeforeGlobal=${a2 - ax} absoluteColumnsSynchronized=true filled=true separator=${border.width}');
     await captureDesktopUi(t, 'correction-monthly');
     expect(t.takeException(), isNull);
     await close(t);

@@ -115,7 +115,7 @@ void main() {
                 onOpenModule: opened.add,
                 onNewOrder: () {})))));
     await t.pumpAndSettle();
-    expect(find.text('35 箱 / 744 件'), findsOneWidget);
+    expect(find.byTooltip('35 箱 / 744 件'), findsWidgets);
     expect(find.byKey(ValueKey('monthly-identity-$batch')), findsOneWidget);
     expect(find.byKey(ValueKey('monthly-identity-$second')), findsOneWidget);
     final first = find.byKey(const ValueKey('monthly-day-1'));

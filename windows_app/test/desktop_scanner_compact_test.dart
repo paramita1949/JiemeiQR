@@ -9,8 +9,7 @@ import 'package:qrscan_windows/features/desktop/desktop_scanner_manager.dart';
 import 'desktop_ui_capture.dart';
 
 Finder key(String value) => find.byKey(ValueKey(value));
-Finder panel() => find.byWidgetPredicate(
-    (w) => w is SizedBox && w.width != null && w.child is Padding);
+Finder panel() => find.byKey(const ValueKey('desktop-scanner-panel'));
 
 Future<void> mount(WidgetTester t, AppDatabase db, double scale,
     {String selected = '1号', ValueChanged<String>? onChanged}) async {
@@ -75,7 +74,8 @@ void main() {
           expect(t.getRect(clear).left, lessThan(t.getRect(manage).left));
           await t.tap(manage);
           await t.pumpAndSettle();
-          expect(t.getSize(panel()).width, 320);
+          final manageWidth = (rect.width + 80).clamp(176.0, double.infinity);
+          expect(t.getSize(panel()).width, manageWidth);
           await t.tap(find.byTooltip('新增扫码枪'));
           await t.pumpAndSettle();
           await t.enterText(key('desktop-scanner-label'), '保留的草稿');
@@ -98,9 +98,10 @@ void main() {
                       .controller
                       .text,
               '保留的草稿');
-          expect(t.getSize(panel()).width, 320);
+          expect(t.getSize(panel()).width,
+              (rect.width + 80).clamp(248.0, double.infinity));
           expect(t.takeException(), isNull);
-          print('SCANNER manage=320 resizeDraft=preserved noOverflow=true');
+          print('SCANNER manage=$manageWidth edit>=248 resizeDraft=preserved noOverflow=true');
           await t.tap(find.byTooltip('完成管理'));
           await t.pumpAndSettle();
           expect(t.getSize(panel()).width, inInclusiveRange(96, 152));

@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'dart:typed_data';
+import 'package:jiemei_secure_backup/jiemei_secure_backup.dart';
 import 'dart:io';
 import 'dart:async';
 import 'dart:math';
@@ -43,6 +45,64 @@ class LanTransferService {
   final InternetAddress _bindAddress;
   final int _discoveryPort;
   final InternetAddress _discoveryAddress;
+  Future<String?> Function()? _recoveryCodeProvider;
+  VaultSession? _receiveVault;
+  int? _receiveGeneration;
+  bool _secureReceiveBusy = false;
+  VaultSession? _sendVault;
+  int? _sendGeneration;
+
+  Future<ReceiveResult> receiveEncrypted(
+    Future<ReceiveResult> Function() receive, {
+    required Future<String?> Function() requestRecoveryCode,
+    required int expectedGeneration,
+  }) async {
+    if (_secureReceiveBusy) throw StateError('已有接收任务');
+    final vault = VaultSession.active;
+    if (vault == null || vault.generation != expectedGeneration) {
+      throw StateError('安全会话已改变');
+    }
+    vault.requireUnlocked();
+    _secureReceiveBusy = true;
+    _receiveVault = vault;
+    _receiveGeneration = expectedGeneration;
+    _recoveryCodeProvider = requestRecoveryCode;
+    try {
+      return await receive();
+    } finally {
+      _recoveryCodeProvider = null;
+      _receiveVault = null;
+      _receiveGeneration = null;
+      _secureReceiveBusy = false;
+    }
+  }
+
+  void _checkReceiveSession(VaultSession? vault, int? generation) {
+    if (!identical(VaultSession.active, vault) ||
+        vault?.generation != generation) {
+      throw StateError('安全会话已改变');
+    }
+    vault?.requireUnlocked();
+  }
+
+  Future<ImportResult> _importReceived(
+      String path, String? config, VaultSession? vault, int? generation) async {
+    _checkReceiveSession(vault, generation);
+    String? recoveryCode;
+    if (await _backupService.requiresRecoveryCode(path)) {
+      if (vault == null) throw StateError('加密备份需要已解锁的安全会话');
+      recoveryCode = await _recoveryCodeProvider?.call();
+      if (recoveryCode == null || recoveryCode.trim().isEmpty) {
+        throw const BackupRecoveryCodeRequiredException();
+      }
+    }
+    _checkReceiveSession(vault, generation);
+    return _backupService.importDatabaseFromPath(path,
+        incomingAiConfigPath: config,
+        recoveryCode: recoveryCode,
+        expectedGeneration: generation);
+  }
+
   HttpServer? _server;
   SendSession? _session;
   RawDatagramSocket? _discoverySocket;
@@ -58,11 +118,17 @@ class LanTransferService {
       _transferRequestsController.stream;
 
   Future<SendSession> startSendSession() async {
+    final vault = VaultSession.active;
+    vault?.requireUnlocked();
+    final generation = vault?.generation;
     if (_session != null) {
       return _session!;
     }
     _databaseDelivered = false;
     final sendPackage = await _backupService.createSendPackage();
+    _checkReceiveSession(vault, generation);
+    _sendVault = vault;
+    _sendGeneration = generation;
     final server = await HttpServer.bind(_bindAddress, 0);
     _server = server;
 
@@ -87,6 +153,7 @@ class LanTransferService {
       sessionId: sessionId,
       deviceId: _deviceId,
     );
+    _checkReceiveSession(vault, generation);
     _session = session;
 
     server.listen((request) async {
@@ -102,6 +169,8 @@ class LanTransferService {
   }
 
   Future<void> stopSendSession() async {
+    _sendVault = null;
+    _sendGeneration = null;
     _session = null;
     _databaseDelivered = false;
     _discoveryTimer?.cancel();
@@ -252,6 +321,10 @@ class LanTransferService {
     required Uri baseUri,
     required String pairingCode,
   }) async {
+    final vault = _secureReceiveBusy ? _receiveVault : VaultSession.active;
+    final generation =
+        _secureReceiveBusy ? _receiveGeneration : vault?.generation;
+    _checkReceiveSession(vault, generation);
     final client = _httpClientFactory();
     try {
       final manifestResponse = await _getWithPairingCode(
@@ -278,10 +351,8 @@ class LanTransferService {
         baseUri: baseUri,
         pairingCode: pairingCode,
       );
-      final importResult = await _backupService.importDatabaseFromPath(
-        incomingPath,
-        incomingAiConfigPath: aiConfigIncomingPath,
-      );
+      final importResult = await _importReceived(
+          incomingPath, aiConfigIncomingPath, vault, generation);
       return ReceiveResult(
         importedFromPath: incomingPath,
         backupFileName: importResult.backupFileName,
@@ -295,6 +366,10 @@ class LanTransferService {
     required Uri baseUri,
     required String transferToken,
   }) async {
+    final vault = _secureReceiveBusy ? _receiveVault : VaultSession.active;
+    final generation =
+        _secureReceiveBusy ? _receiveGeneration : vault?.generation;
+    _checkReceiveSession(vault, generation);
     final client = _httpClientFactory();
     try {
       final manifestResponse = await _getWithTransferToken(
@@ -321,10 +396,8 @@ class LanTransferService {
         baseUri: baseUri,
         transferToken: transferToken,
       );
-      final importResult = await _backupService.importDatabaseFromPath(
-        incomingPath,
-        incomingAiConfigPath: aiConfigIncomingPath,
-      );
+      final importResult = await _importReceived(
+          incomingPath, aiConfigIncomingPath, vault, generation);
       return ReceiveResult(
         importedFromPath: incomingPath,
         backupFileName: importResult.backupFileName,
@@ -461,6 +534,13 @@ class LanTransferService {
   }
 
   Future<void> _handleRequest(HttpRequest request, SendSession session) async {
+    if (!identical(VaultSession.active, _sendVault) ||
+        _sendVault?.generation != _sendGeneration) {
+      request.response.statusCode = HttpStatus.forbidden;
+      await request.response.close();
+      return;
+    }
+    _sendVault?.requireUnlocked();
     final path = request.uri.path;
     if (request.method == 'GET' && path == '/hello') {
       request.response.headers.contentType = ContentType.json;
@@ -502,6 +582,12 @@ class LanTransferService {
     }
     if (path.startsWith('/database/')) {
       final fileName = p.basename(path);
+      if (_sendVault != null &&
+          fileName != p.basename(session.databaseFilePath)) {
+        request.response.statusCode = HttpStatus.notFound;
+        await request.response.close();
+        return;
+      }
       final fullPath = p.join(session.packageDirectoryPath, fileName);
       final file = File(fullPath);
       if (!await file.exists()) {
@@ -510,7 +596,10 @@ class LanTransferService {
         return;
       }
       request.response.headers.contentType = ContentType.binary;
-      await request.response.addStream(file.openRead());
+      await for (final chunk in file.openRead()) {
+        _checkReceiveSession(_sendVault, _sendGeneration);
+        request.response.add(chunk);
+      }
       await request.response.close();
       if (!_databaseDelivered) {
         _databaseDelivered = true;
@@ -671,20 +760,35 @@ class LanTransferService {
   }
 
   Future<String> _saveIncomingFile(
-    HttpClientResponse response,
-    String dbFileName,
-  ) async {
+      HttpClientResponse response, String dbFileName) async {
+    final vault = _secureReceiveBusy ? _receiveVault : VaultSession.active;
+    final generation =
+        _secureReceiveBusy ? _receiveGeneration : vault?.generation;
+    _checkReceiveSession(vault, generation);
+    final output = BytesBuilder(copy: false);
+    await for (final chunk in response) {
+      _checkReceiveSession(vault, generation);
+      if (chunk.length > 144 * 1024 * 1024 - output.length) {
+        throw const DatabaseDownloadFailedException('backup too large');
+      }
+      output.add(chunk);
+    }
+    final bytes = output.takeBytes();
     final dir = await _tempDirectoryProvider();
-    final file = File(
-      p.join(
-        dir.path,
-        'incoming-${DateTime.now().microsecondsSinceEpoch}-$dbFileName',
-      ),
-    );
-    final sink = file.openWrite();
-    await response.forEach(sink.add);
-    await sink.flush();
-    await sink.close();
+    final file = File(p.join(dir.path,
+        'incoming-${DateTime.now().microsecondsSinceEpoch}-${p.basename(dbFileName)}'));
+    _checkReceiveSession(vault, generation);
+    if (vault != null && PortableBackup.isPlainSqlite(bytes)) {
+      await _backupService.stageLegacyInputBytes(bytes, file.path,
+          expectedGeneration: generation);
+    } else if (vault != null && !PortableBackup.isEnvelope(bytes)) {
+      await vault.writeBytes(
+          file, bytes); // Explicit old AI config, never plaintext disk staging.
+    } else {
+      await file.writeAsBytes(bytes,
+          flush: true); // JMBK2, or null-session legacy test fixture.
+    }
+    _checkReceiveSession(vault, generation);
     return file.path;
   }
 

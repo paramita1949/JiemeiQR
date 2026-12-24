@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'dart:typed_data';
+import 'package:jiemei_secure_backup/jiemei_secure_backup.dart';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
@@ -262,10 +264,15 @@ class SupabaseCloudBackupApi implements CloudBackupApi {
         ..set(HttpHeaders.authorizationHeader, 'Bearer ${session.accessToken}')
         ..set('apikey', publishableKey);
       final response = await request.close();
-      final bytes = await response.fold<List<int>>(
-        <int>[],
-        (all, chunk) => all..addAll(chunk),
-      );
+      final builder = BytesBuilder(copy: false);
+      await for (final chunk in response) {
+        if (chunk.length > 144 * 1024 * 1024 - builder.length) {
+          throw const CloudBackupRequestException(
+              statusCode: 413, message: '备份过大');
+        }
+        builder.add(chunk);
+      }
+      final bytes = builder.takeBytes();
       if (response.statusCode < 200 || response.statusCode >= 300) {
         throw CloudBackupRequestException(
           statusCode: response.statusCode,
@@ -565,13 +572,50 @@ class CloudBackupService {
   final CloudDocumentsDirectoryProvider? documentsDirectoryProvider;
   final CloudNowProvider? nowProvider;
 
+  void _checkVault(VaultSession? vault, int? generation) {
+    if (!identical(VaultSession.active, vault) ||
+        vault?.generation != generation) {
+      throw StateError('安全会话已改变');
+    }
+    vault?.requireUnlocked();
+  }
+
+  Future<Uint8List> _checkEncryptedPackage(File file) async {
+    final vault = VaultSession.active;
+    vault?.requireUnlocked();
+    if (await file.length() > 144 * 1024 * 1024) throw StateError('备份过大');
+    final handle = await file.open();
+    late final bool encrypted;
+    try {
+      final header = await handle.read(8);
+      encrypted = PortableBackup.isEnvelope(header) ||
+          VaultSession.isEncryptedFile(header);
+    } finally {
+      await handle.close();
+    }
+    if ((vault == null && encrypted) || (vault != null && !encrypted)) {
+      throw StateError('云备份须为已解锁会话生成的JMBK2加密包');
+    }
+    final bytes = await file.readAsBytes();
+    if (bytes.length > 144 * 1024 * 1024) throw StateError('备份过大');
+    if (vault != null) {
+      await SecureBackupCodec(vault.crypto)
+          .readPayload(bytes, vault.backupCode, (payload, key) {});
+    }
+    return bytes;
+  }
+
   Future<CloudBackupSession?> loadSavedSession() async {
+    final vault = VaultSession.active;
+    final generation = vault?.generation;
+    _checkVault(vault, generation);
     final file = await _sessionFile();
     if (!await file.exists()) {
       return null;
     }
     try {
-      final decoded = jsonDecode(await file.readAsString());
+      final decoded = jsonDecode(await SecurityFiles.readText(file) ?? '{}');
+      _checkVault(vault, generation);
       if (decoded is Map<String, Object?>) {
         if (decoded['sessionScope'] != api.sessionScope) {
           await file.delete();
@@ -582,6 +626,10 @@ class CloudBackupService {
           return session;
         }
       }
+    } on StateError {
+      rethrow;
+    } on VaultAuthenticationException {
+      rethrow;
     } catch (_) {}
     return null;
   }
@@ -590,13 +638,21 @@ class CloudBackupService {
     required String email,
     required String password,
   }) async {
+    final vault = VaultSession.active;
+    final generation = vault?.generation;
+    _checkVault(vault, generation);
     final session = await api.signIn(email: email, password: password);
-    await _saveSession(session);
+    _checkVault(vault, generation);
+    await _saveSession(session, vault, generation);
     return session;
   }
 
   Future<void> signOut() async {
+    final vault = VaultSession.active;
+    final generation = vault?.generation;
+    _checkVault(vault, generation);
     final file = await _sessionFile();
+    _checkVault(vault, generation);
     if (await file.exists()) {
       await file.delete();
     }
@@ -606,28 +662,52 @@ class CloudBackupService {
     required CloudBackupSession session,
     required File packageFile,
   }) async {
+    final vault = VaultSession.active;
+    final generation = vault?.generation;
+    _checkVault(vault, generation);
+    final uploadBytes = await _checkEncryptedPackage(packageFile);
+    _checkVault(vault, generation);
     if (!session.canUpload) {
       throw const CloudBackupPermissionException();
     }
-    await _withFreshSession(session, (freshSession) async {
-      await api.uploadPackage(
-        session: freshSession,
-        packageFile: packageFile,
-        objectPath: SupabaseCloudBackupApi.defaultObjectPath,
-      );
-      await api.uploadPackage(
-        session: freshSession,
-        packageFile: packageFile,
-        objectPath: _historyObjectPath((nowProvider ?? DateTime.now)()),
-      );
-      await _pruneHistory(freshSession);
-    });
+    final stage = vault == null
+        ? null
+        : await Directory.systemTemp.createTemp('jiemei-cloud-upload-');
+    final uploadFile = stage == null
+        ? packageFile
+        : File(p.join(stage.path, p.basename(packageFile.path)));
+    try {
+      if (stage != null) {
+        await uploadFile.writeAsBytes(uploadBytes, flush: true);
+      }
+      await _withFreshSession(session, (freshSession) async {
+        _checkVault(vault, generation);
+        await api.uploadPackage(
+          session: freshSession,
+          packageFile: uploadFile,
+          objectPath: SupabaseCloudBackupApi.defaultObjectPath,
+        );
+        _checkVault(vault, generation);
+        await api.uploadPackage(
+          session: freshSession,
+          packageFile: uploadFile,
+          objectPath: _historyObjectPath((nowProvider ?? DateTime.now)()),
+        );
+        _checkVault(vault, generation);
+        await _pruneHistory(freshSession);
+      });
+    } finally {
+      await stage?.delete(recursive: true);
+    }
   }
 
   Future<File> downloadPackage({
     required CloudBackupSession session,
     CloudBackupRemoteBackup? backup,
   }) async {
+    final vault = VaultSession.active;
+    final generation = vault?.generation;
+    _checkVault(vault, generation);
     final bytes = await _withFreshSession(
       session,
       (freshSession) => api.downloadPackage(
@@ -635,12 +715,25 @@ class CloudBackupService {
         objectPath: backup?.objectPath,
       ),
     );
+    _checkVault(vault, generation);
+    if (bytes.length > 144 * 1024 * 1024 ||
+        (vault == null &&
+            (PortableBackup.isEnvelope(bytes) ||
+                VaultSession.isEncryptedFile(bytes)))) {
+      throw StateError('加密备份需要已解锁的安全会话，或备份过大');
+    }
     final documentsDir = await _documentsDirectory();
     final cloudDir = Directory(p.join(documentsDir.path, 'cloud_backups'));
     await cloudDir.create(recursive: true);
     final stamp = _fileStamp((nowProvider ?? DateTime.now)());
     final file = File(p.join(cloudDir.path, 'jiemei-cloud-$stamp.jiemei'));
-    await file.writeAsBytes(bytes, flush: true);
+    _checkVault(vault, generation);
+    if (vault != null && !PortableBackup.isEnvelope(bytes)) {
+      await vault.writeBytes(file, Uint8List.fromList(bytes));
+    } else {
+      await file.writeAsBytes(bytes, flush: true);
+    }
+    _checkVault(vault, generation);
     return file;
   }
 
@@ -692,7 +785,16 @@ class CloudBackupService {
         'attendance-${_safeAccountPath(accountKey)}-${_fileStamp((nowProvider ?? DateTime.now)())}.json',
       ),
     );
-    await file.writeAsString(jsonText, flush: true);
+    final vault = VaultSession.active;
+    final generation = vault?.generation;
+    _checkVault(vault, generation);
+    final payload = Uint8List.fromList(utf8.encode(jsonText));
+    final bytes = vault == null
+        ? payload
+        : await SecureBackupCodec(vault.crypto)
+            .encode(payload, vault.backupCode);
+    _checkVault(vault, generation);
+    await file.writeAsBytes(bytes, flush: true);
     await _withFreshSession(
       session,
       (freshSession) => api.uploadPackage(
@@ -760,7 +862,11 @@ class CloudBackupService {
   Future<String> downloadAttendanceBackup({
     required CloudBackupSession session,
     required String accountKey,
+    String? inputRecoveryCode,
   }) async {
+    final vault = VaultSession.active;
+    final generation = vault?.generation;
+    _checkVault(vault, generation);
     final bytes = await _withFreshSession(
       session,
       (freshSession) => api.downloadPackage(
@@ -768,37 +874,64 @@ class CloudBackupService {
         objectPath: attendanceObjectPath(accountKey),
       ),
     );
+    _checkVault(vault, generation);
+    if (PortableBackup.isEnvelope(bytes)) {
+      if (vault == null || inputRecoveryCode == null) {
+        throw StateError('请输入原备份恢复码并解锁资料');
+      }
+      final payload = await SecureBackupCodec(vault.crypto)
+          .decode(Uint8List.fromList(bytes), inputRecoveryCode);
+      _checkVault(vault, generation);
+      return utf8.decode(payload);
+    }
     return utf8.decode(bytes, allowMalformed: true);
   }
 
-  Future<void> _saveSession(CloudBackupSession session) async {
+  Future<void> _saveSession(CloudBackupSession session,
+      VaultSession? vault, int? generation) async {
+    _checkVault(vault, generation);
     final file = await _sessionFile();
     await file.parent.create(recursive: true);
-    await file.writeAsString(jsonEncode({
-      ...session.toJson(),
-      'sessionScope': api.sessionScope,
-    }));
+    _checkVault(vault, generation);
+    await SecurityFiles.writeText(
+        file,
+        jsonEncode({
+          ...session.toJson(),
+          'sessionScope': api.sessionScope,
+        }));
+    _checkVault(vault, generation);
   }
 
   Future<T> _withFreshSession<T>(
     CloudBackupSession session,
     Future<T> Function(CloudBackupSession session) action,
   ) async {
-    final freshSession = await _refreshIfExpired(session);
+    final vault = VaultSession.active;
+    final generation = vault?.generation;
+    _checkVault(vault, generation);
+    final freshSession = await _refreshIfExpired(session, vault, generation);
+    _checkVault(vault, generation);
     try {
-      return await action(freshSession);
+      final result = await action(freshSession);
+      _checkVault(vault, generation);
+      return result;
     } on CloudBackupRequestException catch (error) {
       if (!_looksLikeExpiredToken(error) || freshSession.refreshToken == null) {
         rethrow;
       }
       final refreshed = await api.refreshSession(session: freshSession);
-      await _saveSession(refreshed);
-      return action(refreshed);
+      _checkVault(vault, generation);
+      await _saveSession(refreshed, vault, generation);
+      final result = await action(refreshed);
+      _checkVault(vault, generation);
+      return result;
     }
   }
 
   Future<CloudBackupSession> _refreshIfExpired(
     CloudBackupSession session,
+    VaultSession? vault,
+    int? generation,
   ) async {
     final expiresAt = _jwtExpiresAt(session.accessToken);
     if (expiresAt == null || session.refreshToken == null) {
@@ -809,7 +942,8 @@ class CloudBackupService {
       return session;
     }
     final refreshed = await api.refreshSession(session: session);
-    await _saveSession(refreshed);
+    _checkVault(vault, generation);
+    await _saveSession(refreshed, vault, generation);
     return refreshed;
   }
 

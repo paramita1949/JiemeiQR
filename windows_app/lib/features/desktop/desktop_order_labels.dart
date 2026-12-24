@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:jiemei_secure_backup/jiemei_secure_backup.dart';
 import 'dart:math' as math;
 
 import 'package:crypto/crypto.dart';
@@ -457,6 +458,53 @@ Future<Uint8List> buildDesktopOrderLabelPdf(DesktopLabelBatch batch,
         height = batch.page.heightMm * PdfPageFormat.mm;
     if (number == null) return pw.SizedBox(width: width, height: height);
     final texts = desktopLabelTexts(batch, number);
+    final warehouse = desktopLabelContentRect(batch, 'warehouse', column);
+    metrics = elementFont('warehouse')
+        .getFont(pw.Context(document: document.document));
+    final warehouseText = texts['warehouse']!;
+    var warehouseSize = batch.layout.fontSize('warehouse');
+    var warehouseLines = <String>[];
+    for (; warehouseSize >= 6; warehouseSize -= .25) {
+      warehouseLines = wrap(
+          warehouseText,
+          warehouseSize,
+          warehouse.width * width - .4,
+          batch.layout.letterSpacings['warehouse'] ?? 0);
+      if (metrics.emptyLineHeight * warehouseSize * warehouseLines.length <=
+          warehouse.height * height - .4) {
+        break;
+      }
+    }
+    var warehouseTracking = batch.layout.letterSpacings['warehouse'] ?? 0.0;
+    if (warehouseLines.length == 1 &&
+        warehouseText.runes.length > 1 &&
+        !batch.layout.letterSpacings.containsKey('warehouse') &&
+        (batch.layout.alignments['warehouse'] ?? 'center') == 'center') {
+      warehouseTracking = math.max(
+          0,
+          (warehouse.width * width -
+                  metrics.stringMetrics(warehouseText).advanceWidth *
+                      warehouseSize) /
+              warehouseText.runes.length);
+    }
+    final warehouseMetrics = metrics.stringMetrics(warehouseText,
+        letterSpacing: warehouseTracking / warehouseSize);
+    final textWidth =
+        warehouseMetrics.advanceWidth * warehouseSize + warehouseTracking;
+    final alignment = batch.layout.alignments['warehouse'];
+    final inset = alignment == 'left'
+        ? 0.0
+        : alignment == 'right'
+            ? warehouse.width * width - textWidth
+            : (warehouse.width * width - textWidth) / 2;
+    final anchors = warehouseText.isEmpty || warehouseLines.length != 1
+        ? warehouse
+        : Rect.fromLTWH(
+            warehouse.left +
+                (inset + warehouseMetrics.left * warehouseSize) / width,
+            warehouse.top,
+            warehouseMetrics.width * warehouseSize / width,
+            warehouse.height);
     return pw.SizedBox(
         width: width,
         height: height,
@@ -466,8 +514,59 @@ Future<Uint8List> buildDesktopOrderLabelPdf(DesktopLabelBatch batch,
             (() {
               metrics = elementFont(e.key)
                   .getFont(pw.Context(document: document.document));
-              final r = desktopLabelContentRect(batch, e.key, column);
+              final r = desktopLabelAnchoredRect(
+                  desktopLabelContentRect(batch, e.key, column),
+                  anchors,
+                  e.key,
+                  batch.layout.footerGrouped);
               final w = r.width * width, h = r.height * height;
+              if (e.key == 'merchant' && !e.value.contains('\n')) {
+                final chars = e.value.runes.map(String.fromCharCode).toList();
+                var size = batch.layout.fontSize('merchant');
+                double glyphWidth() => chars.fold(
+                    0.0,
+                    (sum, char) =>
+                        sum + metrics.stringMetrics(char).width * size);
+                while (size >= 6 &&
+                    (glyphWidth() > w - .4 ||
+                        metrics.emptyLineHeight * size > h - .4)) {
+                  size -= .25;
+                }
+                // Preserve readable multi-line labels when a name cannot fit at 6pt.
+                if (size >= 6) {
+                  final gap = chars.length > 1
+                      ? math.max(0.0, (w - glyphWidth()) / (chars.length - 1))
+                      : 0.0;
+                  var x = chars.length == 1 ? (w - glyphWidth()) / 2 : 0.0;
+                  final children = <pw.Widget>[];
+                  for (final char in chars) {
+                    final m = metrics.stringMetrics(char);
+                    children.add(pw.Positioned(
+                        left: x - m.left * size,
+                        top: 0,
+                        child: pw.SizedBox(
+                            width: m.advanceWidth * size,
+                            height: h,
+                            child: pw.Align(
+                                alignment: pw.Alignment.centerLeft,
+                                child: pw.Text(char,
+                                    softWrap: false,
+                                    style: pw.TextStyle(
+                                        font: elementFont('merchant'),
+                                        fontSize: size))))));
+                    x += m.width * size + gap;
+                  }
+                  return pw.Positioned(
+                      left: r.left * width,
+                      top: r.top * height,
+                      child: pw.SizedBox(
+                          width: w,
+                          height: h,
+                          child: pw.Stack(
+                              overflow: pw.Overflow.visible,
+                              children: children)));
+                }
+              }
               if (batch.layout.footerGrouped && e.key == 'brand') {
                 var size = batch.layout.fontSize(e.key);
                 const gap = 2 * PdfPageFormat.mm;
@@ -484,35 +583,42 @@ Future<Uint8List> buildDesktopOrderLabelPdf(DesktopLabelBatch batch,
                   size -= .25;
                 }
                 if (size < 6) throw StateError('运单号过长，标签底部无法保证可读');
+                final brandMetrics = metrics.stringMetrics(e.value);
+                final billMetrics =
+                    waybillMetrics.stringMetrics(texts['waybill']!);
                 return pw.Positioned(
                     left: r.left * width,
                     top: r.top * height,
                     child: pw.SizedBox(
                         width: w,
                         height: h,
-                        child: pw.Center(
-                            child: pw.Row(
-                                mainAxisAlignment:
-                                    pw.MainAxisAlignment.spaceBetween,
-                                children: [
-                              pw.Text(e.value,
-                                  style: pw.TextStyle(
-                                      font: elementFont('brand'),
-                                      fontSize: size,
-                                      fontWeight:
-                                          batch.layout.bold[e.key] == true
-                                              ? pw.FontWeight.bold
-                                              : pw.FontWeight.normal)),
-                              pw.SizedBox(width: gap),
-                              pw.Text(texts['waybill']!,
-                                  style: pw.TextStyle(
-                                      font: elementFont('waybill'),
-                                      fontSize: size,
-                                      fontWeight:
-                                          batch.layout.bold[e.key] == true
-                                              ? pw.FontWeight.bold
-                                              : pw.FontWeight.normal)),
-                            ]))));
+                        child:
+                            pw.Stack(overflow: pw.Overflow.visible, children: [
+                          pw.Positioned(
+                              left: -brandMetrics.left * size,
+                              top: 0,
+                              child: pw.SizedBox(
+                                  width: brandMetrics.advanceWidth * size,
+                                  height: h,
+                                  child: pw.Align(
+                                      alignment: pw.Alignment.centerLeft,
+                                      child: pw.Text(e.value,
+                                          style: pw.TextStyle(
+                                              font: elementFont('brand'),
+                                              fontSize: size))))),
+                          pw.Positioned(
+                              left: w - billMetrics.right * size,
+                              top: 0,
+                              child: pw.SizedBox(
+                                  width: billMetrics.advanceWidth * size,
+                                  height: h,
+                                  child: pw.Align(
+                                      alignment: pw.Alignment.centerLeft,
+                                      child: pw.Text(texts['waybill']!,
+                                          style: pw.TextStyle(
+                                              font: elementFont('waybill'),
+                                              fontSize: size)))))
+                        ])));
               }
               var size = batch.layout.fontSize(e.key);
               List<String> lines = [];
@@ -525,7 +631,7 @@ Future<Uint8List> buildDesktopOrderLabelPdf(DesktopLabelBatch batch,
               }
               if (size < 6) throw StateError('标签内容过长，请调整方案或核对订单');
               var tracking = batch.layout.letterSpacings[e.key] ?? 0.0;
-              if ((e.key == 'warehouse' || e.key == 'merchant') &&
+              if (e.key == 'warehouse' &&
                   lines.length == 1 &&
                   e.value.runes.length > 1 &&
                   !batch.layout.letterSpacings.containsKey(e.key) &&
@@ -638,7 +744,17 @@ class DesktopLabelServices {
 
   Future<bool> printBatch(
       Printer printer, DesktopLabelBatch batch, Uint8List font,
-      {void Function(PdfPageFormat)? onFormat}) async {
+      {void Function(PdfPageFormat)? onFormat}) =>
+      printDocument(printer, (format) {
+        if (_injectedPrint == null) onFormat?.call(format);
+        return _injectedPrint != null
+            ? pdfBuilder(batch, font)
+            : buildDesktopOrderLabelPdf(batch, fontBytes: font);
+      }, batch.pageFormat);
+
+  /// Shared driver path for order labels and single replacement QR labels.
+  Future<bool> printDocument(
+      Printer printer, LayoutCallback onLayout, PdfPageFormat format) async {
     if (printer.url.isEmpty) {
       printer = await defaultPrinter();
     }
@@ -646,14 +762,10 @@ class DesktopLabelServices {
       throw StateError('已保存的打印机不可用，请在标签属性设置中重新选择');
     }
     if (_injectedPrint != null) {
-      return _injectedPrint(
-          printer, await pdfBuilder(batch, font), batch.pageFormat);
+      return _injectedPrint(printer, await onLayout(format), format);
     }
     // Render label pages only; paper, orientation and feed belong to the driver.
-    return nativePrint(printer, (format) {
-      onFormat?.call(format);
-      return buildDesktopOrderLabelPdf(batch, fontBytes: font);
-    }, batch.pageFormat);
+    return nativePrint(printer, onLayout, format);
   }
 
   final Future<Uint8List> Function() fontLoader;
@@ -746,21 +858,25 @@ class DesktopLabelServices {
   static Future<int?> _readResume(DesktopLabelOrder order) async {
     final file = await _resumeFile(order);
     if (!await file.exists()) return null;
-    final data = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+    final data = jsonDecode(await SecurityFiles.readText(file) ?? '')
+        as Map<String, dynamic>;
     if (data['fingerprint'] != order.fingerprint) return null;
     return data['nextNumber'] as int?;
   }
 
   static Future<void> _saveResume(DesktopLabelOrder order, int next) async {
     final file = await _resumeFile(order);
-    final pending = File('${file.path}.pending');
-    await pending.writeAsString(
+    final pending = File('${file.path}.tmp');
+    if (VaultSession.active == null && await file.exists()) {
+      await SecurityFiles.readBytes(file);
+    }
+    await SecurityFiles.writeText(
+        pending,
         jsonEncode({
           'fingerprint': order.fingerprint,
           'nextNumber': next,
           'submittedAt': DateTime.now().toIso8601String()
-        }),
-        flush: true);
+        }));
     await pending.rename(file.path);
   }
 }
@@ -1878,6 +1994,14 @@ Rect desktopLabelContentRect(DesktopLabelBatch batch, String key, int column) {
       Offset(offset.dx / batch.page.widthMm, offset.dy / batch.page.heightMm));
 }
 
+// The first row stays put. Only dependent rows inherit its horizontal span.
+Rect desktopLabelAnchoredRect(
+        Rect original, Rect anchors, String id, bool grouped) =>
+    id == 'merchant' || grouped && (id == 'brand' || id == 'waybill')
+        ? Rect.fromLTWH(
+            anchors.left, original.top, anchors.width, original.height)
+        : original;
+
 /// Only the left paper edits the shared physical layout.
 class DesktopLabelPreview extends StatefulWidget {
   const DesktopLabelPreview(
@@ -1989,8 +2113,9 @@ class _DesktopLabelPreviewState extends State<DesktopLabelPreview> {
     });
   }
 
-  Widget textElement(
-      String id, String value, String waybill, Size box, double ratio) {
+  TextStyle fittedStyle(
+      String id, String value, String waybill, Size box, double ratio,
+      {bool singleLine = false}) {
     final layout = widget.batch.layout;
     final grouped = layout.footerGrouped && id == 'brand';
     final alignment = layout.alignments[id] ?? 'center';
@@ -2016,7 +2141,7 @@ class _DesktopLabelPreviewState extends State<DesktopLabelPreview> {
     final full = grouped ? value + waybill : value;
     for (; size > 1; size -= .25 * ratio) {
       final p = measure(full, size, spacing,
-          maxWidth: grouped ? double.infinity : box.width);
+          maxWidth: grouped || singleLine ? double.infinity : box.width);
       final left = grouped ? measure(value, size, spacing) : null;
       final right = grouped
           ? measure(waybill, size, spacing,
@@ -2032,7 +2157,7 @@ class _DesktopLabelPreviewState extends State<DesktopLabelPreview> {
       if (fits) break;
     }
     if (!grouped &&
-        (id == 'merchant' || id == 'warehouse') &&
+        id == 'warehouse' &&
         alignment == 'center' &&
         !layout.letterSpacings.containsKey(id) &&
         !value.contains(String.fromCharCode(10)) &&
@@ -2043,7 +2168,99 @@ class _DesktopLabelPreviewState extends State<DesktopLabelPreview> {
       }
       p.dispose();
     }
-    final style = base.copyWith(fontSize: size, letterSpacing: spacing);
+    return base.copyWith(fontSize: size, letterSpacing: spacing);
+  }
+
+  TextPainter painter(String value, TextStyle style) => TextPainter(
+      text: TextSpan(text: value, style: style),
+      textDirection: TextDirection.ltr)
+    ..layout();
+
+  // Exclude trailing tracking from the last glyph selection box.
+  // The actual first/last characters, not their element rectangle, are anchors.
+  (double, double) glyphEdges(TextPainter p, String value, double spacing) {
+    final firstLength = String.fromCharCode(value.runes.first).length;
+    final lastLength = String.fromCharCode(value.runes.last).length;
+    final first = p
+        .getBoxesForSelection(
+            TextSelection(baseOffset: 0, extentOffset: firstLength))
+        .first;
+    final last = p
+        .getBoxesForSelection(TextSelection(
+            baseOffset: value.length - lastLength, extentOffset: value.length))
+        .last;
+    return (first.left, last.right - spacing);
+  }
+
+  Rect headerAnchors(Map<String, String> texts, Size paper, int column) {
+    final r = desktopLabelContentRect(widget.batch, 'warehouse', column);
+    final value = texts['warehouse']!;
+    if (value.isEmpty || value.contains('\n')) return r;
+    final box = Size(r.width * paper.width, r.height * paper.height);
+    final style = fittedStyle('warehouse', value, '', box,
+        paper.width / (widget.batch.page.widthMm * PdfPageFormat.mm));
+    final alignment = widget.batch.layout.alignments['warehouse'];
+    final p = TextPainter(
+        text: TextSpan(text: value, style: style),
+        textDirection: TextDirection.ltr,
+        textAlign: alignment == 'left'
+            ? TextAlign.left
+            : alignment == 'right'
+                ? TextAlign.right
+                : TextAlign.center)
+      ..layout(maxWidth: box.width);
+    final edges = glyphEdges(p, value, style.letterSpacing ?? 0);
+    final inset = alignment == 'left'
+        ? 0.0
+        : alignment == 'right'
+            ? box.width - p.width
+            : (box.width - p.width) / 2;
+    p.dispose();
+    return Rect.fromLTWH(r.left + (inset + edges.$1) / paper.width, r.top,
+        (edges.$2 - edges.$1) / paper.width, r.height);
+  }
+
+  Widget textElement(
+      String id, String value, String waybill, Size box, double ratio) {
+    final layout = widget.batch.layout;
+    final grouped = layout.footerGrouped && id == 'brand';
+    final alignment = layout.alignments[id] ?? 'center';
+    var style = fittedStyle(id, value, waybill, box, ratio,
+        singleLine: id == 'merchant' && !value.contains('\n'));
+    final readableSingleLine = (style.fontSize ?? 0) >= 6 * ratio;
+    if (id == 'merchant' && !readableSingleLine) {
+      style = fittedStyle(id, value, waybill, box, ratio);
+    }
+    if (id == 'merchant' &&
+        readableSingleLine &&
+        value.runes.length > 1 &&
+        !value.contains('\n')) {
+      final plain = painter(value, style.copyWith(letterSpacing: 0));
+      final unit = painter(value, style.copyWith(letterSpacing: 1));
+      final a = glyphEdges(plain, value, 0);
+      final b = glyphEdges(unit, value, 1);
+      final slope = (b.$2 - b.$1) - (a.$2 - a.$1);
+      final spacing =
+          slope > 0 ? math.max(0.0, (box.width - (a.$2 - a.$1)) / slope) : 0.0;
+      plain.dispose();
+      unit.dispose();
+      style = style.copyWith(letterSpacing: spacing);
+      final p = painter(value, style);
+      final edges = glyphEdges(p, value, spacing);
+      final width = p.width, height = p.height;
+      p.dispose();
+      return Stack(clipBehavior: Clip.none, children: [
+        Positioned(
+            left: -edges.$1,
+            top: (box.height - height) / 2,
+            width: width,
+            child: Text(value,
+                textScaler: TextScaler.noScaling,
+                softWrap: false,
+                overflow: TextOverflow.visible,
+                style: style))
+      ]);
+    }
     final align = alignment == 'left'
         ? Alignment.centerLeft
         : alignment == 'right'
@@ -2082,6 +2299,10 @@ class _DesktopLabelPreviewState extends State<DesktopLabelPreview> {
               final texts = number == null
                   ? <String, String>{}
                   : desktopLabelTexts(widget.batch, number);
+              final anchors = texts.isEmpty
+                  ? null
+                  : headerAnchors(
+                      texts, Size(width, height), side % page.columns);
               return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -2116,10 +2337,16 @@ class _DesktopLabelPreviewState extends State<DesktopLabelPreview> {
                                         !widget.batch.layout.footerGrouped ||
                                         e.key != 'waybill'))
                                       (() {
-                                        final r = desktopLabelContentRect(
-                                            widget.batch,
+                                        final original =
+                                            desktopLabelContentRect(
+                                                widget.batch,
+                                                e.key,
+                                                side % page.columns);
+                                        final r = desktopLabelAnchoredRect(
+                                            original,
+                                            anchors!,
                                             e.key,
-                                            side % page.columns);
+                                            widget.batch.layout.footerGrouped);
                                         return Positioned(
                                             left: r.left * width,
                                             top: r.top * height,
@@ -2250,7 +2477,7 @@ class _DesktopLabelPreviewState extends State<DesktopLabelPreview> {
                                                                         editable
                                                                             ? (d) {
                                                                                 pointerStart = d.globalPosition;
-                                                                                dragOrigin = r;
+                                                                                dragOrigin = original;
                                                                                 setState(() => active = e.key);
                                                                                 widget.onSelect?.call(e.key);
                                                                               }

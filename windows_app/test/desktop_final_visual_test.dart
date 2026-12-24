@@ -201,6 +201,7 @@ void main() {
       }
     }
     t.view.physicalSize = const Size(1280, 800);
+    final draftsBeforeResize = Map<String, Object?>.of(c.active.task.drafts);
     for (final module in [
       'home',
       'orders',
@@ -213,6 +214,24 @@ void main() {
       await t.pumpWidget(app());
       await t.pumpAndSettle();
       await capture('$module-1280');
+      if (module == 'orders') {
+        final primary = find.byKey(
+            const ValueKey('desktop-order-primary-panel'));
+        expect(primary, findsOneWidget);
+        if (t.getSize(primary).width < 500) {
+          expect(find.byKey(const ValueKey('desktop-order-content-scroll')),
+              findsOneWidget);
+        }
+        for (final tooltip in ['编辑订单', '打印订单标签', '标签属性设置',
+          '扫码定位产品', '删除订单', '刷新当前运单']) {
+          final action = find.byTooltip(tooltip);
+          expect(action, findsOneWidget);
+          await t.ensureVisible(action);
+          expect(action.hitTestable(), findsOneWidget);
+        }
+        expect(c.active.task.drafts, draftsBeforeResize);
+        expect(t.takeException(), isNull);
+      }
     }
     await t.pumpWidget(const SizedBox());
     c.dispose();

@@ -1,6 +1,8 @@
 import 'package:qrscan_windows/shared/widgets/batch_identity.dart';
 import 'package:qrscan_windows/shared/widgets/desktop_notice.dart';
 import 'dart:io';
+import 'dart:typed_data';
+import 'package:jiemei_secure_backup/jiemei_secure_backup.dart';
 import 'package:flutter/material.dart';
 import '../../desktop/desktop_dates.dart';
 import '../../desktop/desktop_feedback.dart';
@@ -88,6 +90,39 @@ class _InsufficientStockItem {
 }
 
 class _WaybillOcrReviewScreenState extends State<WaybillOcrReviewScreen> {
+  (String, VaultSession?, int?)? _sourceImageKey;
+  Future<Uint8List>? _sourceImageBytes;
+
+  Widget _sourceImage(String path) {
+    final session = VaultSession.active;
+    final generation = session?.generation;
+    final key = (path, session, generation);
+    if (_sourceImageKey != key) {
+      _sourceImageKey = key;
+      _sourceImageBytes = SecurityFiles.readBytes(File(path));
+    }
+    Widget unavailable() => const Text('原图不可用，复核信息仍保留');
+    return FutureBuilder<Uint8List>(
+      key: ValueKey(key),
+      future: _sourceImageBytes,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const SizedBox.shrink();
+        }
+        final bytes = snapshot.data;
+        if (snapshot.hasError ||
+            bytes == null ||
+            !identical(session, VaultSession.active) ||
+            generation != session?.generation ||
+            session?.isUnlocked == false) {
+          return unavailable();
+        }
+        return Image.memory(bytes,
+            fit: BoxFit.contain, errorBuilder: (_, __, ___) => unavailable());
+      },
+    );
+  }
+
   bool _saving = false;
   String? _desktopError;
   DateTime? _desktopDate;
@@ -292,11 +327,8 @@ class _WaybillOcrReviewScreenState extends State<WaybillOcrReviewScreen> {
                   : InteractiveViewer(
                       minScale: 0.5,
                       maxScale: 5,
-                      child: Center(
-                          child: Image.file(File(widget.sourceImagePath!),
-                              fit: BoxFit.contain,
-                              errorBuilder: (_, __, ___) =>
-                                  const Text('原图不可用，复核信息仍保留')))))
+                      child:
+                          Center(child: _sourceImage(widget.sourceImagePath!))))
         ]));
     final table = Card(
         key: const ValueKey('desktop-order-ocr-review'),

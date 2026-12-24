@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:jiemei_secure_backup/jiemei_secure_backup.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -28,14 +29,15 @@ class FileQrSizeStore implements QrSizeStore {
     if (!await file.exists()) {
       return null;
     }
-    final parsed = double.tryParse((await file.readAsString()).trim());
+    final parsed =
+        double.tryParse((await SecurityFiles.readText(file) ?? '').trim());
     return parsed == null ? null : _clampSize(parsed);
   }
 
   @override
   Future<void> saveQrSize(double size) async {
     final file = await _file();
-    await file.writeAsString(_clampSize(size).round().toString());
+    await SecurityFiles.writeText(file, _clampSize(size).round().toString());
   }
 
   Future<File> _file() async {
@@ -62,7 +64,7 @@ class FilePreviewProgressStore implements PreviewProgressStore {
     if (!await file.exists()) {
       return null;
     }
-    final text = await file.readAsString();
+    final text = await SecurityFiles.readText(file) ?? '';
     final map = jsonDecode(text);
     if (map is! Map<String, dynamic>) {
       return null;
@@ -79,14 +81,14 @@ class FilePreviewProgressStore implements PreviewProgressStore {
     final file = await _file();
     Map<String, dynamic> map = <String, dynamic>{};
     if (await file.exists()) {
-      final text = await file.readAsString();
+      final text = await SecurityFiles.readText(file) ?? '';
       final parsed = jsonDecode(text);
       if (parsed is Map<String, dynamic>) {
         map = parsed;
       }
     }
     map[key] = index;
-    await file.writeAsString(jsonEncode(map));
+    await SecurityFiles.writeText(file, jsonEncode(map));
   }
 
   Future<File> _file() async {

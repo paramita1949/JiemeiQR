@@ -40,10 +40,10 @@ void main() {
     await t.tap(find.byKey(const ValueKey('desktop-date-calendar')));
     await t.pumpAndSettle();
     print(
-        'FIXED_CALENDARS=${find.byType(CalendarDatePicker).evaluate().length};SCROLLING_RANGE_DIALOGS=${find.byType(DateRangePickerDialog).evaluate().length}');
+        'FIXED_CALENDARS=${find.byType(DesktopRangeCalendar).evaluate().length};SCROLLING_RANGE_DIALOGS=${find.byType(DateRangePickerDialog).evaluate().length}');
     await captureDesktopUi(t, 'date-panel');
     expect(find.byType(DateRangePickerDialog), findsNothing);
-    expect(find.byType(CalendarDatePicker), findsOneWidget);
+    expect(find.byType(DesktopRangeCalendar), findsOneWidget);
     expect(find.byKey(const ValueKey('desktop-date-start')), findsOneWidget);
     expect(find.byKey(const ValueKey('desktop-date-end')), findsOneWidget);
     await t.tap(find.text('运单日期'));

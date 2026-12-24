@@ -15,7 +15,7 @@ import 'desktop_ui_capture.dart';
 Future<void> tapDate(WidgetTester t, int day) async {
   final cell = find
       .descendant(
-          of: find.byType(CalendarDatePicker), matching: find.text('$day'))
+          of: find.byType(DesktopRangeCalendar), matching: find.text('$day'))
       .last;
   await t.ensureVisible(cell);
   await t.pumpAndSettle();
@@ -52,7 +52,7 @@ void main() {
         await t.pumpAndSettle();
         await tapDate(t, pair.$1);
         final first = t
-            .widget<CalendarDatePicker>(find.byType(CalendarDatePicker))
+            .widget<DesktopRangeCalendar>(find.byType(DesktopRangeCalendar))
             .initialDate;
         print(
             'FIRST ${order ? 'ORDER' : 'OUTBOUND'} initial24 click=${pair.$1} selected=$first');
@@ -60,7 +60,7 @@ void main() {
         expect(task.dateRange, original);
         await tapDate(t, pair.$2);
         final selected = t
-            .widget<CalendarDatePicker>(find.byType(CalendarDatePicker))
+            .widget<DesktopRangeCalendar>(find.byType(DesktopRangeCalendar))
             .initialDate;
         print(
             'ENDPOINT ${order ? 'ORDER' : 'OUTBOUND'} clicked=${pair.$2} displayed=$selected');
@@ -70,15 +70,16 @@ void main() {
         final expected = DateTimeRange(
             start: DateTime(2026, 12, start), end: DateTime(2026, 12, end));
         expect(find.byKey(const ValueKey('desktop-date-draft-range')),
-            findsOneWidget);
-        expect(
-            t
-                .widget<Text>(
-                    find.byKey(const ValueKey('desktop-date-draft-range')))
-                .data,
-            desktopRangeText(expected));
+            findsNothing);
+        for (var day = 1; day <= 31; day++) {
+          final marker = find.byKey(ValueKey(
+              'desktop-range-day-2026-12-${day.toString().padLeft(2, '0')}'));
+          expect(t.widget<Semantics>(marker).properties.selected,
+              day >= start && day <= end);
+        }
         if (pair == (1, 10)) {
-          await captureDesktopUi(t, order ? 'order-range-1-10' : 'outbound-range-1-10');
+          await captureDesktopUi(
+              t, order ? 'order-range-1-10' : 'outbound-range-1-10');
         }
         await t.ensureVisible(find.byKey(const ValueKey('desktop-date-apply')));
         await t.tap(find.byKey(const ValueKey('desktop-date-apply')));

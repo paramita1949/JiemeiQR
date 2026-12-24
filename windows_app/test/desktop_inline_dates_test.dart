@@ -39,7 +39,7 @@ void main() {
     await t.tap(find.byKey(const ValueKey('desktop-date-calendar')));
     await t.pumpAndSettle();
     expect(find.byType(DateRangePickerDialog), findsNothing);
-    expect(find.byType(CalendarDatePicker), findsOneWidget);
+    expect(find.byType(DesktopRangeCalendar), findsOneWidget);
     await t.tap(find.byKey(const ValueKey('desktop-date-preset-近7天')));
     await t.pumpAndSettle();
     expect(changes, 1);

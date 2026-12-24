@@ -1,0 +1,7 @@
+{
+  "public_key_b64": "O2onvM62pC1io6jQKm8Nc2UyFXcd4kOmOsBIoYtZ2ik=",
+  "license": {
+    "payload_b64": "eyJmb3JtYXRfdmVyc2lvbiI6Miwia2V5X2lkIjoiZml4dHVyZS1hY2NvdW50LWlzc3VlciIsInByb2R1Y3QiOiJqaWVtZWktd2luZG93cyIsImxpY2Vuc2VfaWQiOiJ0ZXN0LWZpeHR1cmUtam0iLCJzdWJqZWN0X2lkIjoiam0iLCJkZXZpY2Vfa2V5X2hhc2giOm51bGwsImlzc3VlZF9hdCI6IjIwMjYtMTItMjRUMDA6MDA6MDBaIiwibm90X2JlZm9yZSI6IjIwMjYtMTItMjRUMDA6MDA6MDBaIiwiZXhwaXJlc19hdCI6IjIwMjctMDMtMjRUMDA6MDA6MDBaIiwicmV2aXNpb24iOjIsImZlYXR1cmVzIjpbImludmVudG9yeSJdLCJzY29wZSI6ImFjY291bnQifQ==",
+    "signature_b64": "mhwq8p9bsjKqYvPMfQzapAK7UjGk6148lZXd1/ydMqTipRoGAuinDdsodr/DKncw16/OWm+qfb0mLDyPldBuBQ=="
+  }
+}

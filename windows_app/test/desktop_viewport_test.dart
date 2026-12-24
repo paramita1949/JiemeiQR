@@ -103,10 +103,20 @@ void main() {
           findsOneWidget);
       expect(horizontal.single.position.viewportDimension,
           lessThanOrEqualTo(size.width));
-      expect(vertical.length, 1);
+      // Rows and the stock sidebar own separate scroll positions.
+      expect(vertical, hasLength(2));
+      final rowScroll = t.state<ScrollableState>(find.descendant(
+          of: find.byKey(const ValueKey('desktop-detail-rows')),
+          matching: find.byType(Scrollable)));
+      final stockScroll = t.state<ScrollableState>(find.descendant(
+          of: find.byKey(const ValueKey('desktop-stock-panel')),
+          matching: find.byType(Scrollable)));
+      expect(rowScroll.position.axis, Axis.vertical);
+      expect(stockScroll.position.axis, Axis.vertical);
+      expect(rowScroll, isNot(same(stockScroll)));
       // The content-bounded order card is intentionally narrower now.
       // Preserve at least three readable rows, not the old full-width height.
-      expect(vertical.single.position.viewportDimension, greaterThan(3 * 64));
+      expect(rowScroll.position.viewportDimension, greaterThan(3 * 64));
       expect(
           t
               .getSize(
@@ -116,8 +126,12 @@ void main() {
       final header =
               t.getRect(find.byKey(const ValueKey('desktop-merchant-title'))),
           footer = t.getRect(find.text('合计'));
-      await t.drag(find.byType(ListView), const Offset(0, -400));
+      final stockOffset = stockScroll.position.pixels;
+      await t.drag(find.byKey(const ValueKey('desktop-detail-rows')),
+          const Offset(0, -400));
       await t.pumpAndSettle();
+      expect(rowScroll.position.pixels, greaterThan(0));
+      expect(stockScroll.position.pixels, stockOffset);
       expect(t.getRect(find.byKey(const ValueKey('desktop-merchant-title'))),
           header);
       expect(t.getRect(find.text('合计')), footer);

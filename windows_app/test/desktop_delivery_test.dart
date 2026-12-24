@@ -16,10 +16,12 @@ import 'package:qrscan_windows/features/delivery_plan/delivery_plan_ocr_service.
 class TestOcr implements DeliveryPlanPhotoOcrService {
   TestOcr(this.result);
   final Future<DeliveryPlanOcrDraft> result;
+  final started = Completer<void>();
   @override
   Future<DeliveryPlanOcrDraft> recognize(File image,
       {DeliveryPlanOcrProgressCallback? onProgress}) {
     onProgress?.call('测试服务识别中…');
+    started.complete();
     return result;
   }
 }
@@ -71,13 +73,44 @@ void main() {
   });
   tearDown(() async {
     await db.close();
-    temp.deleteSync(recursive: true);
+    await temp.delete(recursive: true);
   });
+  Future<void> waitFor(WidgetTester t, bool Function() ready) async {
+    for (var i = 0; i < 500 && !ready(); i++) {
+      await t.runAsync(() =>
+          Future<void>.delayed(const Duration(milliseconds: 10)));
+      await t.pump();
+    }
+    expect(ready(), isTrue, reason: 'Native fixture I/O did not finish');
+  }
+
+  Future<void> drainSourceReads(WidgetTester t) async {
+    // Capture reads while the source is still in the tree. Once a tab or
+    // discard hides it, teardown cannot discover its pending file Future.
+    final reads = find
+        .byWidgetPredicate((w) => w is FutureBuilder<Uint8List>)
+        .evaluate()
+        .map((e) => (e.widget as FutureBuilder<Uint8List>).future)
+        .whereType<Future<Uint8List>>()
+        .toList();
+    var drained = reads.isEmpty;
+    final pending = Future.wait(reads).whenComplete(() => drained = true);
+    await waitFor(t, () => drained);
+    await pending;
+    await t.pumpAndSettle();
+  }
+
+  Future<void> stop(WidgetTester t) async {
+    await drainSourceReads(t);
+    await t.pumpWidget(const SizedBox());
+    await t.pumpAndSettle();
+  }
   Future<void> start(WidgetTester t,
       {Size size = const Size(1440, 900),
       DeliveryPlanPhotoOcrService? ocr}) async {
     await t.binding.setSurfaceSize(size);
     addTearDown(() => t.binding.setSurfaceSize(null));
+    addTearDown(() => stop(t));
     await t.pumpWidget(MaterialApp(
         home: Scaffold(
             body: DesktopDeliveryWorkspace(
@@ -86,9 +119,9 @@ void main() {
                 imagePicker: (_) async => image,
                 ocrService: ocr))));
     await t.pumpAndSettle();
+    await drainSourceReads(t);
   }
 
-  Future<void> stop(WidgetTester t) => t.pumpWidget(const SizedBox());
   testWidgets(
       'record selection same workspace preserves actual lines warning and stock',
       (t) async {
@@ -196,6 +229,10 @@ void main() {
     await t.tap(find.text('原图对照'));
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('desktop-plan-source')), findsOneWidget);
+    await drainSourceReads(t);
+    expect(find.descendant(
+        of: find.byKey(const ValueKey('desktop-plan-source')),
+        matching: find.byType(Image)), findsOneWidget);
     await t.tap(find.text('复核明细'));
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('plan-save')), findsOneWidget);
@@ -210,12 +247,12 @@ void main() {
   ]) {
     testWidgets('recognition $outcome never auto commits records', (t) async {
       final completer = Completer<DeliveryPlanOcrDraft>();
-      await start(t, ocr: TestOcr(completer.future));
+      final ocr = TestOcr(completer.future);
+      await start(t, ocr: ocr);
       await t.tap(find.byKey(const ValueKey('plan-pick-image')));
-      await t.runAsync(() async {
-        await Future<void>.delayed(const Duration(milliseconds: 200));
-      });
-      await t.pump();
+      // Wait through SecurityFiles/image preparation before cancel/unmount or
+      // completing an error. An unobserved mock Future error is not OCR failure.
+      await waitFor(t, () => ocr.started.isCompleted);
       if (outcome == 'cancel') {
         await t.tap(find.text('取消'));
         await t.pump();

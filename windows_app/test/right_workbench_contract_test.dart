@@ -74,6 +74,7 @@ void main() {
       addTearDown(t.view.resetPhysicalSize);
       addTearDown(t.view.resetDevicePixelRatio);
       final db = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(db.close);
       final errorHandler = FlutterError.onError;
       FlutterError.onError = (details) {
         print('RENDER_DIAGNOSTIC=$details');
@@ -152,10 +153,30 @@ void main() {
       final fixed = left.evaluate().isNotEmpty && right.evaluate().isNotEmpty;
       print('RIGHT_LAYOUT width=$width fixedLeft=$fixed');
       if (fixed) {
+        final datePanel = find.byType(DesktopDatePanel);
+        expect(datePanel, findsOneWidget);
+        expect(t.widget<DesktopDatePanel>(datePanel).title, '订单日期');
+        expect(t.widget<DesktopDatePanel>(datePanel).showInputs, isFalse);
+        expect(t.widget<DesktopDatePanel>(datePanel).createdDate, isFalse);
+        await t.ensureVisible(find.descendant(
+            of: datePanel, matching: find.text('创建日期')));
+        await t.pumpAndSettle();
+        // ensureVisible deliberately scrolls the whole narrow workbench.
+        // Freeze geometry after that setup, before either date interaction.
         final initial = t.getRect(left);
-        expect(
-            t.widget<DesktopDateControl>(find.byType(DesktopDateControl)).label,
-            '运单日期');
+        final listPosition = t.state<ScrollableState>(find.descendant(
+            of: left, matching: find.byType(Scrollable))).position;
+        final initialListOffset = listPosition.pixels;
+        await t.tap(find.descendant(
+            of: datePanel, matching: find.text('创建日期')));
+        await t.pumpAndSettle();
+        expect(t.widget<DesktopDatePanel>(datePanel).createdDate, isTrue);
+        await t.tap(find.descendant(
+            of: datePanel, matching: find.text('运单日期')));
+        await t.pumpAndSettle();
+        expect(t.widget<DesktopDatePanel>(datePanel).createdDate, isFalse);
+        expect(t.getRect(left), initial);
+        expect(listPosition.pixels, initialListOffset);
         for (final mode in ['unpicked-view', 'picked-view', 'orders']) {
           final size =
               t.getSize(find.byKey(ValueKey('desktop-right-tab-$mode')));
@@ -243,7 +264,6 @@ void main() {
       final error = t.takeException();
       await t.pumpWidget(const SizedBox.shrink());
       await t.pumpAndSettle();
-      await db.close();
       expect(fixed, true);
       expect(error, isNull);
     });

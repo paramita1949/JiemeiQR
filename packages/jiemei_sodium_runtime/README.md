@@ -1,0 +1,1 @@
+Maintained sodium_libs 3.4.6 runtime for Jiemei. LICENSE retained. Windows native registration is vendored in windows_app and the upstream archive and DLL are pinned. Android uses a SHA512-verified fixed upstream artifact with strict ABI/entry checks, no shared Pub cache edits or PowerShell downloader. No signing private key or customer key is bundled.

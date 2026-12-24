@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:jiemei_secure_backup/jiemei_secure_backup.dart';
 
 import 'package:crypto/crypto.dart';
 import 'package:qrscan_flutter/features/orders/ocr/ai_config_store.dart';
@@ -73,7 +74,7 @@ class AliyunWaybillOcrService implements WaybillPhotoOcrService {
           '缺少阿里云 AccessKeyId 或 AccessKeySecret');
     }
 
-    final bytes = await image.readAsBytes();
+    final bytes = await SecurityFiles.readBytes(image);
     final headers = _buildHeaders(
       body: bytes,
       accessKeyId: effectiveAccessKeyId,

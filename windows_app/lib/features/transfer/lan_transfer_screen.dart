@@ -1,5 +1,6 @@
 import 'package:qrscan_windows/shared/widgets/desktop_notice.dart';
 import 'dart:async';
+import 'package:jiemei_secure_backup/jiemei_secure_backup.dart';
 import 'dart:io';
 import '../desktop/desktop_feedback.dart';
 import '../desktop/desktop_dates.dart';
@@ -7,6 +8,7 @@ import '../desktop/desktop_dates.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:qrscan_windows/features/qr/scanner_screen.dart';
 import 'package:qrscan_windows/features/transfer/backup_service.dart';
 import 'package:qrscan_windows/features/transfer/cloud_backup_service.dart';
@@ -89,6 +91,31 @@ class _LanTransferScreenState extends State<LanTransferScreen> {
   Timer? _sendSessionMonitor;
   StreamSubscription<TransferRequest>? _transferRequestSubscription;
   bool _showingTransferRequest = false;
+
+  bool _isCurrentImport(VaultSession? vault, int? generation) {
+    if (!identical(VaultSession.active, vault) ||
+        vault?.generation != generation) {
+      return false;
+    }
+    try {
+      vault?.requireUnlocked();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void _checkImportSession(VaultSession? vault, int? generation) {
+    if (!_isCurrentImport(vault, generation)) {
+      throw StateError('安全会话已改变或授权已到期，请重新操作');
+    }
+  }
+
+  Future<String?> _askBackupRecoveryCode() async {
+    if (!mounted) return null;
+    return showDialog<String>(
+        context: context, builder: (_) => const _BackupRecoveryCodeDialog());
+  }
 
   @override
   void initState() {
@@ -254,6 +281,7 @@ class _LanTransferScreenState extends State<LanTransferScreen> {
           const SizedBox(height: 8),
           Wrap(spacing: 8, runSpacing: 8, children: [
             OutlinedButton.icon(
+                key: const ValueKey('desktop-lan-send'),
                 onPressed: busy || _startingSend
                     ? null
                     : _sendSession == null
@@ -271,7 +299,7 @@ class _LanTransferScreenState extends State<LanTransferScreen> {
                 padding: const EdgeInsets.only(top: 12),
                 child: _buildSendPanel(_sendSession!)),
           const SizedBox(height: 12),
-          Text('两台设备需在同一网络；防火墙允许专用网络。接收和恢复将覆盖本地数据。',
+          Text('自动发现需同一网段；跨网段请扫码连接并确保网络可达。接收和恢复将覆盖本地数据。',
               style: Theme.of(context).textTheme.bodySmall),
           const SizedBox(height: 24),
           const Divider(),
@@ -447,7 +475,7 @@ class _LanTransferScreenState extends State<LanTransferScreen> {
     return Column(
       children: [
         if (isWindowsDesktop) ...[
-          const Text('局域网连接失败时，请确认设备在同一网络，并在 Windows 防火墙允许此应用访问专用网络。'),
+          const Text('跨网段请扫码连接；二级路由建议使用 AP/桥接模式。Windows 防火墙需允许此应用访问专用网络。'),
           const SizedBox(height: 12),
         ],
         Row(
@@ -523,6 +551,25 @@ class _LanTransferScreenState extends State<LanTransferScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 220),
+            child: AspectRatio(
+              aspectRatio: 1,
+              child: QrImageView(
+                key: ValueKey(session.connectionCode),
+                data: session.connectionCode,
+                backgroundColor: Colors.white,
+                padding: const EdgeInsets.all(12),
+                semanticsLabel: '局域网配对二维码',
+                eyeStyle: const QrEyeStyle(
+                    eyeShape: QrEyeShape.square, color: Colors.black),
+                dataModuleStyle: const QrDataModuleStyle(
+                    dataModuleShape: QrDataModuleShape.square,
+                    color: Colors.black),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
           Text(
             session.pairingCode,
             style: const TextStyle(
@@ -758,6 +805,9 @@ class _LanTransferScreenState extends State<LanTransferScreen> {
     Future<ReceiveResult> Function() receive, {
     required String progressText,
   }) async {
+    final vault = VaultSession.active;
+    final generation = vault?.generation;
+    vault?.requireUnlocked();
     setState(() {
       _receiving = true;
       _receiveStage = _ReceiveStage.pairing;
@@ -771,7 +821,13 @@ class _LanTransferScreenState extends State<LanTransferScreen> {
         _receiveStage = _ReceiveStage.transferring;
         _statusText = '配对成功，正在接收并导入数据库...';
       });
-      final result = await receive();
+      _checkImportSession(vault, generation);
+      final result = vault == null
+          ? await receive()
+          : await _lanTransferService.receiveEncrypted(receive,
+              requestRecoveryCode: _askBackupRecoveryCode,
+              expectedGeneration: generation!);
+      _checkImportSession(vault, generation);
       await widget.onImportCompleted?.call(seedIfEmpty: false);
       prepared = false;
       if (!mounted) {
@@ -785,6 +841,10 @@ class _LanTransferScreenState extends State<LanTransferScreen> {
         _sendSession = null;
       });
       _showSnack('接收完成');
+    } on BackupAuthenticationException {
+      _showSnack('原备份恢复码错误，或备份不完整；本机数据未被覆盖');
+    } on BackupRecoveryCodeRequiredException {
+      _showSnack('已取消导入：未提供原备份恢复码');
     } on ConnectionCodeParseException {
       _showSnack('二维码无效');
       if (mounted) {
@@ -861,8 +921,9 @@ class _LanTransferScreenState extends State<LanTransferScreen> {
         setState(() => _receiveStage = _ReceiveStage.error);
       }
     } finally {
-      if (prepared) {
+      if (prepared && _isCurrentImport(vault, generation)) {
         try {
+          _checkImportSession(vault, generation);
           await widget.onImportCompleted?.call(seedIfEmpty: false);
         } catch (_) {
           _showSnack('数据库恢复失败，请重启应用后再试');
@@ -1119,6 +1180,9 @@ class _LanTransferScreenState extends State<LanTransferScreen> {
   Future<void> _confirmAndRestoreCloudBackup({
     CloudBackupRemoteBackup? backup,
   }) async {
+    final vault = VaultSession.active;
+    final generation = vault?.generation;
+    vault?.requireUnlocked();
     final session = _cloudSession;
     if (session == null) {
       return;
@@ -1160,10 +1224,28 @@ class _LanTransferScreenState extends State<LanTransferScreen> {
         session: session,
         backup: backup,
       );
+      _checkImportSession(vault, generation);
+      final code = await _backupService.requiresRecoveryCode(packageFile.path)
+          ? await _askBackupRecoveryCode()
+          : null;
+      if (!mounted) return;
+      if (code == null &&
+          await _backupService.requiresRecoveryCode(packageFile.path)) {
+        if (!mounted) return;
+        setState(() {
+          _receiveStage = _ReceiveStage.idle;
+          _statusText = '已取消导入';
+        });
+        return;
+      }
+      _checkImportSession(vault, generation);
       await widget.onPrepareImport?.call();
       prepared = true;
-      final result =
-          await _backupService.importSharedBackupPackage(packageFile.path);
+      final result = vault == null
+          ? await _backupService.importSharedBackupPackage(packageFile.path)
+          : await _backupService.importEncryptedBackupPackage(packageFile.path,
+              recoveryCode: code, expectedGeneration: generation);
+      _checkImportSession(vault, generation);
       await widget.onImportCompleted?.call(seedIfEmpty: false);
       prepared = false;
       if (!mounted) {
@@ -1175,6 +1257,10 @@ class _LanTransferScreenState extends State<LanTransferScreen> {
         _statusText = '云备份恢复完成，已自动备份当前数据：${result.backupFileName}';
       });
       _showSnack('云备份已恢复');
+    } on BackupAuthenticationException {
+      _showSnack('原备份恢复码错误，或备份不完整；本机数据未被覆盖');
+    } on BackupRecoveryCodeRequiredException {
+      _showSnack('已取消导入：未提供原备份恢复码');
     } on IncompatibleBackupVersionException {
       _showSnack('云端备份来自新版本，请先升级 App');
       if (mounted) {
@@ -1218,20 +1304,29 @@ class _LanTransferScreenState extends State<LanTransferScreen> {
         });
       }
     } finally {
-      if (prepared) {
+      if (prepared && _isCurrentImport(vault, generation)) {
         try {
+          _checkImportSession(vault, generation);
           await widget.onImportCompleted?.call(seedIfEmpty: false);
         } catch (_) {
           _showSnack('数据库恢复失败，请重启应用后再试');
         }
       }
       if (mounted) {
-        setState(() => _cloudRestoring = false);
+        setState(() {
+          _cloudRestoring = false;
+          if (_receiveStage == _ReceiveStage.transferring) {
+            _receiveStage = _ReceiveStage.error;
+          }
+        });
       }
     }
   }
 
   Future<void> _importSharedBackupWithConfirm(String path) async {
+    final vault = VaultSession.active;
+    final generation = vault?.generation;
+    vault?.requireUnlocked();
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -1262,9 +1357,25 @@ class _LanTransferScreenState extends State<LanTransferScreen> {
     });
     var prepared = false;
     try {
+      _checkImportSession(vault, generation);
+      final encrypted = await _backupService.requiresRecoveryCode(path);
+      final code = encrypted ? await _askBackupRecoveryCode() : null;
+      if (!mounted) return;
+      if (encrypted && code == null) {
+        setState(() {
+          _receiveStage = _ReceiveStage.idle;
+          _statusText = '已取消导入';
+        });
+        return;
+      }
+      _checkImportSession(vault, generation);
       await widget.onPrepareImport?.call();
       prepared = true;
-      final result = await _backupService.importSharedBackupPackage(path);
+      final result = vault == null
+          ? await _backupService.importSharedBackupPackage(path)
+          : await _backupService.importEncryptedBackupPackage(path,
+              recoveryCode: code, expectedGeneration: generation);
+      _checkImportSession(vault, generation);
       await widget.onImportCompleted?.call(seedIfEmpty: false);
       prepared = false;
       if (!mounted) {
@@ -1277,6 +1388,10 @@ class _LanTransferScreenState extends State<LanTransferScreen> {
         _statusText = '导入完成，已自动备份当前数据：${result.backupFileName}';
       });
       _showSnack('备份文件已导入');
+    } on BackupAuthenticationException {
+      _showSnack('原备份恢复码错误，或备份不完整；本机数据未被覆盖');
+    } on BackupRecoveryCodeRequiredException {
+      _showSnack('已取消导入：未提供原备份恢复码');
     } on ImportSourceMissingException {
       _showSnack('未找到选择的备份文件');
       if (mounted) {
@@ -1303,15 +1418,21 @@ class _LanTransferScreenState extends State<LanTransferScreen> {
         setState(() => _receiveStage = _ReceiveStage.error);
       }
     } finally {
-      if (prepared) {
+      if (prepared && _isCurrentImport(vault, generation)) {
         try {
+          _checkImportSession(vault, generation);
           await widget.onImportCompleted?.call(seedIfEmpty: false);
         } catch (_) {
           _showSnack('数据库恢复失败，请重启应用后再试');
         }
       }
       if (mounted) {
-        setState(() => _importingSharedBackup = false);
+        setState(() {
+          _importingSharedBackup = false;
+          if (_receiveStage == _ReceiveStage.transferring) {
+            _receiveStage = _ReceiveStage.error;
+          }
+        });
       }
     }
   }
@@ -1466,6 +1587,9 @@ class _LanTransferScreenState extends State<LanTransferScreen> {
   }
 
   Future<void> _confirmAndRestoreBackup(BackupSnapshot snapshot) async {
+    final vault = VaultSession.active;
+    final generation = vault?.generation;
+    vault?.requireUnlocked();
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -1496,10 +1620,26 @@ class _LanTransferScreenState extends State<LanTransferScreen> {
     });
     var prepared = false;
     try {
+      _checkImportSession(vault, generation);
+      final encrypted =
+          await _backupService.requiresRecoveryCode(snapshot.filePath);
+      final code = encrypted ? await _askBackupRecoveryCode() : null;
+      if (!mounted) return;
+      if (encrypted && code == null) {
+        setState(() {
+          _receiveStage = _ReceiveStage.idle;
+          _statusText = '已取消导入';
+        });
+        return;
+      }
+      _checkImportSession(vault, generation);
       await widget.onPrepareImport?.call();
       prepared = true;
-      final result =
-          await _backupService.restoreBackupSnapshot(snapshot.filePath);
+      final result = await _backupService.restoreBackupSnapshot(
+          snapshot.filePath,
+          recoveryCode: code,
+          expectedGeneration: generation);
+      _checkImportSession(vault, generation);
       await widget.onImportCompleted?.call(seedIfEmpty: false);
       prepared = false;
       if (!mounted) {
@@ -1508,6 +1648,10 @@ class _LanTransferScreenState extends State<LanTransferScreen> {
       await _loadBackupSnapshots();
       setState(() => _statusText = '恢复完成，已自动备份当前数据：${result.backupFileName}');
       _showSnack('备份已恢复');
+    } on BackupAuthenticationException {
+      _showSnack('原备份恢复码错误，或备份不完整；本机数据未被覆盖');
+    } on BackupRecoveryCodeRequiredException {
+      _showSnack('已取消导入：未提供原备份恢复码');
     } on InvalidImportDatabaseException {
       _showSnack('备份文件无效，无法恢复');
     } on BackupSourceMissingException {
@@ -1517,8 +1661,9 @@ class _LanTransferScreenState extends State<LanTransferScreen> {
     } catch (_) {
       _showSnack('恢复失败，请稍后重试');
     } finally {
-      if (prepared) {
+      if (prepared && _isCurrentImport(vault, generation)) {
         try {
+          _checkImportSession(vault, generation);
           await widget.onImportCompleted?.call(seedIfEmpty: false);
         } catch (_) {
           _showSnack('数据库恢复失败，请重启应用后再试');
@@ -2621,7 +2766,8 @@ class _ReceiveOptionsSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SafeArea(
-      child: Padding(
+      child: SingleChildScrollView(
+          child: Padding(
         padding: const EdgeInsets.fromLTRB(18, 6, 18, 22),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -2689,6 +2835,10 @@ class _ReceiveOptionsSheet extends StatelessWidget {
               icon: const Icon(Icons.qr_code_scanner_rounded),
               label: const Text('扫码接收'),
             ),
+            const Padding(
+              padding: EdgeInsets.only(top: 8),
+              child: Text('跨网段请扫码连接，需能访问上级网络；无法连接时，将二级路由改为 AP/桥接模式。'),
+            ),
             const SizedBox(height: 10),
             OutlinedButton.icon(
               onPressed: () => Navigator.of(context).pop(
@@ -2699,7 +2849,7 @@ class _ReceiveOptionsSheet extends StatelessWidget {
             ),
           ],
         ),
-      ),
+      )),
     );
   }
 }
@@ -3355,4 +3505,68 @@ String _formatSnapshotTime(DateTime value) {
   String pad2(int n) => n.toString().padLeft(2, '0');
   return '${local.year}.${local.month}.${local.day} '
       '${pad2(local.hour)}:${pad2(local.minute)}';
+}
+
+class _BackupRecoveryCodeDialog extends StatefulWidget {
+  const _BackupRecoveryCodeDialog();
+  @override
+  State<_BackupRecoveryCodeDialog> createState() =>
+      _BackupRecoveryCodeDialogState();
+}
+
+class _BackupRecoveryCodeDialogState extends State<_BackupRecoveryCodeDialog> {
+  final _controller = TextEditingController();
+  final _form = GlobalKey<FormState>();
+  String get _normalized =>
+      _controller.text.replaceAll(RegExp(r'[\s-]'), '').toUpperCase();
+  @override
+  void dispose() {
+    _controller.clear();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    if (_form.currentState!.validate()) Navigator.of(context).pop(_normalized);
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('备份恢复码'),
+        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+        scrollable: true,
+        content: SizedBox(
+            width: 420,
+            child: Form(
+                key: _form,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('请输入原备份的恢复码，不是本机登录密码。'),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      key: const ValueKey('backup-recovery-code'),
+                      controller: _controller,
+                      autofocus: true,
+                      obscureText: true,
+                      enableSuggestions: false,
+                      autocorrect: false,
+                      decoration: const InputDecoration(labelText: '原备份恢复码'),
+                      textInputAction: TextInputAction.done,
+                      onFieldSubmitted: (_) => _submit(),
+                      validator: (_) =>
+                          RegExp(r'^[0-9A-F]{32}$').hasMatch(_normalized)
+                              ? null
+                              : '请输入32位恢复码（可带空格或短横线）',
+                    ),
+                  ],
+                ))),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('取消')),
+          FilledButton(onPressed: _submit, child: const Text('继续导入')),
+        ],
+      );
 }

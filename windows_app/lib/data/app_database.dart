@@ -2,10 +2,12 @@ import 'dart:io';
 
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
+import 'package:jiemei_secure_backup/jiemei_secure_backup.dart';
 import 'package:path/path.dart' as p;
 import 'package:qrscan_windows/shared/platform/app_storage_paths.dart';
 
 import 'database_enums.dart';
+import 'security_query_interceptor.dart';
 import 'tables/batches.dart';
 import 'tables/attendance_records.dart';
 import 'tables/attendance_rules.dart';
@@ -393,7 +395,16 @@ class AppDatabase extends _$AppDatabase {
 
 LazyDatabase _openConnection({bool singleInstance = true}) {
   return LazyDatabase(() async {
+    final session = VaultSession.active;
+    if (session != null) {
+      session.requireUnlocked();
+      return NativeDatabase.opened(session.openDatabase(session.databasePath))
+          .interceptWith(SecurityQueryInterceptor(session));
+    }
     final directory = await appDocumentsDirectory();
+    if (await File(p.join(directory.path, 'security', 'vault.json')).exists()) {
+      throw StateError('资料已加密，请先进入软件解锁');
+    }
     final file = File(p.join(directory.path, 'jiemei.sqlite'));
     return NativeDatabase(file);
   });

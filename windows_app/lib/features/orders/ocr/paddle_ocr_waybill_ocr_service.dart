@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:jiemei_secure_backup/jiemei_secure_backup.dart';
 
 import 'package:path/path.dart' as p;
 import 'package:qrscan_windows/features/orders/ocr/ai_config_store.dart';
@@ -785,7 +786,7 @@ Future<String> _defaultSubmitJob({
       'Content-Disposition: form-data; name="file"; filename="${p.basename(image.path)}"\r\n',
     );
     writeText('Content-Type: application/octet-stream\r\n\r\n');
-    request.add(await image.readAsBytes());
+    request.add(await SecurityFiles.readBytes(image));
     writeText('\r\n--$boundary--\r\n');
 
     final response = await request.close().timeout(

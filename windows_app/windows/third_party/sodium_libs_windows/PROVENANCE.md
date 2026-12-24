@@ -1,0 +1,1 @@
+Windows registration shim copied byte-for-byte from sodium_libs 3.4.6. Upstream: https://github.com/Skycoder42/libsodium_dart_bindings . LICENSE retained. No upstream downloader executes; parent CMake verifies the official libsodium archive and DLL.

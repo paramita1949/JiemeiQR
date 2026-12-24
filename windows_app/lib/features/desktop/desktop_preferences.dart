@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:jiemei_secure_backup/jiemei_secure_backup.dart';
 import 'desktop_canvas_model.dart';
 
 import 'package:flutter/material.dart';
@@ -62,9 +63,9 @@ class FileDesktopPreferenceStore implements DesktopPreferenceStore {
     // Reads use the current/backup document directly. They must not wait on a
     // caller-zone write continuation (for example a widget lifecycle save).
     return _retrySharing(() async {
-      if (await file.exists()) return file.readAsString();
+      if (await file.exists()) return SecurityFiles.readText(file);
       final backup = File('${file.path}.bak');
-      return await backup.exists() ? backup.readAsString() : null;
+      return await backup.exists() ? SecurityFiles.readText(backup) : null;
     });
   }
 
@@ -77,7 +78,12 @@ class FileDesktopPreferenceStore implements DesktopPreferenceStore {
   Future<void> _write(File file, String json) async {
     final temporary = File('${file.path}.tmp');
     final backup = File('${file.path}.bak');
-    await _retrySharing(() => temporary.writeAsString(json, flush: true));
+    if (VaultSession.active == null) {
+      // A fresh tmp must not replace/delete a locked encrypted document.
+      if (await file.exists()) await SecurityFiles.readBytes(file);
+      if (await backup.exists()) await SecurityFiles.readBytes(backup);
+    }
+    await _retrySharing(() => SecurityFiles.writeText(temporary, json));
     // Windows cannot reliably rename over an existing file. Keep recoverable
     // bytes until the new document has been moved into place.
     if (await backup.exists()) await _retrySharing(backup.delete);

@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:jiemei_secure_backup/jiemei_secure_backup.dart';
 
 import 'package:crypto/crypto.dart';
 import 'package:qrscan_flutter/features/orders/ocr/ai_config_store.dart';
@@ -68,7 +69,7 @@ class TencentWaybillOcrService implements WaybillPhotoOcrService {
     }
 
     final body = jsonEncode({
-      'ImageBase64': base64Encode(await image.readAsBytes()),
+      'ImageBase64': base64Encode(await SecurityFiles.readBytes(image)),
       'ConfigId': _configId,
       'ReturnFullText': true,
     });

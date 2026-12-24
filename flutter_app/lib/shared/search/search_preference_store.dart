@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:jiemei_secure_backup/jiemei_secure_backup.dart';
 
 import 'package:qrscan_flutter/shared/platform/app_storage_paths.dart';
 
@@ -133,8 +134,9 @@ class FileSearchPreferenceStore implements SearchPreferenceStore {
     if (!await file.exists()) {
       return <String, Object?>{};
     }
+    final text = await SecurityFiles.readText(file);
     try {
-      final decoded = jsonDecode(await file.readAsString());
+      final decoded = jsonDecode(text ?? '');
       if (decoded is Map<String, Object?>) {
         return Map<String, Object?>.from(decoded);
       }
@@ -147,7 +149,7 @@ class FileSearchPreferenceStore implements SearchPreferenceStore {
   Future<void> _save(Map<String, Object?> map) async {
     final file = await _fileProvider();
     await file.parent.create(recursive: true);
-    await file.writeAsString(jsonEncode(map));
+    await SecurityFiles.writeText(file, jsonEncode(map));
   }
 }
 

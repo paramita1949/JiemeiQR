@@ -76,12 +76,12 @@ void main() {
         findsNothing);
     final date = t.widget<Container>(key('monthly-date-highlight-$id-2'));
     expect(date.color, const Color(0xfffff3b0));
-    expect(t.getSize(key('monthly-cell-$id-2')).height, 88);
+    expect(t.getSize(key('monthly-cell-$id-2')).height, 64);
     final bar = t.widget<Scrollbar>(find.byWidgetPredicate((w) =>
         w is Scrollbar &&
         w.scrollbarOrientation == ScrollbarOrientation.bottom));
     print(
-        'ROW_HEIGHT=88;DATE_HEIGHT=${date.constraints?.maxHeight};THUMB=${bar.thickness}');
+        'ROW_HEIGHT=64;DATE_HEIGHT=${date.constraints?.maxHeight};THUMB=${bar.thickness}');
     expect(bar.thickness, 15);
     await captureDesktopUi(t, 'monthly-filled-dividers');
     await t.pumpWidget(const SizedBox());
@@ -147,7 +147,7 @@ void main() {
         final first = t.getRect(key('monthly-cell-$id-2'));
         final second = t.getRect(key('monthly-cell-$id-10'));
         expect(second.left - first.left, closeTo(112 * scale, .01));
-        expect(first.height, closeTo(88 * scale, .01));
+        expect(first.height, closeTo(64 * scale, .01));
         expect(t.getSize(key('monthly-details-$id')).width,
             lessThanOrEqualTo(720));
         expect(t.takeException(), isNull);

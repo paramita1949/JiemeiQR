@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:jiemei_secure_backup/jiemei_secure_backup.dart';
 
 import 'package:qrscan_flutter/features/orders/ocr/ai_config_store.dart';
 import 'package:qrscan_flutter/features/orders/ocr/merchant_name_matcher.dart';
@@ -87,9 +88,8 @@ class ModelScopeWaybillOcrService implements WaybillPhotoOcrService {
         ? apiKey.trim()
         : config.modelscopeToken.trim();
     final normalizedApiKey = _normalizeApiKey(effectiveApiKey);
-    final effectiveModel = model.trim().isNotEmpty
-        ? model.trim()
-        : config.modelscopeModel.trim();
+    final effectiveModel =
+        model.trim().isNotEmpty ? model.trim() : config.modelscopeModel.trim();
     final modelAttempts = _modelAttempts(
       effectiveModel,
       config.modelScopeModelPresets,
@@ -123,7 +123,7 @@ class ModelScopeWaybillOcrService implements WaybillPhotoOcrService {
     required String promptPreset,
     required Iterable<String> merchantHistoryNames,
   }) async {
-    final bytes = await image.readAsBytes();
+    final bytes = await SecurityFiles.readBytes(image);
     final base64Image = base64Encode(bytes);
     final uri = Uri.parse(_completionUrl);
     final primaryPrompt = _promptByPreset(promptPreset);

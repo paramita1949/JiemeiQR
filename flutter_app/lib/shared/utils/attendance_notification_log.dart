@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:jiemei_secure_backup/jiemei_secure_backup.dart';
+
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -98,12 +100,26 @@ class AttendanceNotificationLog {
           if (_lastState[key] == signature) return;
           _lastState[key] = signature;
         }
-        if (await file.exists() && await file.length() > 128 * 1024) {
-          final lines = await file.readAsLines();
-          await file.writeAsString(
-              '${lines.skip(lines.length > 100 ? lines.length - 100 : 0).join('\n')}\n');
+        final session = VaultSession.active;
+        final generation = session?.generation;
+        // Read failures (including no-session JMF1) skip diagnostics, never append.
+        final previous = await SecurityFiles.readText(file) ?? '';
+        final lines = const LineSplitter().convert(previous);
+        if (utf8.encode(previous).length > 128 * 1024 && lines.length > 100) {
+          lines.removeRange(0, lines.length - 100);
         }
-        await file.writeAsString('$line\n', mode: FileMode.append, flush: true);
+        lines.add(line);
+        var content = '${lines.join('\n')}\n';
+        while (utf8.encode(content).length > 128 * 1024 && lines.length > 1) {
+          lines.removeAt(0);
+          content = '${lines.join('\n')}\n';
+        }
+        if (utf8.encode(content).length > 128 * 1024) return;
+        if (!identical(session, VaultSession.active) ||
+            generation != session?.generation) {
+          throw StateError('资料会话已变更，跳过通知诊断');
+        }
+        await SecurityFiles.writeText(file, content);
         DebugEventLog.add('CHECKOUT_DIAG', line);
       } catch (error) {
         DebugEventLog.add('CHECKOUT_DIAG', 'persistent_log_failed: $error');
@@ -118,7 +134,8 @@ class AttendanceNotificationLog {
     try {
       final file = await _file();
       if (!await file.exists()) return '';
-      final lines = await file.readAsLines();
+      final lines = const LineSplitter()
+          .convert(await SecurityFiles.readText(file) ?? '');
       return lines.skip(lines.length > 200 ? lines.length - 200 : 0).join('\n');
     } catch (error) {
       return '读取通知日志失败：${briefError('$error')}';

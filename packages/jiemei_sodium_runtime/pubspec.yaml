@@ -1,0 +1,28 @@
+name: sodium_libs
+version: 3.4.6
+publish_to: none
+description: Jiemei maintained native registration and verified libsodium runtime.
+environment:
+  sdk: '>=3.8.0 <4.0.0'
+  flutter: '>=3.32.0'
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_web_plugins:
+    sdk: flutter
+  html: ^0.15.6
+  meta: ^1.16.0
+  plugin_platform_interface: ^2.1.8
+  sodium: 3.4.6
+  synchronized: ^3.4.0
+  web: ^1.1.1
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: de.skycoder42.sodium_libs
+        pluginClass: SodiumLibsPlugin
+        dartPluginClass: SodiumAndroid
+      windows:
+        pluginClass: SodiumLibsPluginCApi
+        dartPluginClass: SodiumWindows

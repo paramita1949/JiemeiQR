@@ -6,6 +6,8 @@ on:
       - main
     paths:
       - "flutter_app/**"
+      - "packages/**"
+      - "scripts/license_issuer/**"
       - ".github/workflows/flutter-android-build.yml"
   workflow_dispatch:
     inputs:
@@ -59,6 +61,13 @@ jobs:
       - name: Static analysis
         run: flutter analyze
 
+      - name: Native security runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libsodium-dev
+          echo "JIEMEI_TEST_SODIUM_DLL=/usr/lib/x86_64-linux-gnu/libsodium.so" >> "$GITHUB_ENV"
+      - name: Integrated security regressions
+        run: flutter test test/security_gate_test.dart test/secure_transfer_integration_test.dart test/sensitive_storage_adapters_test.dart
       - name: Android update regression
         run: flutter test test/android_update_release_test.dart
 
@@ -99,7 +108,7 @@ jobs:
           cd android
           ./gradlew --refresh-dependencies
           cd ..
-          flutter build apk --release
+          flutter build apk --release --no-pub --obfuscate --split-debug-info=../security-symbols/android
 
       - name: Resolve build metadata
         id: meta

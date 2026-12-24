@@ -119,7 +119,8 @@ void main() {
         .decodeBytes(bytes!, verify: true)
         .findFile('xl/worksheets/sheet1.xml')!
         .content);
-    expect(sheet, contains('日期批号'));
+    expect(sheet, contains('失效日期'));
+    expect(sheet, isNot(contains('日期批号')));
     expect(sheet, isNot(contains('超长中文商家库存产品')));
     expect(sheet, contains('00123'));
     expect(sheet, contains('<v>100</v>'));

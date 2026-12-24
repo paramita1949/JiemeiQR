@@ -214,9 +214,10 @@ class _DesktopDatePanelState extends State<DesktopDatePanel> {
   }
 
   Widget _compact(BuildContext context, BoxConstraints bounds) {
+    final label = widget.showInputs ? _shortRange : widget.title;
     final painter = TextPainter(
         text: TextSpan(
-            text: _shortRange, style: Theme.of(context).textTheme.labelLarge),
+            text: label, style: Theme.of(context).textTheme.labelLarge),
         textDirection: Directionality.of(context),
         textScaler: MediaQuery.textScalerOf(context))
       ..layout();
@@ -239,7 +240,7 @@ class _DesktopDatePanelState extends State<DesktopDatePanel> {
                         shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(8))),
                     icon: const Icon(Icons.calendar_month_outlined, size: 20),
-                    label: Text(_shortRange,
+                    label: Text(label,
                         key: const ValueKey('desktop-date-range-label'),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis)))));
@@ -326,24 +327,25 @@ class _DesktopDatePanelState extends State<DesktopDatePanel> {
                                           .onDateBasisChanged
                                           ?.call(v.first))),
                             if (widget.showDayNavigation)
-                              Row(children: [
-                                IconButton(
-                                    tooltip: '上一天',
-                                    onPressed: () => _shiftDay(-1),
-                                    icon: const Icon(Icons.chevron_left)),
-                                Expanded(
-                                    child: Text(desktopRangeText(_draft),
+                              Row(
+                                  mainAxisAlignment: MainAxisAlignment.end,
+                                  children: [
+                                    IconButton(
                                         key: const ValueKey(
-                                            'desktop-date-draft-range'),
-                                        textAlign: TextAlign.center)),
-                                IconButton(
-                                    tooltip: '下一天',
-                                    onPressed: () => _shiftDay(1),
-                                    icon: const Icon(Icons.chevron_right)),
-                              ]),
-                            const SizedBox(height: 12),
+                                            'desktop-date-previous-day'),
+                                        tooltip: '上一天',
+                                        onPressed: () => _shiftDay(-1),
+                                        icon: const Icon(Icons.chevron_left)),
+                                    IconButton(
+                                        key: const ValueKey(
+                                            'desktop-date-next-day'),
+                                        tooltip: '下一天',
+                                        onPressed: () => _shiftDay(1),
+                                        icon: const Icon(Icons.chevron_right)),
+                                  ]),
+                            const SizedBox(height: 4),
                             _presets(context),
-                            const SizedBox(height: 12),
+                            const SizedBox(height: 4),
                             if (widget.showInputs)
                               Row(children: [
                                 Expanded(
@@ -375,60 +377,43 @@ class _DesktopDatePanelState extends State<DesktopDatePanel> {
                                               color: Theme.of(context)
                                                   .colorScheme
                                                   .error)))),
-                            SizedBox(
-                                height: 300,
-                                child: CalendarDatePicker(
-                                    key: ValueKey(
-                                        'calendar-$_calendarSelection-${_draft?.start}-${_draft?.end}-$_pickingEnd'),
-                                    initialDate: _calendarSelection ??
-                                        desktopDay(DateTime.now()),
-                                    firstDate: DateTime(1900),
-                                    lastDate: DateTime(2200, 12, 31),
-                                    onDateChanged: (date) {
-                                      setState(() {
-                                        // Calendar focus is the literal last click, not the
-                                        // range start or today's unrelated outline marker.
-                                        _calendarSelection = desktopDay(date);
-                                        _error = null;
-                                        if (widget.immediateSelection ||
-                                            !_pickingEnd) {
-                                          _draft = DateTimeRange(
-                                              start: date, end: date);
-                                          _start.text = desktopDate(date);
-                                          _end.text = desktopDate(date);
-                                          _pickingEnd =
-                                              !widget.immediateSelection;
-                                        } else {
-                                          final start =
-                                              parseDesktopDate(_start.text) ??
-                                                  date;
-                                          _start.text = desktopDate(
-                                              date.isBefore(start)
-                                                  ? date
-                                                  : start);
-                                          _end.text = desktopDate(
-                                              date.isBefore(start)
-                                                  ? start
-                                                  : date);
-                                          _draft = DateTimeRange(
-                                              start: parseDesktopDate(
-                                                  _start.text)!,
-                                              end:
-                                                  parseDesktopDate(_end.text)!);
-                                          _pickingEnd = false;
-                                        }
-                                      });
-                                      if (widget.immediateSelection) {
-                                        widget.onApply(_draft);
-                                      }
-                                    })),
-                            if (!widget.immediateSelection &&
-                                !widget.showDayNavigation)
-                              Text(desktopRangeText(_draft),
-                                  key: const ValueKey(
-                                      'desktop-date-draft-range'),
-                                  textAlign: TextAlign.center),
-                            const SizedBox(height: 12),
+                            DesktopRangeCalendar(
+                                value: _draft,
+                                initialDate: _calendarSelection ??
+                                    desktopDay(DateTime.now()),
+                                firstDate: DateTime(1900),
+                                lastDate: DateTime(2200, 12, 31),
+                                onDateChanged: (date) {
+                                  setState(() {
+                                    // Calendar focus is the literal last click, not the
+                                    // range start or today's unrelated outline marker.
+                                    _calendarSelection = desktopDay(date);
+                                    _error = null;
+                                    if (widget.immediateSelection ||
+                                        !_pickingEnd) {
+                                      _draft =
+                                          DateTimeRange(start: date, end: date);
+                                      _start.text = desktopDate(date);
+                                      _end.text = desktopDate(date);
+                                      _pickingEnd = !widget.immediateSelection;
+                                    } else {
+                                      final start =
+                                          parseDesktopDate(_start.text) ?? date;
+                                      _start.text = desktopDate(
+                                          date.isBefore(start) ? date : start);
+                                      _end.text = desktopDate(
+                                          date.isBefore(start) ? start : date);
+                                      _draft = DateTimeRange(
+                                          start: parseDesktopDate(_start.text)!,
+                                          end: parseDesktopDate(_end.text)!);
+                                      _pickingEnd = false;
+                                    }
+                                  });
+                                  if (widget.immediateSelection) {
+                                    widget.onApply(_draft);
+                                  }
+                                }),
+                            const SizedBox(height: 4),
                             if (!widget.immediateSelection)
                               Wrap(
                                   alignment: WrapAlignment.end,
@@ -451,6 +436,180 @@ class _DesktopDatePanelState extends State<DesktopDatePanel> {
                                         child: const Text('应用'))
                                   ]),
                           ]))));
+}
+
+/// A single month with a continuous band for the inclusive draft range.
+class DesktopRangeCalendar extends StatefulWidget {
+  const DesktopRangeCalendar(
+      {super.key,
+      required this.value,
+      required this.initialDate,
+      required this.firstDate,
+      required this.lastDate,
+      required this.onDateChanged});
+  final DateTimeRange? value;
+  final DateTime initialDate, firstDate, lastDate;
+  final ValueChanged<DateTime> onDateChanged;
+  @override
+  State<DesktopRangeCalendar> createState() => _DesktopRangeCalendarState();
+}
+
+class _DesktopRangeCalendarState extends State<DesktopRangeCalendar> {
+  late DateTime _month =
+      DateTime(widget.initialDate.year, widget.initialDate.month);
+  @override
+  void didUpdateWidget(DesktopRangeCalendar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialDate != widget.initialDate) {
+      _month = DateTime(widget.initialDate.year, widget.initialDate.month);
+    }
+  }
+
+  void _setMonth(DateTime month) {
+    if (DateTime(month.year, month.month + 1, 0).isBefore(widget.firstDate) ||
+        month.isAfter(widget.lastDate)) {
+      return;
+    }
+    setState(() => _month = month);
+  }
+
+  Future<void> _year() async {
+    final year = await showDialog<int>(
+        context: context,
+        builder: (c) => Dialog(
+            child: SizedBox(
+                width: 320,
+                height: 320,
+                child: YearPicker(
+                    firstDate: widget.firstDate,
+                    lastDate: widget.lastDate,
+                    selectedDate: _month,
+                    onChanged: (d) => Navigator.pop(c, d.year)))));
+    if (year != null && mounted) _setMonth(DateTime(year, _month.month));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+    final height = 36 * scale;
+    final first = _month.weekday % 7;
+    final days = DateTime(_month.year, _month.month + 1, 0).day;
+    final rows = (first + days + 6) ~/ 7;
+    final today = desktopDay(DateTime.now());
+    return Column(
+        key: const ValueKey('desktop-range-calendar'),
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(children: [
+            Expanded(
+                child: Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                  TextButton(
+                      key: const ValueKey('desktop-date-year'),
+                      onPressed: _year,
+                      child: Text('${_month.year}年')),
+                  DropdownButton<int>(
+                      key: const ValueKey('desktop-date-month'),
+                      value: _month.month,
+                      underline: const SizedBox(),
+                      items: [
+                        for (var m = 1; m <= 12; m++)
+                          DropdownMenuItem(value: m, child: Text('$m月'))
+                      ],
+                      onChanged: (m) {
+                        if (m != null) _setMonth(DateTime(_month.year, m));
+                      })
+                ])),
+            IconButton(
+                tooltip: '上个月',
+                icon: const Icon(Icons.chevron_left),
+                onPressed: _month.year == widget.firstDate.year &&
+                        _month.month == widget.firstDate.month
+                    ? null
+                    : () => _setMonth(DateTime(_month.year, _month.month - 1))),
+            IconButton(
+                tooltip: '下个月',
+                icon: const Icon(Icons.chevron_right),
+                onPressed: _month.year == widget.lastDate.year &&
+                        _month.month == widget.lastDate.month
+                    ? null
+                    : () => _setMonth(DateTime(_month.year, _month.month + 1))),
+          ]),
+          SizedBox(
+              height: height,
+              child: Row(children: [
+                for (final day in ['日', '一', '二', '三', '四', '五', '六'])
+                  Expanded(
+                      child: Center(
+                          child: Text(day,
+                              style: Theme.of(context).textTheme.bodyMedium)))
+              ])),
+          for (var row = 0; row < rows; row++)
+            Row(children: [
+              for (var col = 0; col < 7; col++)
+                Expanded(
+                    child: SizedBox(
+                        height: height,
+                        child: _day(context, row * 7 + col - first + 1, days,
+                            col, today, colors)))
+            ]),
+        ]);
+  }
+
+  Widget _day(BuildContext context, int day, int days, int col, DateTime today,
+      ColorScheme colors) {
+    if (day < 1 || day > days) return const SizedBox();
+    final date = DateTime(_month.year, _month.month, day);
+    final range = widget.value;
+    final selected = range != null &&
+        !date.isBefore(range.start) &&
+        !date.isAfter(range.end);
+    final start = date == range?.start, end = date == range?.end;
+    final endpoint = start || end;
+    return Semantics(
+        key: ValueKey('desktop-range-day-${desktopDate(date)}'),
+        label: desktopDate(date),
+        selected: selected,
+        child: Container(
+            key: ValueKey('desktop-range-band-${desktopDate(date)}'),
+            decoration: BoxDecoration(
+                color: selected ? colors.primary.withValues(alpha: .18) : null,
+                borderRadius: BorderRadius.horizontal(
+                    left: selected && (start || col == 0)
+                        ? const Radius.circular(40)
+                        : Radius.zero,
+                    right: selected && (end || col == 6)
+                        ? const Radius.circular(40)
+                        : Radius.zero)),
+            child: TextButton(
+                key: ValueKey('desktop-date-day-${desktopDate(date)}'),
+                onPressed: date.isBefore(widget.firstDate) ||
+                        date.isAfter(widget.lastDate)
+                    ? null
+                    : () => widget.onDateChanged(date),
+                style: TextButton.styleFrom(
+                    padding: EdgeInsets.zero,
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    shape: const CircleBorder(),
+                    foregroundColor:
+                        endpoint ? colors.onPrimary : colors.onSurface),
+                child: Container(
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: endpoint ? colors.primary : null,
+                        border: date == today && !endpoint
+                            ? Border.all(color: colors.primary)
+                            : null),
+                    child: Text('$day',
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                            color: endpoint
+                                ? colors.onPrimary
+                                : colors.onSurface))))));
+  }
 }
 
 /// Visible native date component: no menu, overlay, or date dropdown.

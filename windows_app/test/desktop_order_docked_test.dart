@@ -36,7 +36,8 @@ void main() {
     final mouse = await t.createGesture(kind: PointerDeviceKind.mouse);
     await mouse.addPointer(location: t.getCenter(key('order-line-cell-0-1')));
     await t.pumpAndSettle(const Duration(milliseconds: 600));
-    expect(find.text('六神喷雾驱蚊花露水180ml'), findsOneWidget);
+    // The automatically selected stock panel shows the name as well as hover.
+    expect(find.text('六神喷雾驱蚊花露水180ml'), findsNWidgets(2));
     await mouse.removePointer();
     print(
         'NAME_COLUMN_REMOVED=true; CODE_HOVER_FULL_NAME=true; EIGHT_COLUMN_ALIGNMENT=true');
@@ -55,7 +56,7 @@ void main() {
             body: DesktopOrderDetail(
                 database: db, orderId: o, onFinished: (_) {})))));
     await t.pumpAndSettle();
-    expect(key('desktop-stock-panel'), findsNothing);
+    expect(key('desktop-stock-panel'), findsOneWidget);
     final main = key('desktop-order-primary-panel');
     expect(t.getSize(main).width, lessThanOrEqualTo(840));
     final headerBefore = t.getRect(key('desktop-order-header-inline'));

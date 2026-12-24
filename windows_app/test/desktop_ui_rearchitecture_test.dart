@@ -200,9 +200,13 @@ void main() {
       print(
           'REARCHITECTURE overviewDates=$overviewDates summaryVisible=$summaryVisible filtersVisible=$advancedHidden inlineActions=$inlineActions boxesTotal=$boxesTotal');
       final heading = find.byKey(const ValueKey('desktop-order-heading'));
+      final orderSearch = find.descendant(
+          of: find.byKey(const ValueKey('desktop-order-query-strip')),
+          matching: find.byType(TextField));
+      expect(orderSearch, findsOneWidget);
       final alignedHeader = heading.evaluate().isNotEmpty &&
           (t.getTopLeft(heading).dx -
-                      t.getTopLeft(find.byType(TextField).first).dx)
+                      t.getTopLeft(orderSearch).dx)
                   .abs() <
               1;
       print(
@@ -223,14 +227,26 @@ void main() {
             '144 件');
         final edit = t.getRect(find.byTooltip('编辑订单'));
         final delete = t.getRect(find.byTooltip('删除订单'));
-        expect((edit.center.dy - delete.center.dy).abs(), lessThan(1));
+        // The source uses Wrap for actions in a content-bounded card.
+        // Each action must fit and remain reachable; equal row Y is obsolete.
+        final primary = t.getRect(
+            find.byKey(const ValueKey('desktop-order-primary-panel')));
+        for (final action in [edit, delete]) {
+          expect(action.left, greaterThanOrEqualTo(primary.left));
+          expect(action.right, lessThanOrEqualTo(primary.right));
+          expect(action.top, greaterThanOrEqualTo(primary.top));
+          expect(action.bottom, lessThanOrEqualTo(primary.bottom));
+        }
+        await t.ensureVisible(find.byTooltip('编辑订单'));
+        expect(find.byTooltip('编辑订单').hitTestable(), findsOneWidget);
+        expect(find.byTooltip('删除订单'), findsOneWidget);
       }
       // Exercise actual search and view controls, not merely presence checks.
-      await t.enterText(find.byType(TextField).first, '无匹配');
+      await t.enterText(orderSearch, '无匹配');
       await t.pump(const Duration(milliseconds: 300));
       await t.pumpAndSettle();
       expect(find.byKey(ValueKey('desktop-order-$order')), findsNothing);
-      await t.enterText(find.byType(TextField).first, '华东');
+      await t.enterText(orderSearch, '华东');
       await t.pump(const Duration(milliseconds: 300));
       await t.pumpAndSettle();
       expect(find.byKey(ValueKey('desktop-order-$order')), findsOneWidget);

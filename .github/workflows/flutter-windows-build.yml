@@ -3,7 +3,7 @@ name: JIEMEI Windows CI
 on:
   push:
     branches: [main]
-    paths: ["windows_app/**", ".github/workflows/flutter-windows-build.yml"]
+    paths: ["windows_app/**", "packages/**", "scripts/license_issuer/**", ".github/workflows/flutter-windows-build.yml"]
   workflow_dispatch:
 
 concurrency:
@@ -27,6 +27,23 @@ jobs:
           cache: true
       - name: Dependencies
         run: flutter pub get --enforce-lockfile
+      - name: Prepare verified native test runtime
+        run: python ../scripts/license_issuer/prepare_test_runtime.py
+      - name: Shared security and issuer tests
+        run: |
+          Push-Location ../packages/jiemei_secure_backup
+          try {
+            dart pub get --enforce-lockfile
+            if ($LASTEXITCODE -ne 0) { throw 'Shared dependencies failed' }
+            dart analyze
+            if ($LASTEXITCODE -ne 0) { throw 'Shared analysis failed' }
+            dart test
+            if ($LASTEXITCODE -ne 0) { throw 'Shared security tests failed' }
+          } finally { Pop-Location }
+          python -m pip install -r ../scripts/license_issuer/requirements.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Issuer dependencies failed' }
+          python -m unittest discover -s ../scripts/license_issuer/tests -v
+          if ($LASTEXITCODE -ne 0) { throw 'Issuer tests failed' }
       - name: Static analysis
         run: flutter analyze
       - name: Windows core tests
@@ -49,7 +66,7 @@ jobs:
           test/desktop_label_footer_test.dart test/desktop_monthly_sticky_test.dart
           test/desktop_order_polish_test.dart test/desktop_order_labels_test.dart
           test/desktop_label_driver_test.dart test/desktop_label_template_test.dart
-          test/desktop_monthly_report_test.dart
+          test/desktop_monthly_report_test.dart test/desktop_order_monthly_compact_test.dart
           test/desktop_monthly_alignment_test.dart test/desktop_requested_optimization_test.dart
           test/desktop_monthly_smooth_scroll_test.dart
           test/desktop_monthly_persistence_test.dart test/desktop_workspaces_test.dart
@@ -64,10 +81,12 @@ jobs:
           test/desktop_monthly_day_filter_test.dart test/desktop_monthly_followup_test.dart
           test/desktop_date_range_endpoint_test.dart
           test/desktop_print_direct_test.dart test/desktop_print_transaction_test.dart
+      - name: Integrated security regressions
+        run: flutter test test/security_gate_test.dart test/secure_transfer_integration_test.dart test/sensitive_storage_adapters_test.dart test/license_controller_test.dart
       - name: Version carry tests
         run: python ../tool/test_version_carry.py
       - name: Windows release build
-        run: flutter build windows --release
+        run: flutter build windows --release --no-pub --obfuscate --split-debug-info=../security-symbols/windows
       - name: Package full application
         run: ./tool/package_windows.ps1 -NoBuild -OutputDirectory ../windows-output
       - uses: actions/upload-artifact@v4

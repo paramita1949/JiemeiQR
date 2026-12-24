@@ -180,6 +180,11 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
           return const Center(child: CircularProgressIndicator());
         }
         final (detail, stocks) = s.data!;
+        // Preserve a valid manual selection; otherwise default to the first
+        // visible order item (including after a selected item is removed).
+        if (!detail.lines.any((line) => line.batch.id == _batchId)) {
+          _batchId = detail.lines.firstOrNull?.batch.id;
+        }
         if (_addingItem || _editingItemId != null) {
           final line = detail.lines
               .where((l) => l.item.id == _editingItemId)
@@ -227,7 +232,8 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
           // Standard desktop text fits a shorter card: keep header and totals
           // visible, with scrolling owned by the item rows. Enlarged text
           // still needs the existing whole-card accessibility fallback.
-          final scrollCard = c.maxWidth < 500 ||
+          // Budget the actual card after the stock sidebar, not its parent.
+          final scrollCard = primaryWidth < 500 ||
               c.maxHeight < (scale <= 1.1 ? 430 * scale : 520 * scale);
           final content = _content(detail,
               compactStock: null,

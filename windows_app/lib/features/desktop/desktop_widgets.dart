@@ -502,6 +502,7 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
       case 'time-tools':
         return DesktopDateControl(
             allowAll: false,
+            showInputs: false,
             compact: widget.workspace.geometry(config).height < 540,
             value: _range,
             label: '统计日期',
@@ -512,6 +513,7 @@ class _DesktopDashboardState extends State<DesktopDashboard> {
                 }));
       case 'date-range':
         return DesktopDatePanel(
+          showInputs: false,
           compact: widget.workspace.geometry(config).height < 540,
           allowAll: false,
           value: _range,

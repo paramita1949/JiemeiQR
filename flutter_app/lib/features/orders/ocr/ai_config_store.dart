@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:jiemei_secure_backup/jiemei_secure_backup.dart';
 
 import 'package:path/path.dart' as p;
 import 'package:qrscan_flutter/shared/platform/app_storage_paths.dart';
@@ -288,8 +289,9 @@ class FileAiConfigStore {
         ocrPromptPreset: AiOcrConfig.defaultOcrPromptPreset,
       );
     }
+    final text = await SecurityFiles.readText(file);
     try {
-      final content = jsonDecode(await file.readAsString());
+      final content = jsonDecode(text ?? '');
       if (content is Map<String, Object?>) {
         return AiOcrConfig.fromJson(content);
       }
@@ -325,7 +327,7 @@ class FileAiConfigStore {
   Future<void> save(AiOcrConfig config) async {
     final file = await _settingsFileProvider();
     await file.parent.create(recursive: true);
-    await file.writeAsString(jsonEncode(config.toJson()));
+    await SecurityFiles.writeText(file, jsonEncode(config.toJson()));
   }
 }
 

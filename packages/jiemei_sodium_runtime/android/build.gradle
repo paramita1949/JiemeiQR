@@ -1,0 +1,73 @@
+group = "de.skycoder42.sodium_libs"
+version = "3.4.6"
+buildscript {
+    ext.kotlin_version = "2.1.0"
+    repositories { google(); mavenCentral() }
+    dependencies {
+        classpath("com.android.tools.build:gradle:8.7.3")
+        classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlin_version")
+    }
+}
+apply plugin: "com.android.library"
+apply plugin: "kotlin-android"
+
+def sodiumRoot = new File(buildDir, "verified-libsodium")
+def sodiumJni = new File(sodiumRoot, "jni")
+def sodiumZip = new File(sodiumRoot, "libsodium-1.0.20-android.zip")
+def expected = "39fe22018df40bd47ee41e1fb0991aff3f72a54f3290b88bd59f53e63488eba2488402f847fc148dcc699d81797fb73229aa729410ac44aecc520371f3ae6efb"
+def artifactUrl = "https://github.com/Skycoder42/libsodium_dart_bindings/releases/download/libsodium-binaries/v1.0.20%2B15697505015/libsodium-1.0.20-android.zip"
+
+def verifyDownload = tasks.register("verifiedLibsodium") {
+    outputs.dir(sodiumJni)
+    doLast {
+        sodiumRoot.mkdirs()
+        if (!sodiumZip.exists()) {
+            def connection = new URL(artifactUrl).openConnection()
+            connection.setConnectTimeout(30000); connection.setReadTimeout(60000)
+            def temporary = new File(sodiumRoot, "download.part")
+            connection.inputStream.withCloseable { input -> temporary.withOutputStream { output ->
+                byte[] buffer = new byte[65536]; long total = 0; int n
+                while ((n = input.read(buffer)) != -1) {
+                    total += n
+                    if (total > 128 * 1024 * 1024) throw new GradleException("libsodium archive exceeds limit")
+                    output.write(buffer, 0, n)
+                }
+            }}
+            if (!temporary.renameTo(sodiumZip)) throw new GradleException("libsodium download publish failed")
+        }
+        def digest = java.security.MessageDigest.getInstance("SHA-512")
+        sodiumZip.withInputStream { input -> byte[] b = new byte[65536]; int n
+            while ((n = input.read(b)) != -1) digest.update(b, 0, n)
+        }
+        if (digest.digest().encodeHex().toString() != expected) {
+            throw new GradleException("libsodium SHA512 mismatch; no unverified native library will be packaged")
+        }
+        def found = new HashSet<String>()
+        new java.util.zip.ZipInputStream(new FileInputStream(sodiumZip)).withCloseable { zip ->
+            java.util.zip.ZipEntry entry
+            while ((entry = zip.nextEntry) != null) {
+                if (!entry.directory) {
+                    if (!(entry.name ==~ /(?:arm64-v8a|armeabi-v7a|x86|x86_64)\/libsodium[.]so/)) {
+                        throw new GradleException("unexpected libsodium archive entry")
+                    }
+                    if (!found.add(entry.name)) throw new GradleException("duplicate libsodium archive entry")
+                    def target = new File(sodiumJni, entry.name); target.parentFile.mkdirs()
+                    target.withOutputStream { output -> byte[] b = new byte[65536]; int n
+                        while ((n = zip.read(b)) != -1) output.write(b, 0, n)
+                    }
+                }
+                zip.closeEntry()
+            }
+        }
+        if (found.size() != 4) throw new GradleException("incomplete libsodium ABIs")
+    }
+}
+android {
+    namespace = "de.skycoder42.sodium_libs"
+    compileSdk = 35
+    compileOptions { sourceCompatibility = JavaVersion.VERSION_11; targetCompatibility = JavaVersion.VERSION_11 }
+    kotlinOptions { jvmTarget = JavaVersion.VERSION_11.toString() }
+    sourceSets { main.java.srcDirs += "src/main/kotlin"; main.jniLibs.srcDirs = [sodiumJni] }
+    defaultConfig { minSdk = 21 }
+}
+tasks.named("preBuild").configure { dependsOn(verifyDownload) }

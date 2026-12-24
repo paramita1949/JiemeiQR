@@ -28,7 +28,7 @@ Widget shell(Widget child, {double scale = 1}) => captureUi(MaterialApp(
 
 Future<void> choose(WidgetTester t, DateTime d) async {
   t
-      .widget<CalendarDatePicker>(find.byType(CalendarDatePicker))
+      .widget<DesktopRangeCalendar>(find.byType(DesktopRangeCalendar))
       .onDateChanged(d);
   await t.pumpAndSettle();
 }
@@ -70,13 +70,13 @@ void main() {
                       onOpenBatch: (_) {}),
               scale: scale));
           await t.pumpAndSettle();
-          if (find.byType(CalendarDatePicker).evaluate().isEmpty) {
+          if (find.byType(DesktopRangeCalendar).evaluate().isEmpty) {
             await t.tap(find.byKey(const ValueKey('desktop-date-calendar')));
             await t.pumpAndSettle();
           }
           final panel = t.widget<DesktopDatePanel>(find
               .ancestor(
-                  of: find.byType(CalendarDatePicker),
+                  of: find.byType(DesktopRangeCalendar),
                   matching: find.byType(DesktopDatePanel))
               .first);
           print(
@@ -89,7 +89,7 @@ void main() {
           final quick = find.byKey(const ValueKey('desktop-date-presets'));
           expect(quick, findsOneWidget);
           print(
-              'LAYOUT calendar=${t.getSize(find.byType(CalendarDatePicker))} presets=${t.getRect(quick)}');
+              'LAYOUT calendar=${t.getSize(find.byType(DesktopRangeCalendar))} presets=${t.getRect(quick)}');
           if (scale == 1) {
             final names = ['今天', '昨日', '近7天', '本月', if (panel.allowAll) '全部'];
             final y = t
@@ -114,7 +114,7 @@ void main() {
           await t.tap(find.byKey(const ValueKey('desktop-date-cancel')));
           await t.pumpAndSettle();
           expect(task.dateRange, original);
-          if (find.byType(CalendarDatePicker).evaluate().isEmpty) {
+          if (find.byType(DesktopRangeCalendar).evaluate().isEmpty) {
             await t.tap(find.byKey(const ValueKey('desktop-date-calendar')));
             await t.pumpAndSettle();
           }
@@ -125,7 +125,7 @@ void main() {
           await t.pumpAndSettle();
           expect(task.dateRange!.start, DateTime(2026, 6, 3));
           expect(task.dateRange!.end, DateTime(2026, 6, 3));
-          if (find.byType(CalendarDatePicker).evaluate().isEmpty) {
+          if (find.byType(DesktopRangeCalendar).evaluate().isEmpty) {
             await t.tap(find.byKey(const ValueKey('desktop-date-calendar')));
             await t.pumpAndSettle();
           }

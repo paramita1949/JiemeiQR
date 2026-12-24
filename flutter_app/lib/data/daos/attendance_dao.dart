@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:jiemei_secure_backup/jiemei_secure_backup.dart';
 
 import 'package:drift/drift.dart';
 import 'package:path/path.dart' as p;
@@ -156,23 +157,32 @@ class AttendanceDao {
   }) async {
     final ts = now ?? DateTime.now();
     Future<bool> rejected(String reason) async {
-      await AttendanceNotificationLog.write('checkout_rejected', {'recordId': recordId, 'reason': reason});
+      await AttendanceNotificationLog.write(
+          'checkout_rejected', {'recordId': recordId, 'reason': reason});
       return false;
     }
+
     return _db.transaction(() async {
       final row = await (_db.select(_db.attendanceRecords)
-            ..where((t) => t.id.equals(recordId) & t.accountKey.equals(accountKey)))
+            ..where(
+                (t) => t.id.equals(recordId) & t.accountKey.equals(accountKey)))
           .getSingleOrNull();
       if (row == null) return rejected('record_not_found');
-      if (row.checkInAt != expectedCheckInAt) return rejected('checkin_changed');
+      if (row.checkInAt != expectedCheckInAt) {
+        return rejected('checkin_changed');
+      }
       if (row.checkOutAt != null) return rejected('already_checked_out');
       final rule = await getRule();
       final due = checkoutReminderTime(row.day, rule);
       if (!rule.checkoutReminderEnabled) return rejected('reminder_disabled');
       if (due != reminderAt) return rejected('reminder_time_changed');
       if (ts.isBefore(due)) return rejected('before_reminder_time');
-      if (!ts.isBefore(due.add(const Duration(hours: 12)))) return rejected('reminder_expired');
-      if (expectedCheckInAt.isAfter(due)) return rejected('checkin_after_reminder');
+      if (!ts.isBefore(due.add(const Duration(hours: 12)))) {
+        return rejected('reminder_expired');
+      }
+      if (expectedCheckInAt.isAfter(due)) {
+        return rejected('checkin_after_reminder');
+      }
       final count = await _saveNormalizedRecord(
         row.copyWith(checkOutAt: Value(ts)),
         rule: rule,
@@ -429,7 +439,7 @@ class AttendanceDao {
     final stamp = _fileStamp(DateTime.now());
     final file =
         File(p.join(dir.path, 'attendance-backup-$stamp.attendance.json'));
-    await file.writeAsString(json);
+    await SecurityFiles.writeText(file, json);
     return AttendanceBackupSnapshot(
       fileName: p.basename(file.path),
       filePath: file.path,
@@ -472,7 +482,7 @@ class AttendanceDao {
     String path, {
     required bool overwrite,
   }) async {
-    final text = await File(path).readAsString();
+    final text = utf8.decode(await SecurityFiles.readBytes(File(path)));
     await importAttendanceJson(text, overwrite: overwrite);
   }
 
@@ -751,12 +761,16 @@ class AttendanceDao {
       rule.hourlyWage,
     );
 
-    return (_db.update(_db.attendanceRecords)..where((t) =>
-            t.id.equals(row.id) & t.accountKey.equals(accountKey) &
-            (onlyIfNotCheckedOut
-                ? t.checkOutAt.isNull() & (row.checkInAt == null
-                    ? t.checkInAt.isNull() : t.checkInAt.equals(row.checkInAt!))
-                : const Constant(true))))
+    return (_db.update(_db.attendanceRecords)
+          ..where((t) =>
+              t.id.equals(row.id) &
+              t.accountKey.equals(accountKey) &
+              (onlyIfNotCheckedOut
+                  ? t.checkOutAt.isNull() &
+                      (row.checkInAt == null
+                          ? t.checkInAt.isNull()
+                          : t.checkInAt.equals(row.checkInAt!))
+                  : const Constant(true))))
         .write(
       AttendanceRecordsCompanion(
         checkInAt: Value(checkIn),

@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:qrscan_windows/data/app_database.dart';
 import 'package:qrscan_windows/features/desktop/desktop_inventory.dart';
 import 'desktop_ui_capture.dart';
+import 'desktop_preferences_test.dart' show MemoryDesktopStore;
 
 void main() {
   setUpAll(loadCaptureFonts);
@@ -19,6 +20,7 @@ void main() {
       addTearDown(t.view.resetPhysicalSize);
       addTearDown(t.view.resetDevicePixelRatio);
       final db = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(db.close);
       final p = await db.into(db.products).insert(ProductsCompanion.insert(
           code: '00123', name: '测试品名', boxesPerBoard: 40, piecesPerBox: 30));
       await db.into(db.batches).insert(BatchesCompanion.insert(
@@ -30,7 +32,9 @@ void main() {
       await t.pumpWidget(captureUi(MaterialApp(
           debugShowCheckedModeBanner: false,
           theme: desktopCaptureTheme,
-          home: Scaffold(body: DesktopInventory(database: db)))));
+          home: Scaffold(
+              body: DesktopInventory(
+                  database: db, layoutStore: MemoryDesktopStore())))));
       await t.pumpAndSettle();
       final initial =
           t.getRect(find.byKey(const ValueKey('inventory-header-initial')));
@@ -66,7 +70,7 @@ void main() {
           t.getRect(date).topLeft + const Offset(10, 10),
           buttons: kSecondaryMouseButton);
       await t.pump();
-      expect(find.text('日期批号 · 列操作'), findsOneWidget);
+      expect(find.text('失效日期 · 列操作'), findsOneWidget);
       expect(find.text('品名 · 列操作'), findsNothing);
       expect(
           find.byKey(const ValueKey('inventory-context-menu')), findsOneWidget);
@@ -115,7 +119,6 @@ void main() {
           'CONTEXT_MENU width=$width pointerDownOneFrame=true nameWholeHeader=true switchAtoBOneClick=true noBarrier=true compact216=true foldRestore=true escapeOutsideClose=true');
       await t.pumpWidget(const SizedBox.shrink());
       await t.pumpAndSettle();
-      await db.close();
     });
   }
 }

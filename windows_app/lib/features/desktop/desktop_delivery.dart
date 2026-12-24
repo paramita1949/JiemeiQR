@@ -1,6 +1,7 @@
 import 'package:qrscan_windows/shared/widgets/batch_identity.dart';
 import 'dart:async';
 import 'dart:io';
+import 'package:jiemei_secure_backup/jiemei_secure_backup.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -43,6 +44,40 @@ class DesktopDeliveryWorkspace extends StatefulWidget {
 }
 
 class _DesktopDeliveryWorkspaceState extends State<DesktopDeliveryWorkspace> {
+  (String, VaultSession?, int?)? _sourceImageKey;
+  Future<Uint8List>? _sourceImageBytes;
+
+  Widget _sourceImage(String path) {
+    final session = VaultSession.active;
+    final generation = session?.generation;
+    final key = (path, session, generation);
+    if (_sourceImageKey != key) {
+      _sourceImageKey = key;
+      _sourceImageBytes = SecurityFiles.readBytes(File(path));
+    }
+    Widget unavailable() => const Padding(
+        padding: EdgeInsets.all(16), child: Text('原图已移动或不可用。已保存记录不受影响。'));
+    return FutureBuilder<Uint8List>(
+      key: ValueKey(key),
+      future: _sourceImageBytes,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const SizedBox.shrink();
+        }
+        final bytes = snapshot.data;
+        if (snapshot.hasError ||
+            bytes == null ||
+            !identical(session, VaultSession.active) ||
+            generation != session?.generation ||
+            session?.isUnlocked == false) {
+          return unavailable();
+        }
+        return Image.memory(bytes,
+            fit: BoxFit.contain, errorBuilder: (_, __, ___) => unavailable());
+      },
+    );
+  }
+
   static const _draftKey = 'delivery-plan-review';
   late final DeliveryPlanDao _dao;
   late final TextEditingController _query;
@@ -367,12 +402,7 @@ class _DesktopDeliveryWorkspaceState extends State<DesktopDeliveryWorkspace> {
                     child: InteractiveViewer(
                         minScale: 0.5,
                         maxScale: 5,
-                        child: Center(
-                            child: Image.file(File(path),
-                                fit: BoxFit.contain,
-                                errorBuilder: (_, __, ___) => const Padding(
-                                    padding: EdgeInsets.all(16),
-                                    child: Text('原图已移动或不可用。已保存记录不受影响。'))))))),
+                        child: Center(child: _sourceImage(path))))),
         const Padding(
             padding: EdgeInsets.all(12),
             child: Text('原图', style: TextStyle(fontSize: 12))),

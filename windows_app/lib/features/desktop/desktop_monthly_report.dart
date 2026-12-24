@@ -61,7 +61,7 @@ class _MonthlyOrderHoverState extends State<_MonthlyOrderHover> {
                                               crossAxisAlignment:
                                                   CrossAxisAlignment.start,
                                               children: [
-                                                const Text('订单号 · 商家 · 箱数',
+                                                const Text('订单号 · 商家 · 箱数 · 件数',
                                                     style: TextStyle(
                                                         fontWeight:
                                                             FontWeight.w600)),
@@ -72,7 +72,7 @@ class _MonthlyOrderHoverState extends State<_MonthlyOrderHover> {
                                                           const EdgeInsets.only(
                                                               top: 8),
                                                       child: Text(
-                                                          '${source.waybill.isEmpty ? "无订单号" : source.waybill}\n${source.merchant.isEmpty ? "未填写商家" : source.merchant} · ${source.quantity.boxes} 箱')),
+                                                          '${source.waybill.isEmpty ? "无订单号" : source.waybill}\n${source.merchant.isEmpty ? "未填写商家" : source.merchant} · ${source.quantity.text}')),
                                               ])))))))
                 ]);
               }));
@@ -825,9 +825,11 @@ class _DesktopMonthlyReportState extends State<DesktopMonthlyReport> {
                       key: const ValueKey('monthly-zoom'),
                       onPressed: () => setState(() => zoom = 1),
                       child: Text('${(zoom * 100).round()}%')),
-                  Text(total.text,
-                      key: const ValueKey('monthly-total'),
-                      style: Theme.of(context).textTheme.titleMedium),
+                  Tooltip(
+                      message: total.text,
+                      child: Text('${total.boxes} 箱',
+                          key: const ValueKey('monthly-total'),
+                          style: Theme.of(context).textTheme.titleMedium)),
                   if (filteredDay != null)
                     InputChip(
                         key: const ValueKey('monthly-day-filter'),
@@ -923,7 +925,8 @@ class _DesktopMonthlyReportState extends State<DesktopMonthlyReport> {
     final totalWidth =
         compact ? math.min(128 * scale, bounds.maxWidth * .32) : 128 * scale;
     final height = 52 * scale;
-    final rowHeight = 88 * scale;
+    final rowHeight = 64 * scale;
+    final dateHeight = 40 * scale;
     final visibleRows = filteredDay == null
         ? rows
         : rows
@@ -1027,15 +1030,17 @@ class _DesktopMonthlyReportState extends State<DesktopMonthlyReport> {
                 child: total)
           ]);
     Widget quantity(MonthlyQuantity value,
-            {bool emptyDash = false, Key? key}) =>
-        Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            child: Text(
-                emptyDash && value.boxes == 0 && value.pieces == 0
-                    ? ''
-                    : value.cell,
-                key: key,
-                textAlign: TextAlign.center));
+        {bool emptyDash = false, bool hoverDetails = true, Key? key}) {
+      final empty = emptyDash && value.boxes == 0 && value.pieces == 0;
+      final label = Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          child: Text(empty ? '' : '${value.boxes} 箱',
+              key: key, textAlign: TextAlign.center));
+      return hoverDetails && !empty
+          ? Tooltip(message: value.text, child: label)
+          : label;
+    }
+
     Widget identityColumns(Widget code, Widget batch, {Widget? arrow}) =>
         Row(children: [
           Expanded(
@@ -1073,7 +1078,7 @@ class _DesktopMonthlyReportState extends State<DesktopMonthlyReport> {
               ]),
               const Padding(
                   padding: EdgeInsets.all(8),
-                  child: Text('月合计\n箱 / 件', textAlign: TextAlign.center)))),
+                  child: Text('月合计\n箱', textAlign: TextAlign.center)))),
       split(
           SizedBox(height: height, child: const Center(child: Text('每日合计'))),
           strip([
@@ -1134,7 +1139,9 @@ class _DesktopMonthlyReportState extends State<DesktopMonthlyReport> {
                                         crossAxisAlignment:
                                             CrossAxisAlignment.start,
                                         children: [
-                                          Text(row.batch, maxLines: 2),
+                                          Text(row.batch,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis),
                                           Text(row.dateBatch, maxLines: 1)
                                         ])),
                                 arrow: Icon(
@@ -1175,7 +1182,7 @@ class _DesktopMonthlyReportState extends State<DesktopMonthlyReport> {
                                                     Container(
                                                         key: ValueKey(
                                                             'monthly-date-highlight-$id-$d'),
-                                                        height: 40 * scale,
+                                                        height: dateHeight,
                                                         width: double.infinity,
                                                         color: const Color(
                                                             0xfffff3b0),
@@ -1219,7 +1226,7 @@ class _DesktopMonthlyReportState extends State<DesktopMonthlyReport> {
                                                             width:
                                                                 double.infinity,
                                                             height: rowHeight -
-                                                                40 * scale,
+                                                                dateHeight,
                                                             decoration: BoxDecoration(
                                                                 color: (row.days[d]?.boxes ?? 0) == 0 && (row.days[d]?.pieces ?? 0) == 0
                                                                     ? null
@@ -1228,10 +1235,9 @@ class _DesktopMonthlyReportState extends State<DesktopMonthlyReport> {
                                                             child: Center(
                                                                 child: DefaultTextStyle.merge(
                                                                     style: TextStyle(
-                                                                        fontWeight:
-                                                                            (row.days[d]?.boxes ?? 0) == 0 && (row.days[d]?.pieces ?? 0) == 0 ? FontWeight.normal : FontWeight.w600,
+                                                                        fontWeight: (row.days[d]?.boxes ?? 0) == 0 && (row.days[d]?.pieces ?? 0) == 0 ? FontWeight.normal : FontWeight.w600,
                                                                         color: row.days.containsKey(d) ? Colors.black87 : Theme.of(context).colorScheme.onSurface),
-                                                                    child: quantity(row.days[d] ?? MonthlyQuantity.zero, emptyDash: true)))))
+                                                                    child: quantity(row.days[d] ?? MonthlyQuantity.zero, emptyDash: true, hoverDetails: false)))))
                                                   ]))
                                   ],
                                   id: id,

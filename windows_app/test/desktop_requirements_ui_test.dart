@@ -224,9 +224,22 @@ void main() {
     await t.pumpWidget(const SizedBox());
     await t.pumpAndSettle();
     await mount();
-    await t.tap(find.byKey(const ValueKey('label-layout-方案2')));
+    final restoredLayout = find.byKey(const ValueKey('label-layout-方案2'));
+    await t.ensureVisible(restoredLayout);
+    expect(restoredLayout.hitTestable(), findsOneWidget);
+    final layoutDropdown = find.descendant(
+        of: restoredLayout, matching: find.byType(DropdownButton<String>));
+    expect(layoutDropdown.hitTestable(), findsOneWidget);
+    await t.tap(layoutDropdown);
+    // The enclosing onDoubleTap rename gesture holds a single tap until
+    // the double-tap timeout; settling frames alone does not advance it.
+    await t.pump(const Duration(milliseconds: 350));
     await t.pumpAndSettle();
-    await t.tap(find.text('方案1').last);
+    final firstLayout = find.text('方案1').last;
+    await t.ensureVisible(firstLayout);
+    await t.pumpAndSettle();
+    expect(firstLayout.hitTestable(), findsOneWidget);
+    await t.tap(firstLayout);
     await t.pumpAndSettle();
     final preview =
         t.widget<DesktopLabelPreview>(find.byType(DesktopLabelPreview));

@@ -2,6 +2,7 @@ import 'package:qrscan_flutter/shared/platform/platform_capabilities.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:jiemei_secure_backup/jiemei_secure_backup.dart';
 import 'dart:ui';
 
 import 'package:drift/drift.dart';
@@ -150,8 +151,11 @@ class AttendanceCheckoutReminderService {
   /// 采集实际系统权限、渠道及通知队列，不把API调用成功当作弹窗已展示。
   Future<Map<String, Object?>> captureSystemState(String stage) async {
     if (isWindowsDesktop) {
-      return {'stage': stage, 'supported': false,
-        'reason': 'Windows 暂不支持考勤系统通知'};
+      return {
+        'stage': stage,
+        'supported': false,
+        'reason': 'Windows 暂不支持考勤系统通知'
+      };
     }
     final result = <String, Object?>{
       'stage': stage,
@@ -222,7 +226,7 @@ class AttendanceCheckoutReminderService {
       var encoded = _scheduled;
       if (encoded == null) {
         final file = await _stateFile();
-        if (await file.exists()) encoded = await file.readAsString();
+        if (await file.exists()) encoded = await SecurityFiles.readText(file);
       }
       final payload = CheckoutReminderPayload.decode(encoded);
       final now = _clock();
@@ -363,7 +367,9 @@ class AttendanceCheckoutReminderService {
       try {
         if (!_loaded) {
           final file = await _stateFile();
-          if (await file.exists()) _scheduled = await file.readAsString();
+          if (await file.exists()) {
+            _scheduled = await SecurityFiles.readText(file);
+          }
           _loaded = true;
         }
         final account =
@@ -472,7 +478,7 @@ class AttendanceCheckoutReminderService {
         await AttendanceNotificationLog.write(
             'schedule_returned', {'notificationId': checkoutNotificationId});
         _scheduled = encoded;
-        await file.writeAsString(encoded!, flush: true);
+        await SecurityFiles.writeText(file, encoded!);
         await captureSystemState('schedule_after');
       } catch (error) {
         await AttendanceNotificationLog.write(

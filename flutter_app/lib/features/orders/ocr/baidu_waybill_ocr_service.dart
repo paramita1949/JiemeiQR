@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:jiemei_secure_backup/jiemei_secure_backup.dart';
 
 import 'package:qrscan_flutter/features/orders/ocr/ai_config_store.dart';
 import 'package:qrscan_flutter/features/orders/ocr/waybill_ocr_models.dart';
@@ -49,7 +50,7 @@ class BaiduWaybillOcrService implements WaybillPhotoOcrService {
 
     final token = await _accessToken(effectiveApiKey, effectiveSecretKey);
     final body =
-        'image=${Uri.encodeQueryComponent(base64Encode(await image.readAsBytes()))}';
+        'image=${Uri.encodeQueryComponent(base64Encode(await SecurityFiles.readBytes(image)))}';
     final responseText = await _httpPost(
       Uri.parse(
         'https://aip.baidubce.com/rest/2.0/ocr/v1/general_basic?access_token=$token',

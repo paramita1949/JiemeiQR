@@ -85,7 +85,7 @@ void main() {
     expect(before, 4);
     expect(find.byKey(ValueKey('monthly-row-${batch + 2}')), findsNothing);
     expect(t.widget<Text>(find.byKey(const ValueKey('monthly-total'))).data,
-        '20 箱 / 240 件');
+        '20 箱');
     await t.tap(total);
     await t.pumpAndSettle();
     expect(find.byKey(ValueKey('monthly-row-${batch + 2}')), findsOneWidget);
@@ -102,7 +102,7 @@ void main() {
     expect(backgrounds, contains(const Color(0xfffff3b0)));
     final filled = find.byKey(ValueKey('monthly-cell-$batch-1'));
     print('COMPACT_ROW height=${t.getSize(filled).height}');
-    expect(t.getSize(filled).height, 88);
+    expect(t.getSize(filled).height, 64);
     await t.tap(filled);
     await t.pumpAndSettle();
     expect(find.text('板数'), findsOneWidget);

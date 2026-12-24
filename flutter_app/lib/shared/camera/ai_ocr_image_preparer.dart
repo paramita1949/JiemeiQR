@@ -1,5 +1,8 @@
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:typed_data';
+
+import 'package:jiemei_secure_backup/jiemei_secure_backup.dart';
 
 import 'package:image/image.dart' as img;
 
@@ -44,55 +47,71 @@ class AiOcrImagePreparer {
   final Directory? outputDirectory;
 
   Future<AiPreparedImage> prepare(File source) async {
-    if (!source.existsSync()) {
+    final session = VaultSession.active;
+    final generation = session?.generation;
+    session?.requireUnlocked();
+    if (!await source.exists()) {
       throw const AiOcrImagePreparationException('图片文件不存在');
     }
-    if (source.lengthSync() <= maxBytes) {
-      final sourceBytes = source.readAsBytesSync();
-      final decoder = img.findDecoderForData(sourceBytes);
-      final info = decoder?.startDecode(sourceBytes);
-      if (info == null) {
-        throw const AiOcrImagePreparationException('图片格式无法读取');
-      }
-      final longEdge = info.width > info.height ? info.width : info.height;
-      if (longEdge <= maxLongEdge) {
-        return AiPreparedImage(file: source, isTemporary: false);
-      }
+    // Crypto/file I/O stays on the caller isolate. Only pixels/options cross.
+    final sourceBytes = await SecurityFiles.readBytes(source);
+    final result = await _prepareImageBytes(
+      sourceBytes: sourceBytes,
+      maxLongEdge: maxLongEdge,
+      maxBytes: maxBytes,
+      targetLongEdges: targetLongEdges,
+      jpegQualities: jpegQualities,
+    );
+    if (!identical(session, VaultSession.active) ||
+        generation != session?.generation) {
+      throw StateError('资料会话已变更，取消图片准备');
     }
-    final result = await Isolate.run(
-      () => _prepareImageSync(
-        sourcePath: source.path,
-        outputDirectoryPath: outputDirectory?.path,
-        maxLongEdge: maxLongEdge,
-        maxBytes: maxBytes,
-        targetLongEdges: targetLongEdges,
-        jpegQualities: jpegQualities,
-      ),
+    session?.requireUnlocked();
+    if (result == null) {
+      return AiPreparedImage(file: source, isTemporary: false);
+    }
+    final directory = outputDirectory ?? Directory.systemTemp;
+    final output = File(
+      '${directory.path}${Platform.pathSeparator}'
+      'qrscan_ai_ocr_${DateTime.now().microsecondsSinceEpoch}.jpg',
     );
-    return AiPreparedImage(
-      file: File(result.path),
-      isTemporary: result.isTemporary,
-    );
+    await SecurityFiles.writeBytes(output, result);
+    return AiPreparedImage(file: output, isTemporary: true);
   }
 }
 
-class _PreparedImageResult {
-  const _PreparedImageResult(this.path, this.isTemporary);
+// Top-level closure captures no preparer, File or VaultSession.
+Future<Uint8List?> _prepareImageBytes({
+  required Uint8List sourceBytes,
+  required int maxLongEdge,
+  required int maxBytes,
+  required List<int> targetLongEdges,
+  required List<int> jpegQualities,
+}) =>
+    Isolate.run(() => _prepareImageSync(
+          sourceBytes: sourceBytes,
+          maxLongEdge: maxLongEdge,
+          maxBytes: maxBytes,
+          targetLongEdges: targetLongEdges,
+          jpegQualities: jpegQualities,
+        ));
 
-  final String path;
-  final bool isTemporary;
-}
-
-_PreparedImageResult _prepareImageSync({
-  required String sourcePath,
-  required String? outputDirectoryPath,
+Uint8List? _prepareImageSync({
+  required Uint8List sourceBytes,
   required int maxLongEdge,
   required int maxBytes,
   required List<int> targetLongEdges,
   required List<int> jpegQualities,
 }) {
-  final source = File(sourcePath);
-  final sourceBytes = source.readAsBytesSync();
+  if (sourceBytes.length <= maxBytes) {
+    final decoder = img.findDecoderForData(sourceBytes);
+    final info = decoder?.startDecode(sourceBytes);
+    if (info == null) {
+      throw const AiOcrImagePreparationException('图片格式无法读取');
+    }
+    final longEdge = info.width > info.height ? info.width : info.height;
+    if (longEdge <= maxLongEdge) return null;
+  }
   final decoded = img.decodeImage(sourceBytes);
   if (decoded == null) {
     throw const AiOcrImagePreparationException('图片格式无法读取');
@@ -101,7 +120,7 @@ _PreparedImageResult _prepareImageSync({
   final originalLongEdge =
       oriented.width > oriented.height ? oriented.width : oriented.height;
   if (originalLongEdge <= maxLongEdge && sourceBytes.length <= maxBytes) {
-    return _PreparedImageResult(sourcePath, false);
+    return null;
   }
 
   List<int>? selectedBytes;
@@ -136,14 +155,5 @@ _PreparedImageResult _prepareImageSync({
   if (selectedBytes == null) {
     throw const AiOcrImagePreparationException('图片压缩失败');
   }
-  final directory = outputDirectoryPath == null
-      ? Directory.systemTemp
-      : Directory(outputDirectoryPath);
-  directory.createSync(recursive: true);
-  final output = File(
-    '${directory.path}${Platform.pathSeparator}'
-    'qrscan_ai_ocr_${DateTime.now().microsecondsSinceEpoch}.jpg',
-  );
-  output.writeAsBytesSync(selectedBytes, flush: true);
-  return _PreparedImageResult(output.path, true);
+  return Uint8List.fromList(selectedBytes);
 }

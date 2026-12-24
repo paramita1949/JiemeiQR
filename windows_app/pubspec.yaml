@@ -1,7 +1,7 @@
 name: qrscan_windows
 description: Jiemei independent Windows warehouse application.
 publish_to: 'none'
-version: 4.8.3
+version: 4.8.4
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
@@ -15,7 +15,11 @@ dependencies:
   mobile_scanner: ^5.2.3
   qr_flutter: ^4.1.0
   drift: ^2.32.1
-  sqlite3: ^3.3.1
+  sqlite3: 3.5.2
+  jiemei_secure_backup:
+    path: ../packages/jiemei_secure_backup
+  sodium_libs:
+    path: ../packages/jiemei_sodium_runtime
   path_provider: ^2.1.5
   path: ^1.9.1
   share_plus: 12.0.1
@@ -38,4 +42,11 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
+    - WECHAT.png
     - assets/icon/
+
+# 加密内核基础接入；只有通过VaultSession的连接才能启用资料加密。
+hooks:
+  user_defines:
+    sqlite3:
+      source: sqlcipher

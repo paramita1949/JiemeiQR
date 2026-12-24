@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:jiemei_secure_backup/jiemei_secure_backup.dart';
 
 import 'package:qrscan_windows/features/orders/ocr/ai_config_store.dart';
 import 'package:qrscan_windows/features/orders/ocr/merchant_name_matcher.dart';
@@ -49,7 +50,7 @@ class GeminiWaybillOcrService implements WaybillPhotoOcrService {
     if (effectiveApiKey.isEmpty) {
       throw const GeminiWaybillOcrException('缺少 GEMINI_API_KEY');
     }
-    final bytes = await image.readAsBytes();
+    final bytes = await SecurityFiles.readBytes(image);
     final uri = Uri.parse(
       'https://generativelanguage.googleapis.com/v1beta/models/$effectiveModel:generateContent',
     ).replace(queryParameters: {'key': effectiveApiKey});

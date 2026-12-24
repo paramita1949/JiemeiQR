@@ -1,3 +1,4 @@
+import 'desktop_label_first_line_alignment_test.dart' as alignment;
 // ignore_for_file: avoid_print
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -35,6 +36,7 @@ class DialogProbe extends PrintingPlatform {
 }
 
 void main() {
+  alignment.main();
   setUpAll(() async {
     await loadCaptureFonts();
     if (Platform.environment['QRSCAN_UI_CAPTURE_DIR'] == null) return;
@@ -145,10 +147,12 @@ void main() {
     expect(text('华南商家').style?.letterSpacing, greaterThan(0));
     final brand = t.getRect(find.text('宁波洁美').first);
     final bill = t.getRect(find.text('1719034').first);
-    final merchant =
-        t.getRect(find.byKey(const ValueKey('label-element-0-merchant')));
-    expect(brand.left, closeTo(merchant.left, 1));
-    expect(bill.right, closeTo(merchant.right, 1));
+    final first = alignment.glyph(t, '浙江洁美花露水库', 0);
+    final last = alignment.glyph(t, '浙江洁美花露水库', 7);
+    expect(brand.left, closeTo(first.left, .05));
+    expect(bill.right, closeTo(last.right, .05));
+    expect(alignment.glyph(t, '华南商家', 0).left, closeTo(first.left, .05));
+    expect(alignment.glyph(t, '华南商家', 3).right, closeTo(last.right, .05));
     await captureDesktopUi(t, 'label-request-fonts');
   });
   test('PDF embeds only YaHei with fixed label dimensions', () async {

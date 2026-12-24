@@ -1,0 +1,8 @@
+{
+  "notice": "Disposable test issuer; no production key or private bytes stored",
+  "public_key_b64": "v9OFAq0W8BcMnbDc7HH+vLcXA4qlB7LL/hyaHkfY0gE=",
+  "license": {
+    "payload_b64": "eyJmb3JtYXRfdmVyc2lvbiI6MSwia2V5X2lkIjoiZml4dHVyZS1pc3N1ZXIiLCJwcm9kdWN0IjoiamllbWVpLXdpbmRvd3MiLCJsaWNlbnNlX2lkIjoiZml4dHVyZS1saWNlbnNlIiwic3ViamVjdF9pZCI6ImZpeHR1cmUtYWNjb3VudCIsImRldmljZV9rZXlfaGFzaCI6ImFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWEiLCJpc3N1ZWRfYXQiOiIyMDI2LTEyLTI0VDAwOjAwOjAwWiIsIm5vdF9iZWZvcmUiOiIyMDI2LTEyLTI0VDAwOjAwOjAwWiIsImV4cGlyZXNfYXQiOiIyMDI3LTAzLTI0VDAwOjAwOjAwWiIsInJldmlzaW9uIjoxLCJmZWF0dXJlcyI6WyJpbnZlbnRvcnkiXX0=",
+    "signature_b64": "ZyDSNZTnBXJUmJrCfyFh5/4mPi+tTlDNL1hjHlz8ZFdpIm3pmJwGQAi4T+706rybTxKAvNqLylkWrAoZWDr4Ag=="
+  }
+}

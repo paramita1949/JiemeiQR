@@ -3,10 +3,12 @@ import 'dart:io';
 import 'package:drift/drift.dart';
 import 'package:drift_sqflite/drift_sqflite.dart';
 import 'package:drift/native.dart';
+import 'package:jiemei_secure_backup/jiemei_secure_backup.dart';
 import 'package:path/path.dart' as p;
 import 'package:qrscan_flutter/shared/platform/app_storage_paths.dart';
 
 import 'database_enums.dart';
+import 'security_query_interceptor.dart';
 import 'tables/batches.dart';
 import 'tables/attendance_records.dart';
 import 'tables/attendance_rules.dart';
@@ -393,12 +395,27 @@ class AppDatabase extends _$AppDatabase {
 }
 
 LazyDatabase _openConnection({bool singleInstance = true}) {
+  final session = VaultSession.active;
+  if (session != null) {
+    return LazyDatabase(() async {
+      session.requireUnlocked();
+      return NativeDatabase.opened(session.openDatabase(session.databasePath))
+          .interceptWith(SecurityQueryInterceptor(session));
+    });
+  }
   if (Platform.isAndroid || Platform.isIOS) {
     return LazyDatabase(
-      () async => SqfliteQueryExecutor.inDatabaseFolder(
-        path: 'jiemei.sqlite',
-        singleInstance: singleInstance,
-      ),
+      () async {
+        final directory = await appDocumentsDirectory();
+        if (await File(p.join(directory.path, 'security', 'vault.json'))
+            .exists()) {
+          throw StateError('资料已加密，请先进入软件解锁');
+        }
+        return SqfliteQueryExecutor.inDatabaseFolder(
+          path: 'jiemei.sqlite',
+          singleInstance: singleInstance,
+        );
+      },
     );
   }
   return LazyDatabase(() async {
