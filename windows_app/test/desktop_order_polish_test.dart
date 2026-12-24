@@ -151,4 +151,50 @@ void main() {
       await t.pumpAndSettle();
     });
   }
+  testWidgets('calendar detail leaves stock closed until manually selected',
+      (t) async {
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(db.close);
+    final product = await db.into(db.products).insert(ProductsCompanion.insert(
+        code: '20858', name: '商品', boxesPerBoard: 40, piecesPerBox: 30));
+    final order = await OrderDao(db).createOrder(
+        waybillNo: '1718623',
+        merchantName: '商家',
+        orderDate: DateTime(2026, 8, 21));
+    final batch = await db.into(db.batches).insert(BatchesCompanion.insert(
+        productId: product,
+        actualBatch: 'FBBZZEZ',
+        dateBatch: '2029.2.1',
+        initialBoxes: 100,
+        boxesPerBoard: 40));
+    await OrderDao(db).addOrderItem(
+        orderId: order,
+        productId: product,
+        batchId: batch,
+        boxes: 1,
+        boxesPerBoard: 40,
+        piecesPerBox: 30);
+    await t.pumpWidget(MaterialApp(
+        home: Scaffold(
+            body: DesktopOrderDetail(
+                database: db,
+                orderId: order,
+                autoSelectFirstBatch: false,
+                onFinished: (_) {}))));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('desktop-stock-panel')), findsNothing);
+    final cell = find
+        .descendant(
+            of: find.byType(DesktopLineTable), matching: find.text('20858'))
+        .first;
+    await t.tap(cell);
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('desktop-stock-panel')), findsOneWidget);
+    await t.tap(find.byTooltip('收起详情'));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('desktop-stock-panel')), findsNothing);
+    expect(t.takeException(), isNull);
+    print(
+        'CALENDAR_STOCK=closed_by_default; manual_open=true; manual_close=true');
+  });
 }

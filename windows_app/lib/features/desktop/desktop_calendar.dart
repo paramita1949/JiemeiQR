@@ -734,6 +734,7 @@ class _DesktopOutboundCalendarState extends State<DesktopOutboundCalendar> {
                                           task: widget.task,
                                           orderId: selected,
                                           onOpenBatch: widget.onOpenBatch,
+                                          autoSelectFirstBatch: false,
                                           onFinished: (_) => setState(_load))),
                               ]);
                             })),

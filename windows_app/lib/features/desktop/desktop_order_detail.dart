@@ -35,12 +35,17 @@ class DesktopOrderDetail extends StatefulWidget {
       required this.orderId,
       required this.onFinished,
       this.onOpenBatch,
-      this.task});
+      this.task,
+      this.autoSelectFirstBatch = true});
   final DesktopTaskContext? task;
   final ValueChanged<int>? onOpenBatch;
   final AppDatabase database;
   final int orderId;
   final ValueChanged<bool> onFinished;
+
+  /// Order workspaces keep the historical first-line convenience selection.
+  /// Calendar drill-downs intentionally start with the stock panel closed.
+  final bool autoSelectFirstBatch;
   @override
   State<DesktopOrderDetail> createState() => _DesktopOrderDetailState();
 }
@@ -111,23 +116,6 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
     }
   }
 
-  Future<void> _printLabels(OrderDetail detail) async {
-    if (_busy) return;
-    setState(() {
-      _busy = true;
-      _error = null;
-      _notice = null;
-    });
-    try {
-      final message = await DesktopLabelServices().printOrder(detail);
-      if (mounted) setState(() => _notice = message);
-    } catch (e) {
-      if (mounted) setState(() => _error = '打印失败：$e');
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
   Future<void> _run(Future<void> Function() action,
       {bool refresh = true, String? success}) async {
     if (_busy) return;
@@ -182,7 +170,8 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
         final (detail, stocks) = s.data!;
         // Preserve a valid manual selection; otherwise default to the first
         // visible order item (including after a selected item is removed).
-        if (!detail.lines.any((line) => line.batch.id == _batchId)) {
+        if (widget.autoSelectFirstBatch &&
+            !detail.lines.any((line) => line.batch.id == _batchId)) {
           _batchId = detail.lines.firstOrNull?.batch.id;
         }
         if (_addingItem || _editingItemId != null) {
@@ -447,19 +436,10 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
                                           tooltip: '打印订单标签',
                                           onPressed: _busy
                                               ? null
-                                              : () => _printLabels(d),
-                                          icon: const Icon(Icons.print_outlined,
-                                              size: 20)),
-                                      IconButton(
-                                          key: const ValueKey(
-                                              'desktop-order-label-properties'),
-                                          tooltip: '标签属性设置',
-                                          onPressed: _busy
-                                              ? null
                                               : () => showDesktopOrderLabels(
                                                   context, d),
-                                          icon:
-                                              const Icon(Icons.tune, size: 20)),
+                                          icon: const Icon(Icons.print_outlined,
+                                              size: 20)),
                                       IconButton(
                                           tooltip: '扫码定位产品',
                                           onPressed: _busy ? null : _scanLine,
