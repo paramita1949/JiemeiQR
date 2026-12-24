@@ -12,6 +12,7 @@
 // rendering and input handling
 class Win32Window {
  public:
+  static constexpr wchar_t kClassName[] = L"Booyong.JIEMEI.MainWindow";
   struct Point {
     unsigned int x;
     unsigned int y;

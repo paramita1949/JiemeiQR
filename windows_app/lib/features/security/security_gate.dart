@@ -171,7 +171,11 @@ class _SecurityGateState extends State<SecurityGate>
           generation != session.generation ||
           operation != _operation ||
           !identical(session, widget.session) ||
+          !session.configured ||
           session.isUnlocked ||
+          _busy ||
+          _recovering ||
+          _shielded ||
           _password.text.isNotEmpty ||
           password == null ||
           password.isEmpty) {
@@ -179,18 +183,9 @@ class _SecurityGateState extends State<SecurityGate>
       }
       _password.text = password;
       _rememberPassword = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted ||
-            generation != session.generation ||
-            operation != _operation ||
-            !identical(session, widget.session) ||
-            !session.configured ||
-            session.isUnlocked ||
-            _busy) {
-          return;
-        }
-        unawaited(_submit(_authorizationReason));
-      });
+      // Startup credentials do not depend on whether a frame mounted the form.
+      // Use the same authorization and vault authentication as the login button.
+      await _submit(_authorizationReason, automatic: true);
     } catch (_) {
       // A stale or unreadable DPAPI entry must leave the normal login form usable.
     } finally {
@@ -253,8 +248,10 @@ class _SecurityGateState extends State<SecurityGate>
   }
 
   Future<void> _run(Future<void> Function() action,
-      {bool setup = false}) async {
-    if (_busy || !_foreground || !(_form.currentState?.validate() ?? false)) {
+      {bool setup = false, bool automatic = false}) async {
+    if (_busy ||
+        !_foreground ||
+        (!automatic && !(_form.currentState?.validate() ?? false))) {
       return;
     }
     final session = widget.session;
@@ -271,7 +268,7 @@ class _SecurityGateState extends State<SecurityGate>
       if (!mounted || operation != _operation) return;
       _error = session.error;
       if (session.isUnlocked && _error == null) {
-        if (widget.windows && widget.saveSavedPassword != null) {
+        if (!automatic && widget.windows && widget.saveSavedPassword != null) {
           try {
             await widget
                 .saveSavedPassword!(_rememberPassword ? _password.text : null);
@@ -319,7 +316,7 @@ class _SecurityGateState extends State<SecurityGate>
     }
   }
 
-  Future<void> _submit(String? authorizationAtBuild) {
+  Future<void> _submit(String? authorizationAtBuild, {bool automatic = false}) {
     if (authorizationAtBuild != _authorizationReason) return Future.value();
     final session = widget.session;
     final generation = session.generation;
@@ -328,6 +325,10 @@ class _SecurityGateState extends State<SecurityGate>
     final password = _password.text;
     final recovery = _recovery.text.trim();
     final recovering = _recovering;
+    if (automatic &&
+        (firstSetup || recovering || account.isEmpty || password.isEmpty)) {
+      return Future.value();
+    }
     return _run(() async {
       if (widget.windows && (firstSetup || _authorizationReason != null)) {
         final acquire = widget.acquireLicense;
@@ -348,7 +349,7 @@ class _SecurityGateState extends State<SecurityGate>
       } else {
         await session.unlock(password);
       }
-    }, setup: firstSetup);
+    }, setup: firstSetup, automatic: automatic);
   }
 
   Future<void> _copyLocalRecoveryCode() async {

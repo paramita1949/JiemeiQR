@@ -15,6 +15,7 @@ class SecurityWindowBridge {
   SecurityWindowBridge(HWND window, HWND view, flutter::BinaryMessenger* messenger);
   ~SecurityWindowBridge();
   std::optional<LRESULT> HandleMessage(UINT message, WPARAM wparam, LPARAM lparam);
+  void Show();
 
  private:
   using Value = flutter::EncodableValue;
@@ -24,7 +25,6 @@ class SecurityWindowBridge {
   Value Status() const;
   bool AddTray();
   void RemoveTray();
-  void Show();
   bool HideToTray();
   void TrayMenu();
   void RequestLock(Action action, const char* reason,

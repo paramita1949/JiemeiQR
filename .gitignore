@@ -42,6 +42,8 @@ windows_app/flutter_*.log
 windows_app/coverage/
 windows_app/.flutter-plugins
 windows_app/.flutter-plugins-dependencies
+windows_app/.flutter
+windows_app/.flutter_tool_state
 
 # Shared security code and offline issuer; never upload native build caches.
 !packages/

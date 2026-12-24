@@ -4,8 +4,9 @@
 
 #include "flutter/generated_plugin_registrant.h"
 
-FlutterWindow::FlutterWindow(const flutter::DartProject& project)
-    : project_(project) {}
+FlutterWindow::FlutterWindow(const flutter::DartProject& project,
+                             UINT activate_message)
+    : project_(project), activate_message_(activate_message) {}
 
 FlutterWindow::~FlutterWindow() {}
 
@@ -36,6 +37,8 @@ bool FlutterWindow::OnCreate() {
     // Consume any launcher-supplied first-show mode without a normal-size flash.
     ::ShowWindow(GetHandle(), SW_HIDE);
     ::ShowWindow(GetHandle(), SW_SHOWMAXIMIZED);
+    first_frame_shown_ = true;
+    if (activate_on_first_frame_) ::SetForegroundWindow(GetHandle());
   });
 
   // Flutter can complete the first frame before the "show window" callback is
@@ -59,6 +62,15 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  if (message == activate_message_) {
+    // Restore only the native window. A locked Flutter session stays locked.
+    if (!first_frame_shown_) {
+      activate_on_first_frame_ = true;
+    } else if (security_bridge_) {
+      security_bridge_->Show();
+    }
+    return 0;
+  }
   // Security events cannot be swallowed by a plugin's window procedure.
   if (security_bridge_) {
     const auto result = security_bridge_->HandleMessage(message, wparam, lparam);

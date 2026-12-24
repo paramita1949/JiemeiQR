@@ -255,15 +255,33 @@ void main() {
       (tester) async {
     final session = GateSession();
     addTearDown(session.events.close);
-    String? persisted;
+    final writes = <String?>[];
     await mountGate(tester, session,
         loadSavedPassword: () async => 'correct-password',
-        saveSavedPassword: (value) async => persisted = value);
+        saveSavedPassword: (value) async => writes.add(value));
     await tester.pumpAndSettle();
     expect(session.unlockCalls, 1);
     expect(session.isUnlocked, isTrue);
-    expect(persisted, 'correct-password');
+    expect(writes, isEmpty,
+        reason: 'Auto-login must not rewrite the saved password');
     expect(find.text('BUSINESS-FIXTURE'), findsOneWidget);
+  });
+
+  testWidgets(
+      'late saved password never replaces manual entry or unlocks after recovery starts',
+      (tester) async {
+    final session = GateSession();
+    addTearDown(session.events.close);
+    final pending = Completer<String?>();
+    await mountGate(tester, session, loadSavedPassword: () => pending.future);
+    await tester.tap(find.text('忘记密码？'));
+    await tester.pumpAndSettle();
+    pending.complete('correct-password');
+    await tester.pumpAndSettle();
+    expect(session.unlockCalls, 0);
+    expect(session.recoverCalls, 0);
+    expect(
+        tester.widget<TextFormField>(field('新密码')).controller!.text, isEmpty);
   });
 
   testWidgets('authorization errors retain the normal local login fields',
