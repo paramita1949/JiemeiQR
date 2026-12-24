@@ -1,39 +1,35 @@
 ---
 name: jiemei-release
-description: Own QRSCAN updates through verified push, cloud build, publication and failure-repair retries.
+description: Verify QRSCAN updates through the exact-commit cloud build; stop at successful compilation without requiring download links.
 ---
 
-# JIEMEI release completion loop
+# JIEMEI update workflow
 
 ## Identity and preparation
-- Source/Actions: paramita1949/QRJJMM; customer release destination: Booyong/JIEMEI. Both local origin URLs must use QRJJMM, not old JiemeiQR.
-- Windows workflow: JIEMEI Windows CI; tag: windows-vVERSION. Android workflow: JIEMEI Android CI & Release; tag: the auto-vVERSION-rRUN emitted by the exact run.
-- Record intended SHA, affected platforms, versions, expected workflows and tags/assets. Verify relevant source with the complete applicable CI test set and analyzer. Inspect exact staged files; preserve unrelated work and exclude runtime logs.
-- Android discovery must select APK-bearing releases in the shared destination, not unfiltered releases/latest.
+- Source/Actions: paramita1949/QRJJMM. Both origin URLs must use QRJJMM. Existing workflows publish to Booyong/JIEMEI; do not change their publication behavior for this simplified reporting rule.
+- Record intended SHA, affected platforms and versions. Follow AGENTS.md version/changelog/customer-note rules, verify relevant source, inspect staged files, preserve unrelated work and exclude runtime logs.
+
+## Completion boundary
+- Stop once the exact-commit native build succeeds for every affected platform, with its required dependency, analysis and test stages successful.
+- Windows: JIEMEI Windows CI / Windows release build. Android: JIEMEI Android CI & Release / Build release APK. Match both workflow and headSha; another commit's success is not evidence.
+- Do not wait for packaging, publication, update-channel checks or the overall workflow to finish after successful compilation. Do not query release assets, obtain download addresses or make HTTP download checks unless the user explicitly requests publication/download verification.
+- Report version, exact commit, Actions link and “云端编译成功”. Do not claim “已发布” or “可下载安装” without separate observed evidence. If a later publication stage fails, distinguish it from the successful build; publication is not this task's completion gate.
 
 ## Required sequence
-1. Push only main, read remote main back and require the intended SHA. A successful push is intermediate, never application-update completion. Diagnose network failures and retry. A Git API fallback must preserve identical tested tree/commit SHA, verify unchanged parent, update main without force and read final SHA back.
-2. Find all affected platform runs by exact headSha and workflow name. Wait for dependency installation, analysis, tests, native build, packaging and publication. Never use another commit's successful run. Queued, running, missing, cancelled or skipped required stages remain incomplete. Correlate replacement runs to their actual commits.
-3. If expected runs are missing, inspect triggers, paths and permissions and safely dispatch the intended workflow/ref if needed. Do not invent a compilation result.
-4. On failure, immediately save failed logs, identify the first actionable error and literal source/test site, reproduce where feasible, apply the smallest justified fix and rerun the failed command plus the applicable complete CI test set. Do not skip tests, remove requested features or weaken valid assertions.
-5. Commit verified corrections, follow version/changelog rules, push again and bind the new SHA/run. Repeat until all required stages succeed. Never end with “pushed; wait/check CI yourself” or hand a known failure back without attempting diagnosis and repair.
-6. Read destination publication back: expected platform/version tag, non-draft release, correct package name/type, uploaded nonzero-size asset and valid download URL. Verify Windows update-channel publication when used. Workflow success alone is insufficient.
-7. Only then report application-update completion with version, exact commit, successful Actions link and customer release/download link. Distinguish push, cloud compilation and publication. Keep exact commands, stdout/stderr, exit statuses, hashes, failures and retries local in artifacts.
-8. Do not clean Releases, tags or Actions history in either repository or restore actions:write for historical cleanup. Preserve diagnostics.
-9. If cancellation, missing credentials, external permissions or an unresolvable external outage blocks progress, state the exact blocker and last verified state, request necessary intervention and leave completion pending. Never invent success or claim unattended monitoring after ending a turn.
-10. Documentation/process-only pushes require remote SHA confirmation, not an application version bump or unnecessary build. Explicitly report when platform workflows were not triggered; do not claim a new compilation/publication.
+1. Push only main and read remote main back to confirm the intended SHA. Push alone is not compilation success. Retry network errors; any Git API fallback must preserve the tested commit and parent and update main without force.
+2. Find each affected platform's exact-SHA workflow and inspect its steps until the compilation boundary above is reached. Missing, queued, running, cancelled or skipped required pre-build/build stages remain incomplete. If a run is missing, inspect triggers/paths/permissions and safely dispatch the intended ref when needed.
+3. On dependency, analysis, test or compilation failure, save failed logs, identify the owning source/test, reproduce where feasible and apply the smallest justified fix. Rerun the failing command and applicable CI checks; do not skip tests or weaken valid assertions. Commit verified corrections, push and bind the new SHA/run.
+4. Return as soon as the compilation boundary is met. Keep commands, literal outputs, statuses and failure/retry evidence local; no customer download link is required.
 
 ## Concrete commands
 - Local SHA: git rev-parse HEAD.
 - Remote SHA: gh api repos/paramita1949/QRJJMM/git/ref/heads/main --jq .object.sha.
 - Inventory: gh run list --repo paramita1949/QRJJMM --json databaseId,headSha,workflowName,status,conclusion,url. Match exact SHA plus expected platform.
-- Wait: gh run watch RUN_ID --repo paramita1949/QRJJMM --exit-status.
-- Final status: gh run view RUN_ID --repo paramita1949/QRJJMM --json status,conclusion,jobs,url. A CLI/network error is not proof of compilation failure.
+- Poll build steps: gh run view RUN_ID --repo paramita1949/QRJJMM --json headSha,status,conclusion,jobs,url. Inspect the required steps, not just the whole-run status; gh run watch waits for downstream publication and is not required. A CLI/network error is not proof of compilation failure.
 - Failure logs: gh run view RUN_ID --repo paramita1949/QRJJMM --log-failed. Read the owning test/source and actual workflow command before edits.
-- Windows release: gh release view windows-vVERSION --repo Booyong/JIEMEI --json tagName,isDraft,assets,url,body. Android readback uses its exact run's tag, not shared latest.
 
-## Credentials and notes
-- JIEMEI_RELEASE_TOKEN needs contents:write on Booyong/JIEMEI. Never print/store tokens in source or artifacts. Use only publishing permissions actually required.
-- Publication/update-channel failures must fail the workflow and leave the update incomplete.
-- Customer release notes are brief Chinese benefits generated by tool/customer_release_notes.py from RELEASE_NOTES.md. Do not publish engineering logs, test counts or hashes.
-- No local APK builds unless explicitly requested. Metadata-only steps do not repeat already-passed Flutter tests/analysis.
+## Limits
+- Documentation/process-only changes require remote SHA confirmation, not a version bump or unnecessary build. State when no platform workflow was triggered; do not claim a new compilation. Metadata-only steps do not repeat already-passed Flutter tests/analysis.
+- No local APK build unless explicitly requested. Never print/store tokens. Keep customer notes brief and Chinese via tool/customer_release_notes.py; no engineering logs in customer notes.
+- Preserve Releases, tags, Actions history and failure evidence; never restore actions:write for historical cleanup.
+- If required pre-build/build work is blocked by cancellation, credentials, permissions or an unresolvable external outage, report the exact blocker and last verified state. Do not invent success or claim unattended monitoring after ending a turn.
