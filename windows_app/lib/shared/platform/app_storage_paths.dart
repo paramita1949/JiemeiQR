@@ -34,7 +34,7 @@ bool _knownLegacyBackup(String folder, String name) => switch (folder) {
 
 final _windowsDirectories = <String, Future<Directory>>{};
 
-/// Android retains its path_provider directory; Windows owns Documents/JiemeiQR.
+/// Android retains its path_provider directory; the experiment owns Documents/JiemeiQR-NoAuth.
 /// Existing injected persistence providers bypass this default as before.
 Future<Directory> appDocumentsDirectory() async {
   if (isWindowsDesktop) {
@@ -50,9 +50,8 @@ Future<Directory> appDocumentsDirectory() async {
   if (!isWindowsDesktop) return documents;
   return _windowsDirectories.putIfAbsent(documents.path, () async {
     try {
-      final target = Directory(p.join(documents.path, 'JiemeiQR'));
+      final target = Directory(p.join(documents.path, 'JiemeiQR-NoAuth'));
       await target.create(recursive: true);
-      await _migrateKnownFiles(documents, target);
       return target;
     } catch (_) {
       _windowsDirectories.remove(documents.path);
@@ -125,42 +124,6 @@ Future<List<File>> managedLegacySecurityFiles() async {
   return files;
 }
 
-// Never move arbitrary user Documents, transient transfers or symbolic links.
-// Keep the legacy copies for recovery; run with any old app process closed.
-Future<void> _migrateKnownFiles(Directory source, Directory target) async {
-  // Activated vaults own migration; never reintroduce legacy plaintext.
-  if (await File(p.join(target.path, 'security', 'vault.json')).exists()) {
-    return;
-  }
-  await migrateLegacyDatabase(File(p.join(source.path, 'jiemei.sqlite')),
-      File(p.join(target.path, 'jiemei.sqlite')));
-  for (final name in _legacyRootFiles) {
-    await _copyAbsent(
-        File(p.join(source.path, name)), File(p.join(target.path, name)));
-  }
-  for (final folder in ['backups', 'cloud_backups', 'attendance_backups']) {
-    final old = Directory(p.join(source.path, folder));
-    if (await FileSystemEntity.type(old.path, followLinks: false) !=
-        FileSystemEntityType.directory) {
-      continue;
-    }
-    await for (final entity in old.list(followLinks: false)) {
-      if (entity is! File) continue;
-      final name = p.basename(entity.path);
-      final known = _knownLegacyBackup(folder, name);
-      if (!known) continue;
-      await _copyAbsent(entity, File(p.join(target.path, folder, name)));
-    }
-  }
-  // These preferences formerly lived under path_provider's support directory.
-  // Only these exact names migrate, and the isolated override never reaches here.
-  final support = await getApplicationSupportDirectory();
-  for (final name in _legacySupportFiles) {
-    await _copyAbsent(
-        File(p.join(support.path, name)), File(p.join(target.path, name)));
-  }
-}
-
 /// SQLite reads a consistent snapshot, including committed WAL contents. Never
 /// copy WAL/SHM/journal files or open the source as a new writable database.
 @visibleForTesting
@@ -224,38 +187,5 @@ Future<void> migrateLegacyDatabase(File source, File target) async {
         await lock.delete();
       }
     }
-  }
-}
-
-Future<void> _copyAbsent(File source, File target) async {
-  if (await FileSystemEntity.type(source.path, followLinks: false) !=
-      FileSystemEntityType.file) {
-    return;
-  }
-  if (await FileSystemEntity.type(target.path, followLinks: false) !=
-      FileSystemEntityType.notFound) {
-    return;
-  }
-  await target.parent.create(recursive: true);
-  try {
-    // Exclusive creation also protects against concurrent startup/isolate copies.
-    await target.create(exclusive: true);
-  } on FileSystemException {
-    if (await FileSystemEntity.type(target.path, followLinks: false) !=
-        FileSystemEntityType.notFound) {
-      return;
-    }
-    rethrow;
-  }
-  try {
-    final sink = target.openWrite();
-    try {
-      await sink.addStream(source.openRead());
-    } finally {
-      await sink.close();
-    }
-  } catch (_) {
-    await target.delete(); // Only our incomplete, exclusively-created copy.
-    rethrow;
   }
 }

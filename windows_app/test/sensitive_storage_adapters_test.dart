@@ -246,7 +246,7 @@ void main() {
     expect(await source.exists(), isTrue);
   });
 
-  test('vault marker blocks old plaintext copies before support resolution',
+  test('experiment directory never migrates production or legacy documents',
       () async {
     final paths = _Paths(temporary);
     PathProviderPlatform.instance = paths;
@@ -260,7 +260,8 @@ void main() {
     await search.parent.create(recursive: true);
     await search.writeAsString('legacy-search');
     await session.lock();
-    expect((await appDocumentsDirectory()).path, root.path);
+    expect((await appDocumentsDirectory()).path,
+        p.join(temporary.path, 'JiemeiQR-NoAuth'));
     expect(paths.supportReads, 0);
     expect(
         await File(p.join(root.path, 'ai_ocr_config.json')).exists(), isFalse);

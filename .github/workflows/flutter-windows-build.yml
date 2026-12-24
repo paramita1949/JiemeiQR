@@ -82,7 +82,7 @@ jobs:
           test/desktop_date_range_endpoint_test.dart
           test/desktop_print_direct_test.dart test/desktop_print_transaction_test.dart
       - name: Integrated security regressions
-        run: flutter test --dart-define=JIEMEI_BACKUP_DISTRIBUTION_KEY=00000000000000000000000000000001 test/security_gate_test.dart test/secure_transfer_integration_test.dart test/sensitive_storage_adapters_test.dart test/license_controller_test.dart test/cloud_download_isolation_test.dart
+        run: flutter test --dart-define=JIEMEI_BACKUP_DISTRIBUTION_KEY=00000000000000000000000000000001 test/desktop_no_auth_test.dart test/secure_transfer_integration_test.dart test/sensitive_storage_adapters_test.dart test/cloud_download_isolation_test.dart
       - name: Version carry tests
         run: python ../tool/test_version_carry.py
       - name: Windows release build
