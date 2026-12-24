@@ -800,31 +800,43 @@ class CloudBackupService {
     required String accountKey,
     required String jsonText,
   }) async {
+    final data = jsonDecode(jsonText);
+    if (data is! Map<String, dynamic> ||
+        data['type'] != 'attendance-backup' ||
+        data['accountKey'] != accountKey.trim().toLowerCase() ||
+        data['records'] is! List ||
+        (data['records'] as List).isEmpty) {
+      throw StateError('没有可上传的签到记录或账号不一致，云端备份未改动');
+    }
     final documentsDir = await _documentsDirectory();
     final cloudDir = Directory(p.join(documentsDir.path, 'cloud_backups'));
     await cloudDir.create(recursive: true);
-    final file = File(
-      p.join(
-        cloudDir.path,
-        'attendance-${_safeAccountPath(accountKey)}-${_fileStamp((nowProvider ?? DateTime.now)())}.json',
-      ),
-    );
-    final vault = VaultSession.active;
-    final generation = vault?.generation;
-    _checkVault(vault, generation);
-    final payload = Uint8List.fromList(utf8.encode(jsonText));
-    if (vault == null) throw StateError('备份加密服务尚未初始化');
-    final bytes = await AppBackupCodec(vault.crypto).encode(payload);
-    _checkVault(vault, generation);
-    await file.writeAsBytes(bytes, flush: true);
-    await _withFreshSession(
-      session,
-      (freshSession) => api.uploadPackage(
-        session: freshSession,
-        packageFile: file,
-        objectPath: attendanceObjectPath(accountKey),
-      ),
-    );
+    final staging = await cloudDir.createTemp('attendance-upload-');
+    final file = File(p.join(staging.path, 'attendance.json'));
+    try {
+      final vault = VaultSession.active;
+      final generation = vault?.generation;
+      _checkVault(vault, generation);
+      final payload = Uint8List.fromList(utf8.encode(jsonText));
+      if (vault == null) throw StateError('备份加密服务尚未初始化');
+      final bytes = await AppBackupCodec(vault.crypto).encode(payload);
+      _checkVault(vault, generation);
+      await file.writeAsBytes(bytes, flush: true);
+      await _withFreshSession(
+        session,
+        (freshSession) => api.uploadPackage(
+          session: freshSession,
+          packageFile: file,
+          objectPath: attendanceObjectPath(accountKey),
+        ),
+      );
+    } finally {
+      try {
+        await staging.delete(recursive: true);
+      } on FileSystemException {
+        // Cleanup must not turn an accepted upload into a failed backup.
+      }
+    }
   }
 
   Future<List<CloudManagedAccount>> listAccounts({

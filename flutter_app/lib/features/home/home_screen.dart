@@ -285,6 +285,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         ),
         onRefresh: () => unawaited(_refreshStats()),
       );
+      unawaited(_runCloudAutoBackupCheck());
       return;
     }
   }
@@ -373,6 +374,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     try {
       final result =
           await CloudAutoBackupService(database: _database).runIfDue();
+      for (final error in result.errors) {
+        DebugEventLog.add('CLOUD_AUTO_BACKUP', 'pending retry: $error');
+      }
       if (!result.ran) {
         return;
       }

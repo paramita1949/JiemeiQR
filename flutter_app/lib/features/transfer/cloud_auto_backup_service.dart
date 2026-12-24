@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
+import 'package:jiemei_secure_backup/jiemei_secure_backup.dart';
 import 'package:path/path.dart' as p;
 import 'package:qrscan_flutter/shared/platform/app_storage_paths.dart';
 import 'package:qrscan_flutter/data/app_database.dart';
@@ -34,7 +36,7 @@ class CloudAutoBackupService {
 
   static const _settingsFileName = 'cloud_auto_backup_state.json';
 
-  /// 距上次成功上传满该间隔后才会再次自动上传，与本地自动备份保持一致。
+  /// 库存及未变化的签到每天备份；签到变化不受该间隔限制。
   static const Duration autoBackupInterval = Duration(hours: 24);
 
   Future<CloudAutoBackupResult> runIfDue() async {
@@ -42,11 +44,6 @@ class CloudAutoBackupService {
     final state = await _readState();
 
     final businessDue = _isDue(state.lastBusinessRunAt, now);
-    final attendanceDue = _isDue(state.lastAttendanceRunAt, now);
-    if (!businessDue && !attendanceDue) {
-      return const CloudAutoBackupResult.skipped('not_due');
-    }
-
     final cloudService = _cloudBackupService ??
         CloudBackupService(api: SupabaseCloudBackupApi());
     final session = await cloudService.loadSavedSession();
@@ -56,6 +53,8 @@ class CloudAutoBackupService {
 
     var businessUploaded = false;
     var attendanceUploaded = false;
+    String? attendanceAccountKey;
+    String? attendanceFingerprint;
     final errors = <String>[];
 
     if (session.canUpload && businessDue) {
@@ -76,22 +75,39 @@ class CloudAutoBackupService {
       }
     }
 
-    if (attendanceDue) {
-      try {
-        final accountKey = await (_attendanceAccountResolver ??
-                const AttendanceAccountResolver())
-            .resolve();
-        final dao = AttendanceDao(database, accountKey: accountKey);
-        final jsonText = await dao.exportAttendanceJson();
+    try {
+      // Bind the exported rows and remote path to this exact cloud session.
+      final accountKey = _attendanceAccountResolver == null
+          ? AttendanceAccountResolver.normalize(session.email)
+          : await _attendanceAccountResolver.resolve();
+      if (accountKey != AttendanceAccountResolver.normalize(session.email) ||
+          accountKey == AttendanceAccountResolver.localAccountKey) {
+        throw StateError('签到账号与云账号不一致，未上传');
+      }
+      final dao = AttendanceDao(database, accountKey: accountKey);
+      final jsonText = await dao.exportAttendanceJson();
+      final snapshot = jsonDecode(jsonText) as Map<String, dynamic>;
+      // Export time changes on every check and is not a business change.
+      snapshot.remove('exportedAt');
+      final fingerprint =
+          sha256.convert(utf8.encode(jsonEncode(snapshot))).toString();
+      final attendanceDue = state.lastAttendanceAccountKey != accountKey ||
+          state.lastAttendanceFingerprint != fingerprint ||
+          _isDue(state.lastAttendanceRunAt, now);
+      // A fresh install, failed restore or cleared account must not replace
+      // its only remote attendance backup with an empty snapshot.
+      if ((snapshot['records'] as List).isNotEmpty && attendanceDue) {
         await cloudService.uploadAttendanceBackup(
           session: session,
           accountKey: accountKey,
           jsonText: jsonText,
         );
         attendanceUploaded = true;
-      } catch (error) {
-        errors.add('attendance: $error');
+        attendanceAccountKey = accountKey;
+        attendanceFingerprint = fingerprint;
       }
+    } catch (error) {
+      errors.add('attendance: $error');
     }
 
     if (businessUploaded || attendanceUploaded) {
@@ -100,6 +116,10 @@ class CloudAutoBackupService {
           lastBusinessRunAt: businessUploaded ? now : state.lastBusinessRunAt,
           lastAttendanceRunAt:
               attendanceUploaded ? now : state.lastAttendanceRunAt,
+          lastAttendanceAccountKey:
+              attendanceAccountKey ?? state.lastAttendanceAccountKey,
+          lastAttendanceFingerprint:
+              attendanceFingerprint ?? state.lastAttendanceFingerprint,
         ),
       );
     }
@@ -125,11 +145,15 @@ class CloudAutoBackupService {
       return const _CloudAutoBackupState();
     }
     try {
-      final decoded = jsonDecode(await file.readAsString());
+      final decoded = jsonDecode(await SecurityFiles.readText(file) ?? '');
       if (decoded is Map<String, dynamic>) {
         return _CloudAutoBackupState(
           lastBusinessRunAt: _parseDate(decoded['lastBusinessRunAt']),
           lastAttendanceRunAt: _parseDate(decoded['lastAttendanceRunAt']),
+          lastAttendanceAccountKey:
+              decoded['lastAttendanceAccountKey'] as String?,
+          lastAttendanceFingerprint:
+              decoded['lastAttendanceFingerprint'] as String?,
         );
       }
     } catch (_) {}
@@ -139,15 +163,18 @@ class CloudAutoBackupService {
   Future<void> _writeState(_CloudAutoBackupState state) async {
     final file = await _settingsFile();
     await file.parent.create(recursive: true);
-    await file.writeAsString(jsonEncode({
-      'lastBusinessRunAt': state.lastBusinessRunAt?.toIso8601String(),
-      'lastAttendanceRunAt': state.lastAttendanceRunAt?.toIso8601String(),
-    }));
+    await SecurityFiles.writeText(
+        file,
+        jsonEncode({
+          'lastBusinessRunAt': state.lastBusinessRunAt?.toIso8601String(),
+          'lastAttendanceRunAt': state.lastAttendanceRunAt?.toIso8601String(),
+          'lastAttendanceAccountKey': state.lastAttendanceAccountKey,
+          'lastAttendanceFingerprint': state.lastAttendanceFingerprint,
+        }));
   }
 
   Future<File> _settingsFile() async {
-    final docs = await (_documentsDirectoryProvider ??
-        appDocumentsDirectory)();
+    final docs = await (_documentsDirectoryProvider ?? appDocumentsDirectory)();
     return File(p.join(docs.path, _settingsFileName));
   }
 
@@ -183,8 +210,12 @@ class _CloudAutoBackupState {
   const _CloudAutoBackupState({
     this.lastBusinessRunAt,
     this.lastAttendanceRunAt,
+    this.lastAttendanceAccountKey,
+    this.lastAttendanceFingerprint,
   });
 
   final DateTime? lastBusinessRunAt;
   final DateTime? lastAttendanceRunAt;
+  final String? lastAttendanceAccountKey;
+  final String? lastAttendanceFingerprint;
 }

@@ -12,11 +12,13 @@ import 'package:qrscan_flutter/data/daos/attendance_dao.dart';
 import 'package:qrscan_flutter/features/security/mobile_backup_session.dart';
 import 'package:qrscan_flutter/features/security/security_runtime.dart';
 import 'package:qrscan_flutter/features/transfer/cloud_backup_service.dart';
+import 'package:qrscan_flutter/features/transfer/cloud_auto_backup_service.dart';
 
 class _AttendanceCloud implements CloudBackupApi {
   List<int> bytes = [];
   String? downloadedPath;
   int uploads = 0;
+  bool failUpload = false;
 
   @override
   Future<List<int>> downloadPackage({
@@ -33,12 +35,27 @@ class _AttendanceCloud implements CloudBackupApi {
     required File packageFile,
     String? objectPath,
   }) async {
+    if (failUpload) {
+      throw const CloudBackupRequestException(
+          statusCode: 503, message: 'fixture offline');
+    }
     uploads++;
     bytes = await packageFile.readAsBytes();
   }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _SavedAttendanceCloud extends CloudBackupService {
+  _SavedAttendanceCloud(
+      {required super.api, required super.documentsDirectoryProvider});
+  @override
+  Future<CloudBackupSession?> loadSavedSession() async =>
+      const CloudBackupSession(
+          email: 'attendance-fixture',
+          role: CloudBackupRole.viewer,
+          accessToken: 'fixture');
 }
 
 void main() {
@@ -109,6 +126,62 @@ void main() {
         session: cloudLogin, accountKey: account);
     await dao.importAttendanceJson(text, overwrite: true);
   }
+
+  test(
+      'automatic encrypted attendance and saved state survive a new service instance',
+      () async {
+    final saved = _SavedAttendanceCloud(
+        api: api, documentsDirectoryProvider: () async => root);
+    CloudAutoBackupService auto() => CloudAutoBackupService(
+        database: db,
+        cloudBackupService: saved,
+        documentsDirectoryProvider: () async => root,
+        nowProvider: () => DateTime(2026, 12, 24));
+    expect((await auto().runIfDue()).attendanceUploaded, isTrue);
+    expect(PortableBackup.isBuiltInEnvelope(api.bytes), isTrue);
+    final state = jsonDecode((await SecurityFiles.readText(
+        File(p.join(root.path, 'cloud_auto_backup_state.json'))))!) as Map;
+    expect(state['lastAttendanceAccountKey'], account);
+    expect(state['lastAttendanceFingerprint'], isNotEmpty);
+    expect((await auto().runIfDue()).attendanceUploaded, isFalse);
+    expect(api.uploads, 1);
+    await restore();
+    expect((await db.select(db.attendanceRecords).get()).single.day, localDate);
+  });
+
+  test('empty or mismatched upload cannot replace the remote backup', () async {
+    api.bytes = utf8.encode(backup);
+    final originalRemote = List<int>.of(api.bytes);
+    await dao.clearCurrentAccountAttendance();
+    await expectLater(
+        cloud.uploadAttendanceBackup(
+            session: cloudLogin,
+            accountKey: account,
+            jsonText: await dao.exportAttendanceJson()),
+        throwsStateError);
+    await expectLater(
+        cloud.uploadAttendanceBackup(
+            session: cloudLogin, accountKey: 'other-fixture', jsonText: backup),
+        throwsStateError);
+    expect(api.bytes, originalRemote);
+    expect(api.uploads, 0);
+  });
+
+  test('attendance upload staging is removed on success and network failure',
+      () async {
+    await cloud.uploadAttendanceBackup(
+        session: cloudLogin, accountKey: account, jsonText: backup);
+    final remote = List<int>.of(api.bytes);
+    api.failUpload = true;
+    await expectLater(
+        cloud.uploadAttendanceBackup(
+            session: cloudLogin, accountKey: account, jsonText: backup),
+        throwsA(isA<CloudBackupRequestException>()));
+    expect(await Directory(p.join(root.path, 'cloud_backups')).list().toList(),
+        isEmpty);
+    expect(api.bytes, remote);
+    expect(api.uploads, 1);
+  });
 
   test(
       'old encrypted cloud attendance restores with the key retained by this phone',

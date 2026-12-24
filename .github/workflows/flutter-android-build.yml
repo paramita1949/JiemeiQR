@@ -70,6 +70,8 @@ jobs:
         run: flutter test --dart-define=JIEMEI_BACKUP_DISTRIBUTION_KEY=00000000000000000000000000000001 test/mobile_no_login_test.dart test/security_gate_test.dart test/secure_transfer_integration_test.dart test/sensitive_storage_adapters_test.dart test/cloud_download_isolation_test.dart test/attendance_cloud_backup_test.dart
       - name: Android update regression
         run: flutter test test/android_update_release_test.dart
+      - name: Attendance automatic backup regressions
+        run: flutter test test/attendance_auto_backup_test.dart test/cloud_auto_backup_service_test.dart
 
       - name: Configure release signing
         working-directory: .
