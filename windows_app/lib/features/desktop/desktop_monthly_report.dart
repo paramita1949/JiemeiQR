@@ -34,7 +34,33 @@ class _MonthlyOrderHoverState extends State<_MonthlyOrderHover> {
     if (entry == null) {
       entry = OverlayEntry(
           builder: (context) => LayoutBuilder(builder: (context, bounds) {
-                final width = math.min(360.0, bounds.maxWidth - 16);
+                const heading = '订单号 · 商家 · 箱数 · 件数';
+                final labels = widget.sources
+                    .map((source) =>
+                        ('${source.waybill.isEmpty ? "无订单号" : source.waybill} · '
+                                '${source.merchant.isEmpty ? "未填写商家" : source.merchant} · '
+                                '${source.quantity.text}')
+                            .replaceAll(RegExp(r'[\r\n]+'), ' '))
+                    .toList();
+                final style = Theme.of(context).textTheme.bodyMedium;
+                final headingStyle =
+                    style?.copyWith(fontWeight: FontWeight.w600);
+                final painter = TextPainter(
+                  textDirection: Directionality.of(context),
+                  textScaler: MediaQuery.textScalerOf(context),
+                  maxLines: 1,
+                );
+                double measure(String text, TextStyle? textStyle) {
+                  painter.text = TextSpan(text: text, style: textStyle);
+                  painter.layout();
+                  return painter.width;
+                }
+
+                final contentWidth = labels.fold(measure(heading, headingStyle),
+                    (width, label) => math.max(width, measure(label, style)));
+                painter.dispose();
+                final width = math.min(contentWidth.ceilToDouble() + 26,
+                    math.max(0.0, bounds.maxWidth - 16));
                 final maxHeight = math.min(320.0, bounds.maxHeight - 16);
                 final left = (position.dx + 16)
                     .clamp(8.0, math.max(8.0, bounds.maxWidth - width - 8));
@@ -61,18 +87,22 @@ class _MonthlyOrderHoverState extends State<_MonthlyOrderHover> {
                                               crossAxisAlignment:
                                                   CrossAxisAlignment.start,
                                               children: [
-                                                const Text('订单号 · 商家 · 箱数 · 件数',
-                                                    style: TextStyle(
-                                                        fontWeight:
-                                                            FontWeight.w600)),
-                                                for (final source
-                                                    in widget.sources)
+                                                Text(heading,
+                                                    style: headingStyle,
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis),
+                                                for (final label in labels)
                                                   Padding(
                                                       padding:
                                                           const EdgeInsets.only(
-                                                              top: 8),
-                                                      child: Text(
-                                                          '${source.waybill.isEmpty ? "无订单号" : source.waybill}\n${source.merchant.isEmpty ? "未填写商家" : source.merchant} · ${source.quantity.text}')),
+                                                              top: 4),
+                                                      child: Text(label,
+                                                          style: style,
+                                                          maxLines: 1,
+                                                          softWrap: false,
+                                                          overflow: TextOverflow
+                                                              .ellipsis)),
                                               ])))))))
                 ]);
               }));

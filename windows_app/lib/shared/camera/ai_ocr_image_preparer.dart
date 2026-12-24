@@ -55,8 +55,21 @@ class AiOcrImagePreparer {
     }
     // Crypto/file I/O stays on the caller isolate. Only pixels/options cross.
     final sourceBytes = await SecurityFiles.readBytes(source);
+    return _prepare(sourceBytes, session, generation, source);
+  }
+
+  /// Clipboard pixels stay in memory until a recognition request needs a file.
+  Future<AiPreparedImage> prepareClipboardImage(Uint8List bytes) {
+    final session = VaultSession.active;
+    session?.requireUnlocked();
+    return _prepare(bytes, session, session?.generation, null);
+  }
+
+  Future<AiPreparedImage> _prepare(Uint8List sourceBytes, VaultSession? session,
+      int? generation, File? source) async {
     final result = await _prepareImageBytes(
       sourceBytes: sourceBytes,
+      forceJpeg: source == null,
       maxLongEdge: maxLongEdge,
       maxBytes: maxBytes,
       targetLongEdges: targetLongEdges,
@@ -68,7 +81,7 @@ class AiOcrImagePreparer {
     }
     session?.requireUnlocked();
     if (result == null) {
-      return AiPreparedImage(file: source, isTemporary: false);
+      return AiPreparedImage(file: source!, isTemporary: false);
     }
     final directory = outputDirectory ?? Directory.systemTemp;
     final output = File(
@@ -83,6 +96,7 @@ class AiOcrImagePreparer {
 // Top-level closure captures no preparer, File or VaultSession.
 Future<Uint8List?> _prepareImageBytes({
   required Uint8List sourceBytes,
+  required bool forceJpeg,
   required int maxLongEdge,
   required int maxBytes,
   required List<int> targetLongEdges,
@@ -90,6 +104,7 @@ Future<Uint8List?> _prepareImageBytes({
 }) =>
     Isolate.run(() => _prepareImageSync(
           sourceBytes: sourceBytes,
+          forceJpeg: forceJpeg,
           maxLongEdge: maxLongEdge,
           maxBytes: maxBytes,
           targetLongEdges: targetLongEdges,
@@ -98,12 +113,13 @@ Future<Uint8List?> _prepareImageBytes({
 
 Uint8List? _prepareImageSync({
   required Uint8List sourceBytes,
+  required bool forceJpeg,
   required int maxLongEdge,
   required int maxBytes,
   required List<int> targetLongEdges,
   required List<int> jpegQualities,
 }) {
-  if (sourceBytes.length <= maxBytes) {
+  if (!forceJpeg && sourceBytes.length <= maxBytes) {
     final decoder = img.findDecoderForData(sourceBytes);
     final info = decoder?.startDecode(sourceBytes);
     if (info == null) {
@@ -119,7 +135,9 @@ Uint8List? _prepareImageSync({
   final oriented = img.bakeOrientation(decoded);
   final originalLongEdge =
       oriented.width > oriented.height ? oriented.width : oriented.height;
-  if (originalLongEdge <= maxLongEdge && sourceBytes.length <= maxBytes) {
+  if (!forceJpeg &&
+      originalLongEdge <= maxLongEdge &&
+      sourceBytes.length <= maxBytes) {
     return null;
   }
 

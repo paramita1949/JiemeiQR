@@ -706,7 +706,6 @@ class _DesktopShellState extends State<DesktopShell> {
         return DesktopNewOrderWorkspace(
             database: widget.database,
             task: _workspaces!.active.task,
-            onSettings: () => _related('ai'),
             onCreated: (id) {
               setState(() {
                 _workspaces!.active.task.selectedOrderId = id;

@@ -1,5 +1,6 @@
 import 'package:printing/printing.dart';
 // ignore_for_file: avoid_print
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -24,7 +25,11 @@ void main() {
     addTearDown(t.view.resetPhysicalSize);
     addTearDown(t.view.resetDevicePixelRatio);
     final db = AppDatabase.forTesting(NativeDatabase.memory());
-    final id = (await seed(db, rows: 2)).$1;
+    final (id, orderId) = await seed(db, rows: 2);
+    // The compact matrix separately exercises the long, screen-clamped label.
+    // Use a short label here so horizontal pointer tracking is observable.
+    await (db.update(db.orders)..where((order) => order.id.equals(orderId)))
+        .write(const OrdersCompanion(merchantName: Value('华凯日用')));
     addTearDown(() async {
       await t.pumpWidget(const SizedBox());
       await t.pumpAndSettle();
@@ -51,7 +56,9 @@ void main() {
     final before = t.getTopLeft(key('monthly-order-hover'));
     await mouse.moveTo(p + const Offset(5, 0));
     await t.pump();
-    expect(t.getTopLeft(key('monthly-order-hover')).dx, greaterThan(before.dx));
+    final moved = t.getRect(key('monthly-order-hover'));
+    expect(moved.left, closeTo(before.dx + 5, 0.1));
+    expect(moved.right, lessThanOrEqualTo(1024));
     await captureDesktopUi(t, 'requested-monthly-hover');
     await mouse.moveTo(const Offset(1, 1));
     await t.pump();

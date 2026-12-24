@@ -3,14 +3,17 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:jiemei_secure_backup/jiemei_secure_backup.dart';
 import 'package:qrscan_windows/data/app_database.dart';
 import 'package:qrscan_windows/data/daos/order_dao.dart';
 import 'package:qrscan_windows/data/daos/product_dao.dart';
 import 'package:qrscan_windows/features/orders/ocr/configured_waybill_ocr_service.dart';
+import 'package:qrscan_windows/features/orders/ocr/ai_config_store.dart';
 import 'package:qrscan_windows/features/orders/ocr/waybill_photo_ocr_service.dart';
 import 'package:qrscan_windows/features/orders/ocr/waybill_ocr_matcher.dart';
 import 'package:qrscan_windows/features/orders/ocr/waybill_ocr_models.dart';
 import 'package:qrscan_windows/features/orders/ocr/waybill_ocr_review_screen.dart';
+import 'package:qrscan_windows/features/orders/ocr/windows_clipboard_image.dart';
 import 'package:qrscan_windows/shared/camera/ai_document_image_picker.dart';
 import 'package:qrscan_windows/shared/camera/ai_ocr_image_preparer.dart';
 import 'desktop_dates.dart';
@@ -19,11 +22,15 @@ import 'desktop_workspaces.dart';
 import 'package:qrscan_windows/data/daos/stock_dao.dart';
 
 class DesktopOrderOcrDraft {
-  const DesktopOrderOcrDraft(this.matched, this.imagePath, this.history);
+  const DesktopOrderOcrDraft(this.matched, this.imagePath, this.history,
+      {this.imageBytes});
   final MatchedWaybillOcrDraft matched;
-  final String imagePath;
+  final String? imagePath;
   final List<String> history;
+  final Uint8List? imageBytes;
 }
+
+typedef _OrderModel = ({String provider, String model, String label});
 
 class DesktopNewOrderWorkspace extends StatefulWidget {
   const DesktopNewOrderWorkspace(
@@ -31,15 +38,17 @@ class DesktopNewOrderWorkspace extends StatefulWidget {
       required this.database,
       required this.task,
       required this.onCreated,
-      this.onSettings,
       this.imagePicker,
-      this.ocrService});
+      this.ocrService,
+      this.readClipboardImage = readWindowsClipboardImage,
+      this.configStore = const FileAiConfigStore()});
   final AppDatabase database;
   final DesktopTaskContext task;
   final ValueChanged<int> onCreated;
-  final VoidCallback? onSettings;
   final Future<File?> Function(ImageSource)? imagePicker;
   final WaybillPhotoOcrService? ocrService;
+  final Future<Uint8List?> Function() readClipboardImage;
+  final FileAiConfigStore configStore;
   @override
   State<DesktopNewOrderWorkspace> createState() =>
       _DesktopNewOrderWorkspaceState();
@@ -50,10 +59,18 @@ class _DesktopNewOrderWorkspaceState extends State<DesktopNewOrderWorkspace> {
       _merchant = TextEditingController(),
       _note = TextEditingController();
   final _numberFocus = FocusNode(), _merchantFocus = FocusNode();
+  final _previewKey = GlobalKey();
   DateTime _date = desktopDay(DateTime.now());
   int _ticket = 0;
   bool _saving = false, _recognizing = false;
   String? _error, _progress;
+  String? _imageError;
+  bool _readingImage = false, _showModels = false;
+  Uint8List? _imageBytes;
+  File? _pickedImage;
+  Future<AiOcrConfig>? _loadingModels;
+  _OrderModel? _selectedModel;
+  bool get _imageBusy => _saving || _recognizing || _readingImage;
   List<String> _history = [];
   final _pieces = TextEditingController(),
       _productSearch = TextEditingController();
@@ -143,9 +160,7 @@ class _DesktopNewOrderWorkspaceState extends State<DesktopNewOrderWorkspace> {
   }
 
   Future<void> _save({bool nextOrder = true}) async {
-    if (_saving ||
-        _recognizing ||
-        widget.task.databaseGeneration != _generation) {
+    if (_imageBusy || widget.task.databaseGeneration != _generation) {
       return;
     }
     if (_number.text.trim().isEmpty) {
@@ -233,6 +248,9 @@ class _DesktopNewOrderWorkspaceState extends State<DesktopNewOrderWorkspace> {
         _pieces.clear();
         _productSearch.clear();
         if (nextOrder) {
+          _imageBytes = null;
+          _pickedImage = null;
+          _imageError = null;
           _number.clear();
           _merchant.clear();
           _note.clear();
@@ -257,8 +275,128 @@ class _DesktopNewOrderWorkspaceState extends State<DesktopNewOrderWorkspace> {
     }
   }
 
+  bool get _isCurrent =>
+      mounted && widget.task.databaseGeneration == _generation;
+
+  Future<void> _readImage(
+      {bool allowFile = false, VoidCallback? pasteText}) async {
+    if (_imageBusy || !_isCurrent) {
+      pasteText?.call();
+      return;
+    }
+    setState(() => _readingImage = true);
+    try {
+      final session = VaultSession.active;
+      final generation = session?.generation;
+      final clipboard = await widget.readClipboardImage();
+      if (!_isCurrent) return;
+      if (clipboard == null && !allowFile) {
+        pasteText?.call();
+        if (pasteText == null) {
+          setState(() => _imageError = '剪贴板没有图片，请复制截图后重试');
+        }
+        return;
+      }
+      final picked = clipboard == null
+          ? await (widget.imagePicker ??
+              pickAiDocumentImage)(ImageSource.gallery)
+          : null;
+      if (!_isCurrent || (clipboard == null && picked == null)) return;
+      final bytes = clipboard ?? await SecurityFiles.readBytes(picked!);
+      if (!_isCurrent ||
+          !identical(session, VaultSession.active) ||
+          generation != session?.generation ||
+          session?.isUnlocked == false) {
+        return;
+      }
+      if (bytes.isEmpty) throw StateError('Empty image');
+      setState(() {
+        _imageBytes = bytes;
+        _pickedImage = picked;
+        _imageError = null;
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final preview = _previewKey.currentContext;
+        if (_isCurrent && preview != null) {
+          Scrollable.ensureVisible(preview,
+              alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd);
+        }
+      });
+    } catch (_) {
+      if (_isCurrent) setState(() => _imageError = '未能读取图片，请重新复制或打开图片');
+    } finally {
+      if (mounted) setState(() => _readingImage = false);
+    }
+  }
+
+  KeyEventResult _handleImagePaste(FocusNode _, KeyEvent event) {
+    if (event is! KeyDownEvent ||
+        !HardwareKeyboard.instance.isControlPressed ||
+        HardwareKeyboard.instance.isAltPressed ||
+        HardwareKeyboard.instance.isShiftPressed ||
+        event.logicalKey != LogicalKeyboardKey.keyV) {
+      return KeyEventResult.ignored;
+    }
+    final focus = FocusManager.instance.primaryFocus;
+    final pasteAction = focus?.context == null
+        ? null
+        : Actions.maybeFind<PasteTextIntent>(focus!.context!);
+    _readImage(
+        pasteText: pasteAction == null
+            ? null
+            : () {
+                final context = focus?.context;
+                if (context != null &&
+                    context.mounted &&
+                    focus!.hasPrimaryFocus) {
+                  Actions.maybeInvoke<PasteTextIntent>(context,
+                      const PasteTextIntent(SelectionChangedCause.keyboard));
+                }
+              });
+    return KeyEventResult.handled;
+  }
+
+  List<_OrderModel> _availableModels(AiOcrConfig config) => [
+        if (config.hasGeminiKey)
+          for (final model in {
+            config.geminiModel,
+            ...config.geminiModelPresets
+          })
+            (provider: AiOcrConfig.defaultProvider, model: model, label: model),
+        if (config.hasModelScopeCredential)
+          for (final model in {
+            config.modelscopeModel,
+            ...config.modelScopeModelPresets
+          }.where((m) => m.isNotEmpty))
+            (
+              provider: AiOcrConfig.modelscopeProvider,
+              model: model,
+              label: '魔搭 · $model'
+            ),
+        if (config.hasPaddleOcrCredential)
+          for (final model in {
+            config.paddleOcrModel,
+            ...config.paddleOcrModelPresets
+          })
+            (
+              provider: AiOcrConfig.paddleOcrProvider,
+              model: model,
+              label: model
+            ),
+      ];
+
+  void _toggleModels() {
+    setState(() {
+      _showModels = !_showModels;
+      if (_showModels) _loadingModels = widget.configStore.load();
+    });
+  }
+
   Future<void> _recognize() async {
-    if (_saving || _recognizing) return;
+    final bytes = _imageBytes;
+    if (_imageBusy || !_isCurrent || bytes == null) return;
+    final picked = _pickedImage;
+    final selected = _selectedModel;
     final ticket = ++_ticket, generation = widget.task.databaseGeneration;
     bool valid() =>
         mounted &&
@@ -266,19 +404,37 @@ class _DesktopNewOrderWorkspaceState extends State<DesktopNewOrderWorkspace> {
         generation == widget.task.databaseGeneration;
     setState(() {
       _recognizing = true;
-      _error = null;
-      _progress = '选择订单图片…';
+      _imageError = null;
+      _progress = '准备订单图片…';
     });
     try {
-      final image = await (widget.imagePicker ??
-          pickAiDocumentImage)(ImageSource.gallery);
-      if (!valid() || image == null) return;
-      setState(() => _progress = '准备订单图片…');
-      final prepared = await const AiOcrImagePreparer().prepare(image);
+      const preparer = AiOcrImagePreparer();
+      final prepared = await (picked == null
+          ? preparer.prepareClipboardImage(bytes)
+          : preparer.prepare(picked));
       WaybillOcrDraft draft;
       try {
         if (!valid()) return;
-        draft = await (widget.ocrService ?? const ConfiguredWaybillOcrService())
+        final override = selected == null || widget.ocrService != null
+            ? null
+            : (await widget.configStore.load()).copyWith(
+                provider: selected.provider,
+                geminiModel: selected.provider == AiOcrConfig.defaultProvider
+                    ? selected.model
+                    : null,
+                modelscopeModel:
+                    selected.provider == AiOcrConfig.modelscopeProvider
+                        ? selected.model
+                        : null,
+                paddleOcrModel:
+                    selected.provider == AiOcrConfig.paddleOcrProvider
+                        ? selected.model
+                        : null,
+              );
+        if (!valid()) return;
+        draft = await (widget.ocrService ??
+                ConfiguredWaybillOcrService(
+                    configStore: widget.configStore, configOverride: override))
             .recognize(prepared.file, merchantHistoryNames: _history,
                 onProgress: (message) {
           if (valid()) setState(() => _progress = message);
@@ -291,10 +447,11 @@ class _DesktopNewOrderWorkspaceState extends State<DesktopNewOrderWorkspace> {
       final matched =
           await WaybillOcrMatcher(ProductDao(widget.database)).match(draft);
       if (!valid()) return;
-      setState(() => widget.task.drafts['new-order-ocr'] =
-          DesktopOrderOcrDraft(matched, image.path, _history));
+      setState(() => widget.task.drafts['new-order-ocr'] = DesktopOrderOcrDraft(
+          matched, picked?.path, _history,
+          imageBytes: picked == null ? bytes : null));
     } catch (_) {
-      if (valid()) setState(() => _error = '识别未完成，请检查网络和识别配置后重试；尚未写入订单');
+      if (valid()) setState(() => _imageError = '识别未完成，请检查网络和识别模型后重试；尚未写入订单');
     } finally {
       if (mounted && ticket == _ticket) {
         setState(() {
@@ -367,6 +524,7 @@ class _DesktopNewOrderWorkspaceState extends State<DesktopNewOrderWorkspace> {
                     matched: ocr.matched,
                     merchantHistoryNames: ocr.history,
                     sourceImagePath: ocr.imagePath,
+                    sourceImageBytes: ocr.imageBytes,
                     onSaved: _ocrSaved))
           ]));
     }
@@ -541,19 +699,112 @@ class _DesktopNewOrderWorkspaceState extends State<DesktopNewOrderWorkspace> {
                 children: [
                   Text('从图片录入', style: Theme.of(context).textTheme.titleMedium),
                   const SizedBox(height: 12),
-                  const SizedBox.shrink(),
-                  const SizedBox(height: 16),
-                  OutlinedButton.icon(
-                      key: const ValueKey('new-order-ocr'),
-                      onPressed: _saving || _recognizing ? null : _recognize,
-                      icon: const Icon(Icons.add_photo_alternate_outlined,
+                  KeyedSubtree(
+                      key: _previewKey,
+                      child: _imageBytes == null
+                          ? OutlinedButton(
+                              key: const ValueKey('new-order-image-add'),
+                              onPressed: _imageBusy
+                                  ? null
+                                  : () => _readImage(allowFile: true),
+                              style: OutlinedButton.styleFrom(
+                                  minimumSize: const Size(0, 112),
+                                  shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(8))),
+                              child: const Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.add, size: 26),
+                                    SizedBox(height: 4),
+                                    Text('Ctrl+V 粘贴图片',
+                                        textAlign: TextAlign.center),
+                                  ]))
+                          : Stack(alignment: Alignment.topRight, children: [
+                              SizedBox(
+                                  width: double.infinity,
+                                  height: 128,
+                                  child: Image.memory(_imageBytes!,
+                                      key: const ValueKey(
+                                          'new-order-image-preview'),
+                                      semanticLabel: '订单图片预览',
+                                      fit: BoxFit.contain,
+                                      errorBuilder: (_, __, ___) =>
+                                          const Center(
+                                              child: Text('无法预览此图片')))),
+                              IconButton.filledTonal(
+                                  tooltip: '移除图片',
+                                  onPressed: _imageBusy
+                                      ? null
+                                      : () => setState(() {
+                                            _imageBytes = null;
+                                            _pickedImage = null;
+                                            _imageError = null;
+                                          }),
+                                  icon: const Icon(Icons.close, size: 18)),
+                            ])),
+                  const SizedBox(height: 8),
+                  TextButton.icon(
+                      key: const ValueKey('new-order-model-toggle'),
+                      onPressed: _imageBusy ? null : _toggleModels,
+                      icon: Icon(
+                          _showModels ? Icons.expand_less : Icons.expand_more,
                           size: 18),
-                      label: const Text('选择订单图片')),
-                  if (widget.onSettings != null)
-                    TextButton.icon(
-                        onPressed: _recognizing ? null : widget.onSettings,
-                        icon: const Icon(Icons.tune, size: 18),
-                        label: const Text('识别配置')),
+                      label: Text(_showModels ? '收起识别配置' : '识别配置')),
+                  if (_showModels)
+                    FutureBuilder<AiOcrConfig>(
+                        future: _loadingModels,
+                        builder: (context, snapshot) {
+                          if (snapshot.connectionState !=
+                              ConnectionState.done) {
+                            return const LinearProgressIndicator();
+                          }
+                          final config = snapshot.data;
+                          if (config == null || snapshot.hasError) {
+                            return const Text('识别配置读取失败，请收起后重试');
+                          }
+                          final models = _availableModels(config);
+                          if (models.isEmpty) return const Text('暂无已配置的识别模型');
+                          return InputDecorator(
+                              decoration:
+                                  const InputDecoration(labelText: '识别模型'),
+                              child: DropdownButtonHideUnderline(
+                                  child: DropdownButton<_OrderModel>(
+                                key: const ValueKey('new-order-model'),
+                                isDense: true,
+                                isExpanded: true,
+                                menuMaxHeight: 280,
+                                value: models.contains(_selectedModel)
+                                    ? _selectedModel
+                                    : null,
+                                hint: const Text('使用默认模型'),
+                                items: [
+                                  for (final model in models)
+                                    DropdownMenuItem(
+                                        value: model,
+                                        child: Tooltip(
+                                            message: model.label,
+                                            child: Text(model.label,
+                                                maxLines: 1,
+                                                overflow:
+                                                    TextOverflow.ellipsis))),
+                                ],
+                                onChanged: _imageBusy
+                                    ? null
+                                    : (model) => setState(() {
+                                          _selectedModel = model;
+                                        }),
+                              )));
+                        }),
+                  if (_imageBytes != null && !_recognizing)
+                    Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: FilledButton(
+                            key: const ValueKey('new-order-ocr'),
+                            onPressed: _imageBusy ? null : _recognize,
+                            child: const Text('开始识别'))),
+                  if (_imageError != null)
+                    DesktopFeedback(
+                        message: _imageError!, kind: DesktopFeedbackKind.error),
                   if (_recognizing)
                     DesktopFeedback(
                         message: _progress ?? '识别中…',
@@ -567,43 +818,50 @@ class _DesktopNewOrderWorkspaceState extends State<DesktopNewOrderWorkspace> {
                           });
                         }),
                 ])));
-    return CallbackShortcuts(
-        bindings: {
-          const SingleActivator(LogicalKeyboardKey.keyS, control: true): _save
-        },
-        child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: LayoutBuilder(
-                builder: (c, b) => SingleChildScrollView(
-                    child: Align(
-                        alignment: Alignment.topLeft,
-                        child: SizedBox(
-                            width: b.maxWidth >= 856
-                                ? b.maxWidth.clamp(0, 936)
-                                : b.maxWidth.clamp(0, 640),
-                            child: b.maxWidth >= 856
-                                ? Row(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                        SizedBox(
-                                            width: b.maxWidth >= 936
-                                                ? 640
-                                                : b.maxWidth - 296,
-                                            child: Column(children: [
-                                              form,
-                                              const SizedBox(height: 16),
-                                              products
-                                            ])),
-                                        const SizedBox(width: 16),
-                                        SizedBox(width: 280, child: tools)
-                                      ])
-                                : Column(children: [
-                                    form,
-                                    const SizedBox(height: 16),
-                                    products,
-                                    const SizedBox(height: 16),
-                                    tools
-                                  ])))))));
+    return Focus(
+        canRequestFocus: false,
+        onKeyEvent: _handleImagePaste,
+        child: CallbackShortcuts(
+            bindings: {
+              const SingleActivator(LogicalKeyboardKey.keyS, control: true):
+                  _save
+            },
+            child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: LayoutBuilder(
+                    builder: (c, b) => SingleChildScrollView(
+                        child: Align(
+                            alignment: Alignment.topLeft,
+                            child: SizedBox(
+                                width: b.maxWidth >= 856
+                                    ? b.maxWidth.clamp(0, 936)
+                                    : b.maxWidth.clamp(0, 640),
+                                child: b.maxWidth >= 856
+                                    ? Row(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                            SizedBox(
+                                                width: b.maxWidth >= 936
+                                                    ? 640
+                                                    : b.maxWidth - 296,
+                                                child: Column(children: [
+                                                  form,
+                                                  const SizedBox(height: 16),
+                                                  products
+                                                ])),
+                                            const SizedBox(width: 16),
+                                            SizedBox(width: 280, child: tools)
+                                          ])
+                                    : Column(children: [
+                                        form,
+                                        const SizedBox(height: 16),
+                                        products,
+                                        const SizedBox(height: 16),
+                                        Align(
+                                            alignment: Alignment.centerLeft,
+                                            child: SizedBox(
+                                                width: 280, child: tools))
+                                      ]))))))));
   }
 }

@@ -2,13 +2,150 @@ import 'desktop_ui_capture.dart';
 // ignore_for_file: avoid_print
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 import 'package:qrscan_windows/data/app_database.dart';
 import 'package:qrscan_windows/features/desktop/desktop_new_order.dart';
 import 'package:qrscan_windows/features/desktop/desktop_workspaces.dart';
+import 'package:qrscan_windows/features/orders/ocr/ai_config_store.dart';
+
+class _ConfiguredModels extends FileAiConfigStore {
+  @override
+  Future<AiOcrConfig> load() async => AiOcrConfig.fromJson({
+        'geminiApiKey': 'fixture-not-a-real-key',
+        'modelscopeToken': 'fixture-not-a-real-token',
+        'modelscopeModel': 'fixture/vision',
+      });
+}
 
 void main() {
   setUpAll(loadCaptureFonts);
+  testWidgets(
+      'clipboard preview and inline model selection preserve order draft',
+      (t) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(1024, 768);
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(db.close);
+    final task = DesktopTaskContext();
+    final imgBytes = img.encodePng(img.fill(img.Image(width: 160, height: 80),
+        color: img.ColorRgb8(61, 110, 150)));
+    Uint8List? clipboard;
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.getData') return {'text': 'WB-TEXT'};
+      return null;
+    });
+    addTearDown(() =>
+        messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    var pickerCalls = 0;
+    var scale = 1.0;
+    late StateSetter update;
+    await t.pumpWidget(captureUi(MaterialApp(
+        theme: desktopCaptureTheme,
+        debugShowCheckedModeBanner: false,
+        builder: (context, child) => StatefulBuilder(builder: (context, set) {
+              update = set;
+              return MediaQuery(
+                  data: MediaQuery.of(context)
+                      .copyWith(textScaler: TextScaler.linear(scale)),
+                  child: child!);
+            }),
+        home: Scaffold(
+            body: DesktopNewOrderWorkspace(
+          database: db,
+          task: task,
+          onCreated: (_) {},
+          readClipboardImage: () async => clipboard,
+          imagePicker: (_) async {
+            pickerCalls++;
+            return null;
+          },
+          configStore: _ConfiguredModels(),
+        )))));
+    await t.pumpAndSettle();
+    final number = find.byKey(const ValueKey('new-order-number'));
+    await t.tap(number);
+    Future<void> paste() async {
+      await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await t.sendKeyEvent(LogicalKeyboardKey.keyV);
+      await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await t.pumpAndSettle();
+    }
+
+    await paste();
+    expect(t.widget<TextField>(number).controller!.text, 'WB-TEXT');
+    final preview = find.byKey(const ValueKey('new-order-image-preview'));
+    final add = find.byKey(const ValueKey('new-order-image-add'));
+    expect(preview, findsNothing);
+    clipboard = imgBytes;
+    await paste();
+    expect(preview, findsOneWidget);
+    expect(pickerCalls, 0);
+    expect(t.widget<TextField>(number).controller!.text, 'WB-TEXT');
+    expect(await db.select(db.orders).get(), isEmpty);
+    final toggle = find.byKey(const ValueKey('new-order-model-toggle'));
+    await t.tap(toggle);
+    await t.pumpAndSettle();
+    final dropdown = find.byKey(const ValueKey('new-order-model'));
+    await t.tap(dropdown);
+    await t.pumpAndSettle();
+    await t.tap(find.text('魔搭 · fixture/vision').last);
+    await t.pumpAndSettle();
+    expect(find.text('魔搭 · fixture/vision').hitTestable(), findsOneWidget);
+    expect(number, findsOneWidget);
+    await captureDesktopUi(t, 'order-image-preview-model');
+    final form = find.byKey(const ValueKey('desktop-new-order'));
+    final tools = find.byKey(const ValueKey('desktop-new-order-context'));
+    for (final (width, height, textScale) in [
+      (800.0, 600.0, 1.5),
+      (887.0, 768.0, 1.25),
+      (888.0, 768.0, 1.25),
+      (1024.0, 768.0, 1.0),
+      (1366.0, 600.0, 1.25),
+      (1440.0, 768.0, 1.5),
+      (1920.0, 768.0, 1.0),
+    ]) {
+      t.view.physicalSize = Size(width, height);
+      update(() => scale = textScale);
+      await t.pumpAndSettle();
+      print(
+          'IMAGE_LAYOUT width=$width height=$height scale=$scale form=${t.getSize(form).width} tools=${t.getSize(tools).width}');
+      expect(t.getSize(form).width, lessThanOrEqualTo(640));
+      expect(t.getSize(tools).width, 280);
+      if (width < 888) {
+        expect(t.getTopLeft(tools).dx, t.getTopLeft(form).dx);
+        expect(t.getTopLeft(tools).dy, greaterThan(t.getBottomLeft(form).dy));
+      } else {
+        expect(t.getTopLeft(tools).dy, t.getTopLeft(form).dy);
+        expect(t.getTopLeft(tools).dx, t.getTopRight(form).dx + 16);
+      }
+      expect(t.widget<TextField>(number).controller!.text, 'WB-TEXT');
+      expect(preview, findsOneWidget);
+      expect(find.text('魔搭 · fixture/vision'), findsWidgets);
+      expect(t.takeException(), isNull);
+    }
+    await t.tap(find.byTooltip('移除图片'));
+    await t.pumpAndSettle();
+    expect(preview, findsNothing);
+    await t.tap(add);
+    await t.pumpAndSettle();
+    expect(preview, findsOneWidget);
+    expect(pickerCalls, 0);
+    await t.tap(find.byTooltip('移除图片'));
+    await t.pumpAndSettle();
+    clipboard = null;
+    await t.tap(add);
+    await t.pumpAndSettle();
+    expect(pickerCalls, 1);
+    expect(preview, findsNothing);
+    await t.pumpWidget(const SizedBox.shrink());
+    await t.pumpAndSettle();
+  });
   testWidgets(
       'one page merchant dropdown continue same order and next resets safely',
       (t) async {
@@ -44,6 +181,11 @@ void main() {
       await db.close();
     });
     await captureDesktopUi(t, 'new-order-layers');
+    final hasPaste = find.text('Ctrl+V 粘贴图片').evaluate().isNotEmpty;
+    final hasPicker = find.text('选择订单图片').evaluate().isNotEmpty;
+    print('ORDER_IMAGE: paste=$hasPaste; picker=$hasPicker');
+    expect(hasPaste, isTrue);
+    expect(hasPicker, isFalse);
     final merchant = find.byKey(const ValueKey('new-order-merchant'));
     print(
         'MERCHANT_DROPDOWNS=${find.byType(DropdownMenu<String>).evaluate().length}');

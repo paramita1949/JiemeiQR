@@ -117,6 +117,15 @@ void main() {
                 of: key('monthly-order-hover'),
                 matching: find.textContaining('60 件')),
             findsOneWidget);
+        final sourceLabel = find.descendant(
+            of: key('monthly-order-hover'),
+            matching: find.textContaining('WB-LONG-001'));
+        final sourceText = t.widget<Text>(sourceLabel);
+        print(
+            'HOVER_SOURCE: ${sourceText.data?.replaceAll("\n", " / LINE BREAK / ")}');
+        expect(sourceText.data, isNot(contains('\n')));
+        expect(sourceText.data, contains('WB-LONG-001 · 上海市'));
+        expect(sourceText.maxLines, 1);
         final hover = t.getRect(key('monthly-order-hover'));
         expect(hover.left, greaterThanOrEqualTo(0));
         expect(hover.right, lessThanOrEqualTo(width));

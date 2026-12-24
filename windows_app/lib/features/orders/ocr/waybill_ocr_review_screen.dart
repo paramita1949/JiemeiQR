@@ -27,6 +27,7 @@ class WaybillOcrReviewScreen extends StatefulWidget {
     this.database,
     this.task,
     this.sourceImagePath,
+    this.sourceImageBytes,
     this.onSaved,
   });
 
@@ -34,6 +35,7 @@ class WaybillOcrReviewScreen extends StatefulWidget {
   final AppDatabase? database;
   final DesktopTaskContext? task;
   final String? sourceImagePath;
+  final Uint8List? sourceImageBytes;
   final ValueChanged<String>? onSaved;
   final OrderDao orderDao;
   final MatchedWaybillOcrDraft matched;
@@ -322,13 +324,19 @@ class _WaybillOcrReviewScreenState extends State<WaybillOcrReviewScreen> {
               child:
                   Text('原图对照', style: Theme.of(context).textTheme.titleMedium)),
           Expanded(
-              child: widget.sourceImagePath == null
+              child: widget.sourceImagePath == null &&
+                      widget.sourceImageBytes == null
                   ? const Center(child: Text('未提供原图'))
                   : InteractiveViewer(
                       minScale: 0.5,
                       maxScale: 5,
-                      child:
-                          Center(child: _sourceImage(widget.sourceImagePath!))))
+                      child: Center(
+                          child: widget.sourceImageBytes != null
+                              ? Image.memory(widget.sourceImageBytes!,
+                                  fit: BoxFit.contain,
+                                  errorBuilder: (_, __, ___) =>
+                                      const Text('原图不可用，复核信息仍保留'))
+                              : _sourceImage(widget.sourceImagePath!))))
         ]));
     final table = Card(
         key: const ValueKey('desktop-order-ocr-review'),

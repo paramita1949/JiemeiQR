@@ -16,6 +16,7 @@ typedef OcrServiceFactory = WaybillPhotoOcrService Function(
 class ConfiguredWaybillOcrService implements WaybillPhotoOcrService {
   const ConfiguredWaybillOcrService({
     this.configStore = const FileAiConfigStore(),
+    this.configOverride,
     OcrServiceFactory? geminiServiceFactory,
     OcrServiceFactory? modelScopeServiceFactory,
     OcrServiceFactory? paddleOcrServiceFactory,
@@ -48,6 +49,7 @@ class ConfiguredWaybillOcrService implements WaybillPhotoOcrService {
   }
 
   final FileAiConfigStore configStore;
+  final AiOcrConfig? configOverride;
   final OcrServiceFactory _geminiServiceFactory;
   final OcrServiceFactory _modelScopeServiceFactory;
   final OcrServiceFactory _paddleOcrServiceFactory;
@@ -58,7 +60,9 @@ class ConfiguredWaybillOcrService implements WaybillPhotoOcrService {
     Iterable<String> merchantHistoryNames = const [],
     WaybillOcrProgressCallback? onProgress,
   }) async {
-    final config = await configStore.load();
+    final config = configOverride ?? await configStore.load();
+    final store =
+        configOverride == null ? configStore : _OrderConfigSnapshot(config);
     final provider = config.usesPaddleOcr
         ? 'paddleocr'
         : config.usesModelScopeOcr
@@ -74,21 +78,21 @@ class ConfiguredWaybillOcrService implements WaybillPhotoOcrService {
       'route provider=$provider model=$model promptPreset=${config.ocrPromptPreset}',
     );
     if (config.usesPaddleOcr) {
-      return _paddleOcrServiceFactory(configStore, config).recognize(
+      return _paddleOcrServiceFactory(store, config).recognize(
         image,
         merchantHistoryNames: merchantHistoryNames,
         onProgress: onProgress,
       );
     }
     if (config.usesModelScopeOcr) {
-      return _modelScopeServiceFactory(configStore, config).recognize(
+      return _modelScopeServiceFactory(store, config).recognize(
         image,
         merchantHistoryNames: merchantHistoryNames,
         onProgress: onProgress,
       );
     }
     try {
-      return await _geminiServiceFactory(configStore, config).recognize(
+      return await _geminiServiceFactory(store, config).recognize(
         image,
         merchantHistoryNames: merchantHistoryNames,
         onProgress: onProgress,
@@ -98,14 +102,22 @@ class ConfiguredWaybillOcrService implements WaybillPhotoOcrService {
         'AI_OCR',
         'fallback gemini_to_modelscope $error',
       );
-      if (!config.hasModelScopeCredential) {
+      if (configOverride != null || !config.hasModelScopeCredential) {
         rethrow;
       }
-      return _modelScopeServiceFactory(configStore, config).recognize(
+      return _modelScopeServiceFactory(store, config).recognize(
         image,
         merchantHistoryNames: merchantHistoryNames,
         onProgress: onProgress,
       );
     }
   }
+}
+
+class _OrderConfigSnapshot extends FileAiConfigStore {
+  const _OrderConfigSnapshot(this.config);
+  final AiOcrConfig config;
+
+  @override
+  Future<AiOcrConfig> load() async => config;
 }
