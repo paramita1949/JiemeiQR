@@ -23,7 +23,7 @@ void main() {
         final destination = File('${directory.path}/destination')
           ..writeAsStringSync('other-process');
         try {
-          CipherDatabase.publishNoReplace(staged, destination.path);
+          CipherDatabase.publishExclusiveCopy(staged, destination.path);
           fail('expected existing destination to be rejected');
         } on FileSystemException catch (error) {
           expect(error.path, destination.path);
@@ -36,6 +36,23 @@ void main() {
       }
     },
   );
+
+  test('exclusive copy publishes complete staged bytes', () async {
+    final directory = await Directory.systemTemp.createTemp(
+      'jiemei-exclusive-',
+    );
+    try {
+      final staged = File('${directory.path}/staged')
+        ..writeAsBytesSync(List.generate(200000, (i) => i % 251));
+      final expected = staged.readAsBytesSync();
+      final destination = '${directory.path}/destination';
+      CipherDatabase.publishExclusiveCopy(staged, destination);
+      expect(await File(destination).readAsBytes(), expected);
+      expect(await staged.exists(), isFalse);
+    } finally {
+      await directory.delete(recursive: true);
+    }
+  });
 
   test('authenticated snapshot preserves consumer I/O failure', () async {
     final directory = await Directory.systemTemp.createTemp(
@@ -62,6 +79,32 @@ void main() {
       await directory.delete(recursive: true);
     }
   });
+
+  test(
+    'built-in JMBK3 package round trips without a user credential',
+    () async {
+      final codec = AppBackupCodec(
+        crypto,
+        distributionKey: crypto.recoveryCode(),
+      );
+      final payload = Uint8List.fromList(List.generate(8193, (i) => i % 239));
+      final encrypted = await codec.encode(payload);
+      expect(PortableBackup.isBuiltInEnvelope(encrypted), isTrue);
+      expect(await codec.decode(encrypted), payload);
+      expect(
+        () => AppBackupCodec(crypto, distributionKey: ''),
+        throwsStateError,
+      );
+      await expectLater(
+        AppBackupCodec(
+          crypto,
+          distributionKey: crypto.recoveryCode(),
+        ).decode(encrypted),
+        throwsA(isA<BackupAuthenticationException>()),
+      );
+    },
+  );
+
   test(
     'only recovery code reopens JMBK2 snapshot after source key disposal',
     () async {

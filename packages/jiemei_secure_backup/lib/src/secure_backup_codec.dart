@@ -16,12 +16,17 @@ class BackupAuthenticationException implements Exception {
 
 /// JMBK2版本化认证包。调用者传入密文SQLite快照，不能裸复制活动主文件。
 class SecureBackupCodec {
-  SecureBackupCodec(this.crypto, {this.maximumBytes = 128 * 1024 * 1024});
+  SecureBackupCodec(
+    this.crypto, {
+    this.maximumBytes = 128 * 1024 * 1024,
+    this.formatMagic = v2Magic,
+  });
   final NativeCrypto crypto;
   final int maximumBytes;
+  final List<int> formatMagic;
   static const chunkBytes = 64 * 1024;
   static const maximumHeaderBytes = 4096;
-  static const magic = [74, 77, 66, 75, 50, 13, 10, 0];
+  static const v2Magic = [74, 77, 66, 75, 50, 13, 10, 0];
 
   /// 在同一包密钥生命周期中建立加密快照/容器，避免传输裸本机密钥。
   Future<Uint8List> encodePayload(
@@ -192,7 +197,11 @@ class SecureBackupCodec {
           }),
         ),
       );
-      yield Uint8List.fromList([...magic, ..._u32(header.length), ...header]);
+      yield Uint8List.fromList([
+        ...formatMagic,
+        ..._u32(header.length),
+        ...header,
+      ]);
       var index = 0;
       final messages = _plainMessages(input, header);
       await for (final frame in sodium.crypto.secretStream.pushEx(
@@ -270,8 +279,10 @@ class SecureBackupCodec {
           encoded.length > maximumBytes + maximumBytes ~/ 16 + 8192) {
         throw const BackupAuthenticationException();
       }
-      for (var i = 0; i < magic.length; i++) {
-        if (encoded[i] != magic[i]) throw const BackupAuthenticationException();
+      for (var i = 0; i < formatMagic.length; i++) {
+        if (encoded[i] != formatMagic[i]) {
+          throw const BackupAuthenticationException();
+        }
       }
       final length = ByteData.sublistView(
         encoded,

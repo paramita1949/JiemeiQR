@@ -75,12 +75,10 @@ class _PromptBackupFixture extends BackupService {
   }
 
   @override
-  Future<bool> requiresRecoveryCode(String path) async => true;
-  @override
   Future<ImportResult> importEncryptedBackupPackage(String path,
-      {String? recoveryCode, int? expectedGeneration}) async {
+      {int? expectedGeneration}) async {
     imports++;
-    throw StateError('Canceled/invalid credential must never reach import');
+    throw StateError('Fixture import rejected without writing');
   }
 }
 
@@ -214,10 +212,9 @@ void main() {
   }
 
   test(
-      'local/share/send all JMBK2; independent recipient key/config/identity survive file import',
+      'local/share/send all JMBK3; independent recipient key/config/identity survive file import without backup code',
       () async {
     final source = await fixture('sender', 580);
-    final code = source.backupCode;
     final sender = service(source);
     final local = await sender.createLocalBackup();
     final share = await sender.createSharePackage(snapshotPath: local.filePath);
@@ -227,7 +224,8 @@ void main() {
       share.filePath,
       send.databaseFilePath
     ]) {
-      expect(PortableBackup.isEnvelope(await File(path).readAsBytes()), true);
+      expect(PortableBackup.isBuiltInEnvelope(await File(path).readAsBytes()),
+          true);
     }
     expect(await File(share.filePath).readAsBytes(),
         await File(local.filePath).readAsBytes());
@@ -242,8 +240,6 @@ void main() {
     final metadata = await target.metadataFile.readAsBytes();
     final localCode = target.backupCode;
     final receiver = service(target);
-    receiver.configureInputRecoveryCode(code,
-        expectedGeneration: target.generation);
     final imported = await receiver.importSharedBackupPackage(share.filePath);
     checkDestination(target);
     expect(await target.metadataFile.readAsBytes(), metadata);
@@ -261,19 +257,17 @@ void main() {
         PortableBackup.isEnvelope(
             await File(imported.backupFilePath).readAsBytes()),
         true);
-    await expectLater(receiver.importSharedBackupPackage(share.filePath),
-        throwsA(isA<BackupRecoveryCodeRequiredException>()));
+    await receiver.importSharedBackupPackage(share.filePath);
   });
 
   test(
-      'rescue raw snapshot subtype, local K extraction alias, self-import rejection',
+      'JMBK3 snapshot, local encrypted extraction alias, self-import rejection',
       () async {
     final source = await fixture('rescue_sender', 580);
     final db = source.openDatabase(source.databasePath);
-    final code = source.backupCode;
     late final Uint8List rescue;
     try {
-      rescue = await SecureBackupCodec(crypto).encodeSnapshot(db, code);
+      rescue = await AppBackupCodec(crypto).encodeSnapshot(db);
     } finally {
       db.close();
     }
@@ -281,8 +275,10 @@ void main() {
     await file.writeAsBytes(rescue);
     final target = await fixture('rescue_receiver', 99);
     final receiver = service(target);
-    final local = await receiver.extractDatabaseFromSharePackage(file.path,
-        recoveryCode: code, expectedGeneration: target.generation);
+    final local = await receiver.extractDatabaseFromSharePackage(
+      file.path,
+      expectedGeneration: target.generation,
+    );
     expect(PortableBackup.isPlainSqlite(await local.readAsBytes()), false);
     await receiver.importDatabaseFromPath(local.path,
         expectedGeneration: target.generation);
@@ -297,33 +293,30 @@ void main() {
     await alias.parent.delete(recursive: true);
   });
 
-  test(
-      'wrong code/tampered/truncated/forged-inner payload never overwrites destination',
+  test('tampered/truncated/forged-inner JMBK3 never overwrites destination',
       () async {
     final source = await fixture('bad_sender', 580);
-    final code = source.backupCode;
     final share = await service(source).createSharePackage();
+    expect(
+      PortableBackup.isBuiltInEnvelope(
+          await File(share.filePath).readAsBytes()),
+      isTrue,
+    );
     final bytes = await File(share.filePath).readAsBytes();
     final target = await fixture('bad_receiver', 99);
     final receiver = service(target);
     final metadata = await target.metadataFile.readAsBytes();
-    await expectLater(
-        receiver.importEncryptedBackupPackage(share.filePath,
-            recoveryCode: crypto.recoveryCode()),
-        throwsA(isA<BackupAuthenticationException>()));
     final tampered = Uint8List.fromList(bytes)..[bytes.length - 1] ^= 1;
     for (final data in [
       tampered,
       bytes.sublist(0, bytes.length - 1),
-      await SecureBackupCodec(crypto)
-          .encode(Uint8List.fromList(utf8.encode('not a snapshot')), code)
+      await AppBackupCodec(crypto)
+          .encode(Uint8List.fromList(utf8.encode('not a snapshot')))
     ]) {
       final invalid = File('${directory.path}/invalid.jiemei');
       await invalid.writeAsBytes(data);
       await expectLater(
-          receiver.importEncryptedBackupPackage(invalid.path,
-              recoveryCode: code),
-          throwsA(anything));
+          receiver.importSharedBackupPackage(invalid.path), throwsA(anything));
       expect(stock(target), 99);
     }
     expect(await target.metadataFile.readAsBytes(), metadata);
@@ -331,9 +324,7 @@ void main() {
     await target.lock();
     await expectLater(receiver.createLocalBackup(), throwsStateError);
     await expectLater(
-        receiver.importEncryptedBackupPackage(share.filePath,
-            recoveryCode: code),
-        throwsStateError);
+        receiver.importSharedBackupPackage(share.filePath), throwsStateError);
     VaultSession.active = null;
     await expectLater(
         receiver.importSharedBackupPackage(share.filePath), throwsStateError);
@@ -365,7 +356,20 @@ void main() {
     await zip.writeAsBytes(ZipEncoder().encode(archive));
     final target = await fixture('legacy_receiver', 99);
     final receiver = service(target);
-    await receiver.importSharedBackupPackage(zip.path);
+    // A historical cloud object can be the old plaintext SQLite ZIP rather
+    // than the newer authenticated envelope. Exercise the real cloud download
+    // path and ensure it imports without prompting for a recovery code.
+    final legacyCloudApi = _CloudApi()..payload = await zip.readAsBytes();
+    const legacyLogin = CloudBackupSession(
+        email: 'admin@example.test',
+        role: CloudBackupRole.admin,
+        accessToken: 'legacy-test-token');
+    final legacyCloud = CloudBackupService(
+        api: legacyCloudApi,
+        documentsDirectoryProvider: () async => target.root);
+    final legacyDownload =
+        await legacyCloud.downloadPackage(session: legacyLogin);
+    await receiver.importSharedBackupPackage(legacyDownload.path);
     expect(
         PortableBackup.isPlainSqlite(
             await File(target.databasePath).readAsBytes()),
@@ -400,7 +404,6 @@ void main() {
       'cloud transports unchanged encrypted bytes; stale generation and locked saved-session fail closed',
       () async {
     final source = await fixture('cloud_sender', 580);
-    final code = source.backupCode;
     final share = await service(source).createSharePackage();
     final api = _CloudApi();
     final cloud = CloudBackupService(
@@ -418,8 +421,7 @@ void main() {
         api: api, documentsDirectoryProvider: () async => target.root);
     final downloaded = await receiverCloud.downloadPackage(session: login);
     expect(await downloaded.readAsBytes(), api.payload);
-    await service(target)
-        .importEncryptedBackupPackage(downloaded.path, recoveryCode: code);
+    await service(target).importSharedBackupPackage(downloaded.path);
     checkDestination(target);
     api.beforeDownload = () {
       target.generation++;
@@ -452,18 +454,15 @@ void main() {
     vault.generation++;
     await expectLater(
         backup.importEncryptedBackupPackage(share.filePath,
-            recoveryCode: vault.backupCode, expectedGeneration: generation),
+            expectedGeneration: generation),
         throwsStateError);
     expect(stock(vault), 99);
   });
 
-  test(
-      'LAN encrypted receive prompts once; bytes decrypted only with source code',
-      () async {
+  test('LAN JMBK3 receive imports without recovery-code prompt', () async {
     debugPrint('LAN_FIXTURE_V2 native HTTP begin');
     final bindingOverride = HttpOverrides.current;
     final source = await fixture('lan_sender', 580);
-    final code = source.backupCode;
     final share = await service(source).createSharePackage();
     final bytes = await File(share.filePath).readAsBytes();
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -482,22 +481,19 @@ void main() {
     });
     try {
       final target = await fixture('lan_receiver', 99);
-      var prompts = 0;
       final lan = LanTransferService(
           backupService: service(target),
           httpClientFactory: () => _NativeFixtureHttp().createHttpClient(null)
             ..connectionTimeout = const Duration(seconds: 5)
             ..findProxy = (_) => 'DIRECT',
           tempDirectoryProvider: () async => directory);
-      final result = await lan.receiveEncrypted(
-          () => lan.receiveFromSender(
-              baseUri: Uri.parse('http://127.0.0.1:${server.port}'),
-              pairingCode: '123456'), requestRecoveryCode: () async {
-        prompts++;
-        return code;
-      }, expectedGeneration: target.generation).timeout(
-          const Duration(seconds: 30));
-      expect(prompts, 1);
+      final result = await lan
+          .receiveEncrypted(
+              () => lan.receiveFromSender(
+                  baseUri: Uri.parse('http://127.0.0.1:${server.port}'),
+                  pairingCode: '123456'),
+              expectedGeneration: target.generation)
+          .timeout(const Duration(seconds: 30));
       expect(HttpOverrides.current, same(bindingOverride));
       checkDestination(target);
       expect(
@@ -510,7 +506,7 @@ void main() {
   }, timeout: const Timeout(Duration(seconds: 90)));
 
   testWidgets(
-      'credential prompt is bounded, validates input, and cancel does not prepare/import',
+      'file confirmation proceeds without credential prompt and preserves data on failure',
       (tester) async {
     // Native database/crypto/filesystem futures run outside FakeAsync. UI reads
     // use deterministic fixtures, so loading spinners cannot keep settling alive.
@@ -522,104 +518,30 @@ void main() {
     final cloud = _PromptCloudFixture();
     final lan = _PromptLanFixture(backup);
     var prepared = 0;
-    var scale = 1.0;
-    Widget app() => MaterialApp(
-        builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context)
-                .copyWith(textScaler: TextScaler.linear(scale)),
-            child: child!),
-        home: LanTransferScreen(
-            backupService: backup,
-            cloudBackupService: cloud,
-            lanTransferService: lan,
-            initialImportPath: 'credential-fixture.jiemei',
-            onPrepareImport: () async {
-              prepared++;
-            }));
-    var progressTraces = 0;
-    Future<void> settle([String? expectedDialog]) async {
-      // Drain bootstrap futures and assert REAL business-loading state first.
-      // Do not await the whole page's repeating waiting/caret animations.
-      await tester.pump(const Duration(milliseconds: 100));
-      expect(backup.scheduleReads, 1);
-      expect(backup.autoReads, 1);
-      expect(backup.snapshotReads, 1);
-      expect(cloud.sessionReads, 1);
-      expect(lan.starts, 0);
-      expect(lan.hasActiveSendSession, false);
-      final panelFinder = find.byWidgetPredicate(
-          (widget) => widget.runtimeType.toString() == '_CloudBackupPanel');
-      expect(panelFinder, findsOneWidget);
-      final dynamic panel = tester.widget(panelFinder);
-      expect(panel.loading, false, reason: 'Cloud bootstrap must complete');
-      expect(panel.loadingBackups, false,
-          reason: 'No pending cloud-history load');
-      expect(panel.signingIn, false);
-      expect(panel.uploading, false);
-      expect(panel.restoring, false);
-      expect(find.byType(CircularProgressIndicator), findsNothing,
-          reason: 'No backend task may be hidden by bounded pumps');
-      if (progressTraces < 2) {
-        final indicators = find.byWidgetPredicate(
-            (widget) => widget is ProgressIndicator && widget.value == null);
-        final count = indicators.evaluate().length;
-        debugPrint('CREDENTIAL_BOOTSTRAP_READY indeterminate=$count');
-        for (final element in indicators.evaluate()) {
-          final names = <String>[];
-          element.visitAncestorElements((ancestor) {
-            names.add(ancestor.widget.runtimeType.toString());
-            return names.length < 32;
-          });
-          final owner = names.join(' > ');
-          debugPrint('CREDENTIAL_WAITING_INDICATOR $owner');
-        }
-        progressTraces++;
-      }
-      await tester.pump(const Duration(milliseconds: 250));
-      if (expectedDialog != null) {
-        expect(find.text(expectedDialog), findsOneWidget);
-      }
-      expect(tester.takeException(), isNull);
-    }
-
-    await tester.pumpWidget(app());
-    await settle('导入备份文件');
+    await tester.pumpWidget(MaterialApp(
+      home: LanTransferScreen(
+        databasePath: target.databasePath,
+        backupService: backup,
+        cloudBackupService: cloud,
+        lanTransferService: lan,
+        initialImportPath: 'backup-fixture.jiemei',
+        onPrepareImport: () async {
+          prepared++;
+        },
+      ),
+    ));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('导入备份文件'), findsOneWidget);
+    expect(prepared, 0);
+    expect(backup.imports, 0);
     await tester.tap(find.text('确认导入'));
-    await settle('备份恢复码');
-    expect(find.text('备份恢复码'), findsOneWidget);
-    final field = find.byKey(const ValueKey('backup-recovery-code'));
-    expect(tester.getSize(field).width, lessThanOrEqualTo(420));
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    tester.view.devicePixelRatio = 1;
-    // The builder exists from the FIRST frame, preserving Navigator and the
-    // open dialog across every size/text-scale change, rather than replacing it.
-    for (final width in [375.0, 800.0, 1024.0, 1366.0, 1440.0, 1920.0]) {
-      for (final height in [600.0, 768.0]) {
-        for (final textScale in [1.0, 1.25, 1.5]) {
-          scale = textScale;
-          tester.view.physicalSize = Size(width, height);
-          await tester.pumpWidget(app());
-          await settle('备份恢复码');
-          expect(find.text('备份恢复码'), findsOneWidget);
-          expect(tester.getSize(field).width, lessThanOrEqualTo(420));
-          expect(tester.takeException(), isNull);
-        }
-      }
-    }
-    await tester.enterText(field, 'bad-code');
-    await tester.tap(find.text('继续导入'));
-    await settle('备份恢复码');
-    expect(find.text('请输入32位恢复码（可带空格或短横线）'), findsOneWidget);
-    expect(prepared, 0);
-    expect(backup.imports, 0);
-    await tester.tap(find.text('取消'));
-    await settle();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const ValueKey('backup-recovery-code')), findsNothing);
     expect(find.text('备份恢复码'), findsNothing);
-    expect(find.byType(LinearProgressIndicator), findsNothing,
-        reason: 'Credential cancel must end transfer waiting');
-    expect(prepared, 0);
-    expect(backup.imports, 0);
+    expect(prepared, 1);
+    expect(backup.imports, 1);
     expect(stock(target), 99);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());

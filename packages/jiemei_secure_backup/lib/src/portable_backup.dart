@@ -46,7 +46,15 @@ class PortableBackup {
       bytes[1] == 77 &&
       bytes[2] == 66 &&
       bytes[3] == 75 &&
-      bytes[4] == 50;
+      (bytes[4] == 50 || bytes[4] == 51);
+
+  static bool isBuiltInEnvelope(List<int> bytes) =>
+      bytes.length >= 5 &&
+      bytes[0] == 74 &&
+      bytes[1] == 77 &&
+      bytes[2] == 66 &&
+      bytes[3] == 75 &&
+      bytes[4] == 51;
 
   static bool isPlainSqlite(List<int> bytes) =>
       bytes.length >= 16 &&

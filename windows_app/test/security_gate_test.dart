@@ -109,7 +109,7 @@ Future<void> mountGate(WidgetTester tester, GateSession session,
     Future<void> Function(String)? authorize,
     Future<String?> Function()? loadSavedPassword,
     Future<void> Function(String?)? saveSavedPassword,
-    Future<void> Function(String, String)? saveRecoveryCodes,
+    Future<void> Function(String)? saveLocalRecoveryCode,
     String? Function()? authorizationBlock,
     VoidCallback? built,
     ValueListenable<String?>? lifecycleWarning}) async {
@@ -124,7 +124,7 @@ Future<void> mountGate(WidgetTester tester, GateSession session,
         lifecycleWarning: lifecycleWarning,
         loadSavedPassword: loadSavedPassword,
         saveSavedPassword: saveSavedPassword,
-        saveRecoveryCodes: saveRecoveryCodes ?? ((_, __) async {}),
+        saveLocalRecoveryCode: saveLocalRecoveryCode ?? ((_) async {}),
         builder: (_) {
           built?.call();
           return const Text('BUSINESS-FIXTURE');
@@ -221,7 +221,7 @@ void main() {
     });
     addTearDown(() => tester.binding.defaultBinaryMessenger
         .setMockMethodCallHandler(SystemChannels.platform, null));
-    await mountGate(tester, session, saveRecoveryCodes: (_, __) async {
+    await mountGate(tester, session, saveLocalRecoveryCode: (_) async {
       throw StateError('fixture disk write failure');
     });
     await tester.enterText(field('新密码'), 'correct-password');
@@ -232,7 +232,7 @@ void main() {
     await tester.tap(find.text('一键复制恢复码'));
     await tester.pumpAndSettle();
     expect(copied, contains('LOCAL-RECOVERY-FIXTURE'));
-    expect(copied, contains('BACKUP-RECOVERY-FIXTURE'));
+    expect(copied, isNot(contains('BACKUP-RECOVERY-FIXTURE')));
     await tester.tap(find.text('进入软件'));
     await tester.pumpAndSettle();
     expect(find.text('BUSINESS-FIXTURE'), findsOneWidget);
@@ -335,7 +335,7 @@ void main() {
   });
 
   testWidgets(
-      'setup requires matching passwords and writes recovery codes before entry',
+      'setup requires matching passwords and writes only the local password recovery code before entry',
       (tester) async {
     final session = GateSession()..configured = false;
     addTearDown(session.events.close);
@@ -347,29 +347,27 @@ void main() {
     expect(session.setupCalls, 0);
     expect(find.text('两次密码不一致。'), findsOneWidget);
     await tester.enterText(field('确认密码'), 'correct-password');
-    String? savedLocal, savedBackup;
+    String? savedLocal;
     await tester.pumpWidget(const SizedBox.shrink());
-    await mountGate(tester, session, saveRecoveryCodes: (local, backup) async {
+    await mountGate(tester, session, saveLocalRecoveryCode: (local) async {
       savedLocal = local;
-      savedBackup = backup;
     });
     await tester.enterText(field('新密码'), 'correct-password');
     await tester.enterText(field('确认密码'), 'correct-password');
     await tester.tap(find.widgetWithText(FilledButton, '设置密码'));
     await tester.pumpAndSettle();
     expect(find.text('LOCAL-RECOVERY-FIXTURE'), findsOneWidget);
-    expect(find.text('BACKUP-RECOVERY-FIXTURE'), findsOneWidget);
+    expect(find.text('BACKUP-RECOVERY-FIXTURE'), findsNothing);
     expect(find.text('BUSINESS-FIXTURE'), findsNothing);
     await tester.tap(find.text('进入软件'));
     await tester.pumpAndSettle();
     expect(find.text('BUSINESS-FIXTURE'), findsOneWidget);
     expect(session.recoveryCodeOnSetup, isNull);
     expect(savedLocal, 'LOCAL-RECOVERY-FIXTURE');
-    expect(savedBackup, 'BACKUP-RECOVERY-FIXTURE');
   });
 
   testWidgets(
-      'password recovery displays rotated local code and existing backup code',
+      'password recovery displays only the rotated local password recovery code',
       (tester) async {
     final session = GateSession();
     addTearDown(session.events.close);
@@ -383,7 +381,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(session.recoveredWith, 'LOCAL-CODE');
     expect(find.text('ROTATED-LOCAL-FIXTURE'), findsOneWidget);
-    expect(find.text('BACKUP-RECOVERY-FIXTURE'), findsOneWidget);
+    expect(find.text('BACKUP-RECOVERY-FIXTURE'), findsNothing);
     expect(find.text('BUSINESS-FIXTURE'), findsNothing);
   });
 

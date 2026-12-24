@@ -10,6 +10,7 @@ import 'package:path/path.dart' as p;
 import 'package:qrscan_flutter/shared/platform/app_storage_paths.dart';
 import 'package:qrscan_flutter/shared/utils/debug_event_log.dart';
 import 'package:sqflite/sqflite.dart' show getDatabasesPath;
+import 'package:sodium/sodium_sumo.dart' show SecureKey;
 import 'package:sqlite3/sqlite3.dart' as sqlite;
 
 typedef DocumentsDirectoryProvider = Future<Directory> Function();
@@ -71,24 +72,13 @@ class BackupService {
   final int sqliteSchemaVersion;
   static const int maxSnapshotCount = 90;
   static const String aiConfigFileName = 'ai_ocr_config.json';
-  static const String defaultAppVersion = '4.7.30';
+  static const String defaultAppVersion = '4.8.5';
   static const int currentSqliteSchemaVersion = 28;
   static const Duration dailyAutoBackupInterval = Duration(hours: 24);
   static const Duration weeklyAutoBackupInterval = Duration(days: 7);
 
-  static final _inputRecovery = Expando<(String?, int?)>();
-
   /// One-shot credential for callers that retain the original import API.
   /// Cleared BEFORE import starts; never persisted or substituted with local code.
-  void configureInputRecoveryCode(String? inputRecoveryCode,
-      {int? expectedGeneration}) {
-    _activeSession(expectedGeneration: expectedGeneration);
-    _inputRecovery[this] = (
-      inputRecoveryCode,
-      expectedGeneration ?? VaultSession.active?.generation
-    );
-  }
-
   Future<File> stageLegacyInputBytes(Uint8List bytes, String outputPath,
       {int? expectedGeneration}) async {
     final session = _activeSession(expectedGeneration: expectedGeneration);
@@ -150,9 +140,6 @@ class BackupService {
       if (session == null) {
         _requirePlainFixture(incoming);
         db.execute('ATTACH DATABASE ? AS incoming;', [incoming.path]);
-      } else if (session is MobileBackupSession) {
-        _requirePlainFixture(incoming);
-        db.execute("ATTACH DATABASE ? AS incoming KEY ''", [incoming.path]);
       } else {
         session.withKey((key) => key.runUnlockedSync((bytes) {
               final hex =
@@ -167,10 +154,10 @@ class BackupService {
     }
   }
 
-  Future<bool> requiresRecoveryCode(String path) async {
+  Future<bool> _isBuiltInPackage(String path) async {
     final incoming = await _resolveIncomingFile(path);
     if (incoming == null) throw ImportSourceMissingException(path);
-    return PortableBackup.isEnvelope(await _boundedBytes(incoming));
+    return PortableBackup.isBuiltInEnvelope(await _boundedBytes(incoming));
   }
 
   Future<Uint8List> _boundedBytes(File file) async {
@@ -267,9 +254,8 @@ class BackupService {
     final config = configOverride ?? await session.readText(configFile);
     final attachments = await _readPortableAttachments(session, generation);
     _guardSession(session, generation);
-    final code = session.backupCode;
-    final encoded = await SecureBackupCodec(session.crypto).encodePayload(
-        (snapshotKey) async {
+    final encoded =
+        await AppBackupCodec(session.crypto).encodePayload((snapshotKey) async {
       _guardSession(session, generation);
       final temporary =
           await Directory.systemTemp.createTemp('jiemei-portable-');
@@ -310,7 +296,7 @@ class BackupService {
       } finally {
         await temporary.delete(recursive: true);
       }
-    }, code);
+    });
     _guardSession(session, generation);
     return encoded;
   }
@@ -345,7 +331,7 @@ class BackupService {
         fileName: name,
         filePath: file.path,
         infoPath: info.path,
-        note: '已生成加密备份；跨设备恢复需要原备份恢复码。');
+        note: '已生成加密备份；手机和电脑可直接导入。');
   }
 
   Future<SharePackageResult> _createEncryptedShare(
@@ -362,8 +348,7 @@ class BackupService {
       final input = await _boundedBytes(source);
       _guardSession(session, generation);
       if (PortableBackup.isEnvelope(input)) {
-        bytes =
-            input; // Preserve entire JMBK2 envelope and ORIGINAL recovery code.
+        bytes = input; // Preserve entire authenticated backup envelope.
       } else if (PortableBackup.isPlainSqlite(input) ||
           PortableBackup.isZip(input)) {
         final temporary =
@@ -459,18 +444,13 @@ class BackupService {
 
   Future<T> _readPortable<T>(
       File incoming,
-      String? recoveryCode,
       VaultSession session,
       int generation,
       Future<T> Function(File database, PortableBackup portable)
           consume) async {
-    if (recoveryCode == null || recoveryCode.trim().isEmpty) {
-      throw const BackupRecoveryCodeRequiredException();
-    }
     final encoded = await _boundedBytes(incoming);
     _guardSession(session, generation);
-    return SecureBackupCodec(session.crypto).readPayload(encoded, recoveryCode,
-        (payload, snapshotKey) async {
+    Future<T> consumePayload(Uint8List payload, SecureKey snapshotKey) async {
       _guardSession(session, generation);
       final archive = PortableBackup.isArchive(payload);
       PortableBackup? portable = archive
@@ -538,7 +518,12 @@ class BackupService {
       } finally {
         await temporary.delete(recursive: true);
       }
-    });
+    }
+
+    if (!PortableBackup.isBuiltInEnvelope(encoded)) {
+      throw InvalidImportDatabaseException(incoming.path);
+    }
+    return AppBackupCodec(session.crypto).readPayload(encoded, consumePayload);
   }
 
   Future<File> _importOutput(String? path, String? name) async {
@@ -551,15 +536,9 @@ class BackupService {
         .absolute;
   }
 
-  Future<File> _extractPortable(
-          File incoming,
-          String? recoveryCode,
-          VaultSession session,
-          int generation,
-          String? directory,
-          String? name) =>
-      _readPortable(incoming, recoveryCode, session, generation,
-          (local, portable) async {
+  Future<File> _extractPortable(File incoming, VaultSession session,
+          int generation, String? directory, String? name) =>
+      _readPortable(incoming, session, generation, (local, portable) async {
         final file = await _importOutput(directory, name);
         if (p.equals(file.path, incoming.absolute.path)) {
           throw StateError('拒绝覆盖原备份');
@@ -796,7 +775,7 @@ class BackupService {
   }
 
   Future<ImportResult> restoreBackupSnapshot(String backupPath,
-      {String? recoveryCode, int? expectedGeneration}) {
+      {int? expectedGeneration}) {
     final aiConfigPath = p.join(
       p.dirname(backupPath),
       '${p.basenameWithoutExtension(backupPath)}.$aiConfigFileName',
@@ -804,7 +783,6 @@ class BackupService {
     return importDatabaseFromPath(
       backupPath,
       incomingAiConfigPath: aiConfigPath,
-      recoveryCode: recoveryCode,
       expectedGeneration: expectedGeneration,
     );
   }
@@ -1020,15 +998,14 @@ class BackupService {
     String incomingPath, {
     String? outputDirectoryPath,
     String? outputFileName,
-    String? recoveryCode,
     int? expectedGeneration,
   }) async {
     final session = _activeSession(expectedGeneration: expectedGeneration);
     final generation = session?.generation;
-    if (await requiresRecoveryCode(incomingPath)) {
+    if (await _isBuiltInPackage(incomingPath)) {
       if (session == null) throw StateError('加密备份需要已解锁的安全会话');
-      return _extractPortable(File(incomingPath), recoveryCode, session,
-          generation!, outputDirectoryPath, outputFileName);
+      return _extractPortable(File(incomingPath), session, generation!,
+          outputDirectoryPath, outputFileName);
     }
     _guardSession(session, generation);
     if (p.extension(incomingPath).toLowerCase() == '.sqlite') {
@@ -1119,25 +1096,19 @@ class BackupService {
     return extractedDatabase;
   }
 
-  Future<ImportResult> importSharedBackupPackage(String incomingPath) {
-    final input = _inputRecovery[this];
-    _inputRecovery[this] = null;
-    return importEncryptedBackupPackage(incomingPath,
-        recoveryCode: input?.$1, expectedGeneration: input?.$2);
-  }
+  Future<ImportResult> importSharedBackupPackage(String incomingPath) =>
+      importEncryptedBackupPackage(incomingPath);
 
   Future<ImportResult> importEncryptedBackupPackage(
     String incomingPath, {
-    String? recoveryCode,
     int? expectedGeneration,
   }) async {
     final session = _activeSession(expectedGeneration: expectedGeneration);
     final generation = session?.generation;
-    if (await requiresRecoveryCode(incomingPath)) {
+    if (await _isBuiltInPackage(incomingPath)) {
       if (session == null) throw StateError('加密备份需要已解锁的安全会话');
       return _readPortable(
           File(incomingPath),
-          recoveryCode,
           session,
           generation!,
           (local, portable) => _importPrepared(
@@ -1150,7 +1121,7 @@ class BackupService {
         (!PortableBackup.isZip(input) &&
             p.extension(incomingPath).toLowerCase() == '.sqlite')) {
       return importDatabaseFromPath(incomingPath,
-          recoveryCode: recoveryCode, expectedGeneration: generation);
+          expectedGeneration: generation);
     }
 
     final incoming = File(incomingPath);
@@ -1246,22 +1217,15 @@ class BackupService {
   }
 
   Future<ImportResult> importDatabaseFromPath(String incomingPath,
-      {String? incomingAiConfigPath,
-      String? recoveryCode,
-      int? expectedGeneration}) async {
-    final input = _inputRecovery[this];
-    _inputRecovery[this] = null;
-    recoveryCode ??= input?.$1;
-    expectedGeneration ??= input?.$2;
+      {String? incomingAiConfigPath, int? expectedGeneration}) async {
     final session = _activeSession(expectedGeneration: expectedGeneration);
     final generation = session?.generation;
     final incoming = await _resolveIncomingFile(incomingPath);
     if (incoming == null) throw ImportSourceMissingException(incomingPath);
-    if (await requiresRecoveryCode(incoming.path)) {
+    if (await _isBuiltInPackage(incoming.path)) {
       if (session == null) throw StateError('加密备份需要已解锁的安全会话');
       return _readPortable(
           incoming,
-          recoveryCode,
           session,
           generation!,
           (local, portable) => _importPrepared(
@@ -1271,7 +1235,7 @@ class BackupService {
     final inputBytes = await _boundedBytes(incoming);
     if (PortableBackup.isZip(inputBytes)) {
       return importEncryptedBackupPackage(incoming.path,
-          recoveryCode: recoveryCode, expectedGeneration: generation);
+          expectedGeneration: generation);
     }
     final plain = PortableBackup.isPlainSqlite(inputBytes);
     _guardSession(session, generation);
@@ -1933,10 +1897,4 @@ class ResetDatabaseResult {
 
   final String backupFileName;
   final DateTime resetAt;
-}
-
-class BackupRecoveryCodeRequiredException implements Exception {
-  const BackupRecoveryCodeRequiredException();
-  @override
-  String toString() => '请输入原备份的恢复码';
 }

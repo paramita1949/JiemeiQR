@@ -2,8 +2,8 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:jiemei_secure_backup/jiemei_secure_backup.dart';
-import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart';
+import 'package:sodium/sodium_sumo.dart' show SecureKey;
 
 /// Mobile has no account, password, license or local-data lock. This adapter
 /// retains the shared encrypted backup/transfer protocol, not desktop login.
@@ -13,21 +13,18 @@ class MobileBackupSession extends VaultSession {
       required super.root,
       required super.databasePath});
 
-  String? _backupCode;
-  bool _ready = false;
+  SecureKey? _databaseKey;
 
   @override
-  bool get configured => _ready;
+  bool get configured => _databaseKey != null;
   @override
-  bool get isUnlocked => _ready;
+  bool get isUnlocked => _databaseKey != null;
   @override
-  String get backupCode {
-    requireUnlocked();
-    return _backupCode!;
-  }
+  String get backupCode => throw UnsupportedError('手机版应用内置备份加密不使用恢复码');
 
   @override
   Future<void> load() async {
+    if (_databaseKey != null) return;
     // Never overwrite a previous password-encrypted vault or silently create
     // an empty replacement database. Its key cannot be guessed or discarded.
     for (final suffix in ['', '.bak', '.writing']) {
@@ -36,63 +33,138 @@ class MobileBackupSession extends VaultSession {
       }
     }
     await root.create(recursive: true);
-    final file = File(p.join(root.path, 'security', 'mobile-backup-code.txt'));
-    if (await file.exists()) {
-      final code = (await file.readAsString()).trim();
-      if (!RegExp(r'^[0-9A-F]{32}$').hasMatch(code)) {
-        throw StateError('备份恢复码损坏，请保留资料');
+    final path = File(databasePath);
+    final preserved = File('$databasePath.plaintext-preserved');
+    final keyFile = File('${metadataFile.parent.path}/mobile-sqlcipher.key');
+    // A key and its database live in the OS app-private storage, never in a
+    // portable backup. Serialize first-run provisioning across Dart engines.
+    await keyFile.parent.create(recursive: true);
+    final handle =
+        await File('${keyFile.path}.lock').open(mode: FileMode.append);
+    try {
+      await handle.lock(FileLock.blockingExclusive);
+      if (!await path.exists() && await preserved.exists()) {
+        await preserved.rename(databasePath);
       }
-      _backupCode = code;
-    } else {
-      final code = crypto.recoveryCode();
-      await file.parent.create(recursive: true);
-      final stage = File('${file.path}.writing');
-      await stage.writeAsString(code, flush: true);
-      await stage.rename(file.path);
-      _backupCode = code;
+      if (!await keyFile.exists()) {
+        if (await path.exists() &&
+            await path.length() != 0 &&
+            !_isPlain(path)) {
+          throw StateError('本机数据库密钥不存在，原文件未改动');
+        }
+        final temp = await keyFile.parent.createTemp('mobile-db-key-');
+        final random = crypto.sodium.randombytes.buf(32);
+        try {
+          final staged = File('${temp.path}/key');
+          await staged.writeAsBytes(random, flush: true);
+          await staged.rename(keyFile.path);
+        } finally {
+          random.fillRange(0, random.length, 0);
+          await temp.delete(recursive: true);
+        }
+      }
+      if (await keyFile.length() != 32) {
+        throw StateError('本机数据库密钥文件不完整，原文件未改动');
+      }
+      final raw = await keyFile.readAsBytes();
+      try {
+        _databaseKey = crypto.sodium.secureCopy(raw);
+      } finally {
+        raw.fillRange(0, raw.length, 0);
+      }
+      if (await path.exists() && await path.length() != 0) {
+        if (_isPlain(path)) {
+          _encryptExistingDatabase(path);
+        } else {
+          final verified = openDatabase(databasePath, readOnly: true);
+          verified.close();
+          if (await preserved.exists()) await preserved.delete();
+        }
+      }
+    } catch (_) {
+      _databaseKey?.dispose();
+      _databaseKey = null;
+      rethrow;
+    } finally {
+      await handle.close();
     }
-    _ready = true;
   }
 
   @override
   void requireUnlocked() {
-    if (!_ready) throw StateError('备份服务尚未初始化');
+    if (_databaseKey == null) throw StateError('备份服务尚未初始化');
   }
 
   @override
-  Database openDatabase(String path, {bool readOnly = false}) {
+  T withKey<T>(T Function(SecureKey key) action) {
     requireUnlocked();
-    final file = File(path);
-    if (file.existsSync() && file.lengthSync() != 0) {
-      final handle = file.openSync();
-      try {
-        if (!PortableBackup.isPlainSqlite(handle.readSync(16))) {
-          throw StateError('检测到旧版加密资料库，请保留资料');
-        }
-      } finally {
-        handle.closeSync();
-      }
-    }
-    return sqlite3.open(path,
-        mode: readOnly ? OpenMode.readOnly : OpenMode.readWriteCreate);
+    return action(_databaseKey!);
   }
 
-  /// Decode a verified incoming snapshot into normal mobile SQLite. Only the
-  /// outgoing snapshot is encrypted; the phone database does not require login.
+  @override
+  Database openDatabase(String path, {bool readOnly = false}) =>
+      withKey((key) => CipherDatabase.open(path, key, readOnly: readOnly));
+
+  bool _isPlain(File file) {
+    final handle = file.openSync();
+    try {
+      return PortableBackup.isPlainSqlite(handle.readSync(16));
+    } finally {
+      handle.closeSync();
+    }
+  }
+
+  void _encryptExistingDatabase(File file) {
+    final key = _databaseKey!;
+    final temporary = file.parent.createTempSync('.jiemei-mobile-upgrade-');
+    final staged = File('${temporary.path}/encrypted.sqlite');
+    final original = File('${file.path}.plaintext-preserved');
+    Database? source;
+    try {
+      if (original.existsSync()) {
+        throw StateError('发现未完成的数据库加密切换，保留原数据并停止启动');
+      }
+      source = sqlite3.open(file.path);
+      // Ensure any committed WAL content is folded into the original before it moves.
+      final checkpoint = source.select('PRAGMA wal_checkpoint(TRUNCATE)').first;
+      if (checkpoint['busy'] != 0) throw StateError('数据库正在使用，未切换加密');
+      CipherDatabase.exportSnapshot(source, staged.path, key);
+      final verify = CipherDatabase.open(staged.path, key, readOnly: true);
+      try {
+        if (verify.select('PRAGMA integrity_check').first.values.first !=
+            'ok') {
+          throw StateError('数据库加密校验失败，原数据未替换');
+        }
+      } finally {
+        verify.close();
+      }
+      source.close();
+      source = null;
+      file.renameSync(original.path);
+      try {
+        staged.renameSync(file.path);
+      } catch (_) {
+        original.renameSync(file.path);
+        rethrow;
+      }
+      final active = CipherDatabase.open(file.path, key, readOnly: true);
+      active.close();
+      original.deleteSync();
+    } catch (_) {
+      try {
+        source?.close();
+      } catch (_) {}
+      rethrow;
+    } finally {
+      temporary.deleteSync(recursive: true);
+    }
+  }
+
+  /// Decode an authenticated snapshot into the shared SQLCipher database.
   void exportLocalSnapshot(Database source, String path) {
     requireUnlocked();
     if (File(path).existsSync()) throw StateError('拒绝覆盖现有资料');
-    final schema =
-        source.select('PRAGMA user_version').first.values.first as int;
-    var attached = false;
-    try {
-      source.execute("ATTACH DATABASE ? AS mobile_import KEY ''", [path]);
-      attached = true;
-      source.select("SELECT sqlcipher_export('mobile_import')");
-      source.execute('PRAGMA mobile_import.user_version = $schema');
-    } finally {
-      if (attached) source.execute('DETACH DATABASE mobile_import');
-    }
+    withKey((key) => CipherDatabase.exportSnapshot(source, path, key));
     final check = openDatabase(path, readOnly: true);
     try {
       if (check.select('PRAGMA integrity_check').first.values.first != 'ok') {
@@ -125,8 +197,8 @@ class MobileBackupSession extends VaultSession {
 
   @override
   Future<void> dispose() async {
-    _ready = false;
-    _backupCode = null;
+    _databaseKey?.dispose();
+    _databaseKey = null;
     await super.dispose();
   }
 }

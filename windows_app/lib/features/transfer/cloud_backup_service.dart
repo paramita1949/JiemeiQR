@@ -584,24 +584,15 @@ class CloudBackupService {
     final vault = VaultSession.active;
     vault?.requireUnlocked();
     if (await file.length() > 144 * 1024 * 1024) throw StateError('备份过大');
-    final handle = await file.open();
-    late final bool encrypted;
-    try {
-      final header = await handle.read(8);
-      encrypted = PortableBackup.isEnvelope(header) ||
-          VaultSession.isEncryptedFile(header);
-    } finally {
-      await handle.close();
-    }
-    if ((vault == null && encrypted) || (vault != null && !encrypted)) {
-      throw StateError('云备份须为已解锁会话生成的JMBK2加密包');
-    }
     final bytes = await file.readAsBytes();
     if (bytes.length > 144 * 1024 * 1024) throw StateError('备份过大');
-    if (vault != null) {
-      await SecureBackupCodec(vault.crypto)
-          .readPayload(bytes, vault.backupCode, (payload, key) {});
+    if (vault == null || !PortableBackup.isBuiltInEnvelope(bytes)) {
+      throw StateError('云端只接受应用内置加密备份');
     }
+    await AppBackupCodec(vault.crypto).readPayload(
+      bytes,
+      (payload, key) async {},
+    );
     return bytes;
   }
 
@@ -701,6 +692,19 @@ class CloudBackupService {
     }
   }
 
+  final _restoreDownloads = <String>{};
+
+  /// Only remove files created by this service for one restore operation.
+  Future<void> releaseRestoreDownload(File file) async {
+    if (!_restoreDownloads.remove(file.path)) return;
+    try {
+      if (await file.exists()) await file.delete();
+      await file.parent.delete();
+    } on FileSystemException {
+      // Cleanup must not mask the restore result.
+    }
+  }
+
   Future<File> downloadPackage({
     required CloudBackupSession session,
     CloudBackupRemoteBackup? backup,
@@ -717,24 +721,31 @@ class CloudBackupService {
     );
     _checkVault(vault, generation);
     if (bytes.length > 144 * 1024 * 1024 ||
-        (vault == null &&
-            (PortableBackup.isEnvelope(bytes) ||
-                VaultSession.isEncryptedFile(bytes)))) {
-      throw StateError('加密备份需要已解锁的安全会话，或备份过大');
+        (PortableBackup.isBuiltInEnvelope(bytes) && vault == null) ||
+        VaultSession.isEncryptedFile(bytes)) {
+      throw StateError('备份包无效或过大');
     }
     final documentsDir = await _documentsDirectory();
     final cloudDir = Directory(p.join(documentsDir.path, 'cloud_backups'));
     await cloudDir.create(recursive: true);
     final stamp = _fileStamp((nowProvider ?? DateTime.now)());
-    final file = File(p.join(cloudDir.path, 'jiemei-cloud-$stamp.jiemei'));
-    _checkVault(vault, generation);
-    if (vault != null && !PortableBackup.isEnvelope(bytes)) {
-      await vault.writeBytes(file, Uint8List.fromList(bytes));
-    } else {
+    final staging = await cloudDir.createTemp('restore-');
+    final file = File(p.join(staging.path, 'jiemei-cloud-$stamp.jiemei'));
+    try {
+      _checkVault(vault, generation);
       await file.writeAsBytes(bytes, flush: true);
+      _checkVault(vault, generation);
+      _restoreDownloads.add(file.path);
+      return file;
+    } catch (_) {
+      try {
+        if (await file.exists()) await file.delete();
+        await staging.delete();
+      } on FileSystemException {
+        // Preserve the original download error.
+      }
+      rethrow;
     }
-    _checkVault(vault, generation);
-    return file;
   }
 
   Future<List<CloudBackupRemoteBackup>> listBackups({
@@ -789,10 +800,8 @@ class CloudBackupService {
     final generation = vault?.generation;
     _checkVault(vault, generation);
     final payload = Uint8List.fromList(utf8.encode(jsonText));
-    final bytes = vault == null
-        ? payload
-        : await SecureBackupCodec(vault.crypto)
-            .encode(payload, vault.backupCode);
+    if (vault == null) throw StateError('备份加密服务尚未初始化');
+    final bytes = await AppBackupCodec(vault.crypto).encode(payload);
     _checkVault(vault, generation);
     await file.writeAsBytes(bytes, flush: true);
     await _withFreshSession(
@@ -862,7 +871,6 @@ class CloudBackupService {
   Future<String> downloadAttendanceBackup({
     required CloudBackupSession session,
     required String accountKey,
-    String? inputRecoveryCode,
   }) async {
     final vault = VaultSession.active;
     final generation = vault?.generation;
@@ -875,20 +883,21 @@ class CloudBackupService {
       ),
     );
     _checkVault(vault, generation);
-    if (PortableBackup.isEnvelope(bytes)) {
-      if (vault == null || inputRecoveryCode == null) {
-        throw StateError('请输入原备份恢复码并解锁资料');
-      }
-      final payload = await SecureBackupCodec(vault.crypto)
-          .decode(Uint8List.fromList(bytes), inputRecoveryCode);
+    if (PortableBackup.isBuiltInEnvelope(bytes)) {
+      if (vault == null) throw StateError('请先打开应用安全会话');
+      final payload =
+          await AppBackupCodec(vault.crypto).decode(Uint8List.fromList(bytes));
       _checkVault(vault, generation);
       return utf8.decode(payload);
+    }
+    if (PortableBackup.isEnvelope(bytes)) {
+      throw StateError('旧版口令加密附属备份不再支持恢复');
     }
     return utf8.decode(bytes, allowMalformed: true);
   }
 
-  Future<void> _saveSession(CloudBackupSession session,
-      VaultSession? vault, int? generation) async {
+  Future<void> _saveSession(
+      CloudBackupSession session, VaultSession? vault, int? generation) async {
     _checkVault(vault, generation);
     final file = await _sessionFile();
     await file.parent.create(recursive: true);

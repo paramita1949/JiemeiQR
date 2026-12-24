@@ -45,7 +45,6 @@ class LanTransferService {
   final InternetAddress _bindAddress;
   final int _discoveryPort;
   final InternetAddress _discoveryAddress;
-  Future<String?> Function()? _recoveryCodeProvider;
   VaultSession? _receiveVault;
   int? _receiveGeneration;
   bool _secureReceiveBusy = false;
@@ -54,7 +53,6 @@ class LanTransferService {
 
   Future<ReceiveResult> receiveEncrypted(
     Future<ReceiveResult> Function() receive, {
-    required Future<String?> Function() requestRecoveryCode,
     required int expectedGeneration,
   }) async {
     if (_secureReceiveBusy) throw StateError('已有接收任务');
@@ -66,11 +64,9 @@ class LanTransferService {
     _secureReceiveBusy = true;
     _receiveVault = vault;
     _receiveGeneration = expectedGeneration;
-    _recoveryCodeProvider = requestRecoveryCode;
     try {
       return await receive();
     } finally {
-      _recoveryCodeProvider = null;
       _receiveVault = null;
       _receiveGeneration = null;
       _secureReceiveBusy = false;
@@ -88,19 +84,8 @@ class LanTransferService {
   Future<ImportResult> _importReceived(
       String path, String? config, VaultSession? vault, int? generation) async {
     _checkReceiveSession(vault, generation);
-    String? recoveryCode;
-    if (await _backupService.requiresRecoveryCode(path)) {
-      if (vault == null) throw StateError('加密备份需要已解锁的安全会话');
-      recoveryCode = await _recoveryCodeProvider?.call();
-      if (recoveryCode == null || recoveryCode.trim().isEmpty) {
-        throw const BackupRecoveryCodeRequiredException();
-      }
-    }
-    _checkReceiveSession(vault, generation);
     return _backupService.importDatabaseFromPath(path,
-        incomingAiConfigPath: config,
-        recoveryCode: recoveryCode,
-        expectedGeneration: generation);
+        incomingAiConfigPath: config, expectedGeneration: generation);
   }
 
   HttpServer? _server;

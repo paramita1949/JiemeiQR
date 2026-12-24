@@ -51,8 +51,8 @@ class AppDatabase extends _$AppDatabase {
 
   /// Notification actions own a connection: closing their isolate must not
   /// close sqflite's single-instance connection used by the foreground app.
-  AppDatabase.forNotificationAction()
-      : super(_openConnection(singleInstance: false));
+  AppDatabase.forNotificationAction({VaultSession? session})
+      : super(_openConnection(singleInstance: false, overrideSession: session));
 
   AppDatabase.forTesting(super.executor);
 
@@ -394,8 +394,11 @@ class AppDatabase extends _$AppDatabase {
   }
 }
 
-LazyDatabase _openConnection({bool singleInstance = true}) {
-  final session = VaultSession.active;
+LazyDatabase _openConnection({
+  bool singleInstance = true,
+  VaultSession? overrideSession,
+}) {
+  final session = overrideSession ?? VaultSession.active;
   if (session != null) {
     return LazyDatabase(() async {
       session.requireUnlocked();

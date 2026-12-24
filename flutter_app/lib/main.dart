@@ -3,26 +3,14 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:qrscan_flutter/data/app_database.dart';
 import 'package:qrscan_flutter/features/home/home_screen.dart';
 import 'package:qrscan_flutter/shared/theme/app_theme.dart';
-import 'dart:io';
-import 'package:path/path.dart' as p;
-import 'package:sqflite/sqflite.dart';
 import 'package:jiemei_secure_backup/jiemei_secure_backup.dart';
-import 'package:qrscan_flutter/shared/platform/app_storage_paths.dart';
 import 'package:qrscan_flutter/features/security/security_runtime.dart';
-import 'package:qrscan_flutter/features/security/mobile_backup_session.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   try {
-    final root = await appDocumentsDirectory();
-    final crypto = await initializeSecurityCrypto();
-    final databasePath = Platform.isAndroid || Platform.isIOS
-        ? p.join(await getDatabasesPath(), 'jiemei.sqlite')
-        : p.join(root.path, 'jiemei.sqlite');
-    final session = MobileBackupSession(
-        crypto: crypto, root: root, databasePath: databasePath);
+    final session = await loadDeviceBackupSession();
     VaultSession.active = session;
-    await session.load();
     runApp(const QrScanApp());
   } catch (_) {
     runApp(MaterialApp(

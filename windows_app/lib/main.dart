@@ -87,10 +87,9 @@ Future<void> main() async {
             lifecycleWarning: lifecycle.warning,
             loadSavedPassword: savedPasswords.read,
             saveSavedPassword: savedPasswords.write,
-            saveRecoveryCodes: (local, backup) =>
-                File(p.join(root.path, '洁美管家-恢复码.txt')).writeAsString(
-                    '本机密码恢复码：$local\r\n资料备份恢复码：$backup\r\n',
-                    flush: true),
+            saveLocalRecoveryCode: (local) =>
+                File(p.join(root.path, '洁美管家-恢复码.txt'))
+                    .writeAsString('本机密码恢复码：$local\r\n', flush: true),
             acquireLicense: (subject) async {
               if (license == null) {
                 throw const LicenseException('license_config');

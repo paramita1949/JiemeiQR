@@ -111,12 +111,6 @@ class _LanTransferScreenState extends State<LanTransferScreen> {
     }
   }
 
-  Future<String?> _askBackupRecoveryCode() async {
-    if (!mounted) return null;
-    return showDialog<String>(
-        context: context, builder: (_) => const _BackupRecoveryCodeDialog());
-  }
-
   @override
   void initState() {
     super.initState();
@@ -825,7 +819,6 @@ class _LanTransferScreenState extends State<LanTransferScreen> {
       final result = vault == null
           ? await receive()
           : await _lanTransferService.receiveEncrypted(receive,
-              requestRecoveryCode: _askBackupRecoveryCode,
               expectedGeneration: generation!);
       _checkImportSession(vault, generation);
       await widget.onImportCompleted?.call(seedIfEmpty: false);
@@ -842,9 +835,7 @@ class _LanTransferScreenState extends State<LanTransferScreen> {
       });
       _showSnack('接收完成');
     } on BackupAuthenticationException {
-      _showSnack('原备份恢复码错误，或备份不完整；本机数据未被覆盖');
-    } on BackupRecoveryCodeRequiredException {
-      _showSnack('已取消导入：未提供原备份恢复码');
+      _showSnack('备份校验失败，或备份不完整；本机数据未被覆盖');
     } on ConnectionCodeParseException {
       _showSnack('二维码无效');
       if (mounted) {
@@ -1219,32 +1210,22 @@ class _LanTransferScreenState extends State<LanTransferScreen> {
       _receiveStage = _ReceiveStage.transferring;
     });
     var prepared = false;
+    File? downloadedPackage;
     try {
       final packageFile = await _cloudBackupService.downloadPackage(
         session: session,
         backup: backup,
       );
+      downloadedPackage = packageFile;
       _checkImportSession(vault, generation);
-      final code = await _backupService.requiresRecoveryCode(packageFile.path)
-          ? await _askBackupRecoveryCode()
-          : null;
       if (!mounted) return;
-      if (code == null &&
-          await _backupService.requiresRecoveryCode(packageFile.path)) {
-        if (!mounted) return;
-        setState(() {
-          _receiveStage = _ReceiveStage.idle;
-          _statusText = '已取消导入';
-        });
-        return;
-      }
       _checkImportSession(vault, generation);
       await widget.onPrepareImport?.call();
       prepared = true;
       final result = vault == null
           ? await _backupService.importSharedBackupPackage(packageFile.path)
           : await _backupService.importEncryptedBackupPackage(packageFile.path,
-              recoveryCode: code, expectedGeneration: generation);
+              expectedGeneration: generation);
       _checkImportSession(vault, generation);
       await widget.onImportCompleted?.call(seedIfEmpty: false);
       prepared = false;
@@ -1258,9 +1239,7 @@ class _LanTransferScreenState extends State<LanTransferScreen> {
       });
       _showSnack('云备份已恢复');
     } on BackupAuthenticationException {
-      _showSnack('原备份恢复码错误，或备份不完整；本机数据未被覆盖');
-    } on BackupRecoveryCodeRequiredException {
-      _showSnack('已取消导入：未提供原备份恢复码');
+      _showSnack('备份校验失败，或备份不完整；本机数据未被覆盖');
     } on IncompatibleBackupVersionException {
       _showSnack('云端备份来自新版本，请先升级 App');
       if (mounted) {
@@ -1304,6 +1283,9 @@ class _LanTransferScreenState extends State<LanTransferScreen> {
         });
       }
     } finally {
+      if (downloadedPackage != null) {
+        await _cloudBackupService.releaseRestoreDownload(downloadedPackage);
+      }
       if (prepared && _isCurrentImport(vault, generation)) {
         try {
           _checkImportSession(vault, generation);
@@ -1358,23 +1340,14 @@ class _LanTransferScreenState extends State<LanTransferScreen> {
     var prepared = false;
     try {
       _checkImportSession(vault, generation);
-      final encrypted = await _backupService.requiresRecoveryCode(path);
-      final code = encrypted ? await _askBackupRecoveryCode() : null;
       if (!mounted) return;
-      if (encrypted && code == null) {
-        setState(() {
-          _receiveStage = _ReceiveStage.idle;
-          _statusText = '已取消导入';
-        });
-        return;
-      }
       _checkImportSession(vault, generation);
       await widget.onPrepareImport?.call();
       prepared = true;
       final result = vault == null
           ? await _backupService.importSharedBackupPackage(path)
           : await _backupService.importEncryptedBackupPackage(path,
-              recoveryCode: code, expectedGeneration: generation);
+              expectedGeneration: generation);
       _checkImportSession(vault, generation);
       await widget.onImportCompleted?.call(seedIfEmpty: false);
       prepared = false;
@@ -1389,9 +1362,7 @@ class _LanTransferScreenState extends State<LanTransferScreen> {
       });
       _showSnack('备份文件已导入');
     } on BackupAuthenticationException {
-      _showSnack('原备份恢复码错误，或备份不完整；本机数据未被覆盖');
-    } on BackupRecoveryCodeRequiredException {
-      _showSnack('已取消导入：未提供原备份恢复码');
+      _showSnack('备份校验失败，或备份不完整；本机数据未被覆盖');
     } on ImportSourceMissingException {
       _showSnack('未找到选择的备份文件');
       if (mounted) {
@@ -1621,23 +1592,12 @@ class _LanTransferScreenState extends State<LanTransferScreen> {
     var prepared = false;
     try {
       _checkImportSession(vault, generation);
-      final encrypted =
-          await _backupService.requiresRecoveryCode(snapshot.filePath);
-      final code = encrypted ? await _askBackupRecoveryCode() : null;
       if (!mounted) return;
-      if (encrypted && code == null) {
-        setState(() {
-          _receiveStage = _ReceiveStage.idle;
-          _statusText = '已取消导入';
-        });
-        return;
-      }
       _checkImportSession(vault, generation);
       await widget.onPrepareImport?.call();
       prepared = true;
       final result = await _backupService.restoreBackupSnapshot(
           snapshot.filePath,
-          recoveryCode: code,
           expectedGeneration: generation);
       _checkImportSession(vault, generation);
       await widget.onImportCompleted?.call(seedIfEmpty: false);
@@ -1649,9 +1609,7 @@ class _LanTransferScreenState extends State<LanTransferScreen> {
       setState(() => _statusText = '恢复完成，已自动备份当前数据：${result.backupFileName}');
       _showSnack('备份已恢复');
     } on BackupAuthenticationException {
-      _showSnack('原备份恢复码错误，或备份不完整；本机数据未被覆盖');
-    } on BackupRecoveryCodeRequiredException {
-      _showSnack('已取消导入：未提供原备份恢复码');
+      _showSnack('备份校验失败，或备份不完整；本机数据未被覆盖');
     } on InvalidImportDatabaseException {
       _showSnack('备份文件无效，无法恢复');
     } on BackupSourceMissingException {
@@ -3505,68 +3463,4 @@ String _formatSnapshotTime(DateTime value) {
   String pad2(int n) => n.toString().padLeft(2, '0');
   return '${local.year}.${local.month}.${local.day} '
       '${pad2(local.hour)}:${pad2(local.minute)}';
-}
-
-class _BackupRecoveryCodeDialog extends StatefulWidget {
-  const _BackupRecoveryCodeDialog();
-  @override
-  State<_BackupRecoveryCodeDialog> createState() =>
-      _BackupRecoveryCodeDialogState();
-}
-
-class _BackupRecoveryCodeDialogState extends State<_BackupRecoveryCodeDialog> {
-  final _controller = TextEditingController();
-  final _form = GlobalKey<FormState>();
-  String get _normalized =>
-      _controller.text.replaceAll(RegExp(r'[\s-]'), '').toUpperCase();
-  @override
-  void dispose() {
-    _controller.clear();
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _submit() {
-    if (_form.currentState!.validate()) Navigator.of(context).pop(_normalized);
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-        title: const Text('备份恢复码'),
-        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-        scrollable: true,
-        content: SizedBox(
-            width: 420,
-            child: Form(
-                key: _form,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('请输入原备份的恢复码，不是本机登录密码。'),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      key: const ValueKey('backup-recovery-code'),
-                      controller: _controller,
-                      autofocus: true,
-                      obscureText: true,
-                      enableSuggestions: false,
-                      autocorrect: false,
-                      decoration: const InputDecoration(labelText: '原备份恢复码'),
-                      textInputAction: TextInputAction.done,
-                      onFieldSubmitted: (_) => _submit(),
-                      validator: (_) =>
-                          RegExp(r'^[0-9A-F]{32}$').hasMatch(_normalized)
-                              ? null
-                              : '请输入32位恢复码（可带空格或短横线）',
-                    ),
-                  ],
-                ))),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('取消')),
-          FilledButton(onPressed: _submit, child: const Text('继续导入')),
-        ],
-      );
 }

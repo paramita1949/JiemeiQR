@@ -92,11 +92,11 @@ class CipherDatabase {
         calloc.free(from);
         calloc.free(to);
       }
+    } else if (Platform.isAndroid) {
+      publishExclusiveCopy(staged, destination);
     } else {
       final library = Platform.isMacOS
           ? '/usr/lib/libSystem.B.dylib'
-          : Platform.isAndroid
-          ? 'libc.so'
           : 'libc.so.6';
       final link = DynamicLibrary.open(library)
           .lookupFunction<
@@ -114,6 +114,42 @@ class CipherDatabase {
         calloc.free(from);
         calloc.free(to);
       }
+    }
+  }
+
+  /// Android code_cache volume may reject hard links. Create the destination
+  /// exclusively, copy and flush bytes, and remove only our partial output.
+  static void publishExclusiveCopy(File staged, String destination) {
+    RandomAccessFile? output;
+    var created = false;
+    try {
+      File(destination).createSync(exclusive: true);
+      created = true;
+      output = File(destination).openSync(mode: FileMode.writeOnly);
+      final input = staged.openSync(mode: FileMode.read);
+      try {
+        while (true) {
+          final chunk = input.readSync(64 * 1024);
+          if (chunk.isEmpty) break;
+          output.writeFromSync(chunk);
+        }
+      } finally {
+        input.closeSync();
+      }
+      output.flushSync();
+      output.closeSync();
+      output = null;
+      staged.deleteSync();
+    } catch (_) {
+      try {
+        output?.closeSync();
+      } catch (_) {}
+      if (created) {
+        try {
+          File(destination).deleteSync();
+        } catch (_) {}
+      }
+      throw FileSystemException('密文发布失败：目标已存在或不可写', destination);
     }
   }
 

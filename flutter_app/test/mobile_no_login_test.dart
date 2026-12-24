@@ -71,8 +71,34 @@ void main() {
         crypto: crypto, root: directory, databasePath: path);
     sessions.add(session);
     await session.load();
+    final encrypted = session.openDatabase(path);
+    encrypted.close();
     VaultSession.active = session;
     return session;
+  }
+
+  Future<Uint8List> oldPlainDatabase(int stock) async {
+    final file = File('${root.path}/old-plain-$stock.sqlite');
+    final database = AppDatabase.forTesting(NativeDatabase(file));
+    final id = await database.into(database.products).insert(
+          ProductsCompanion.insert(
+            code: 'P1',
+            name: '旧版云端库存',
+            boxesPerBoard: 40,
+            piecesPerBox: 12,
+          ),
+        );
+    await database.into(database.batches).insert(
+          BatchesCompanion.insert(
+            productId: id,
+            actualBatch: 'AB',
+            dateBatch: 'D',
+            initialBoxes: stock,
+            boxesPerBoard: 40,
+          ),
+        );
+    await database.close();
+    return file.readAsBytes();
   }
 
   BackupService backup(MobileBackupSession session) => BackupService(
@@ -81,35 +107,54 @@ void main() {
       databaseDirectoryProvider: () async => session.root,
       nowProvider: () => DateTime(2026, 12, 24, 16, 4, 5));
 
-  test(
-      'phone starts and restarts without account, password or local encryption',
+  test('phone starts without login and stores SQLCipher database bytes',
       () async {
     final session = await phone('sender', 10);
-    final code = session.backupCode;
     expect(session.isUnlocked, isTrue);
     expect(await session.metadataFile.exists(), isFalse);
     expect(
         PortableBackup.isPlainSqlite(
             await File(session.databasePath).readAsBytes()),
-        isTrue);
+        isFalse);
     await session.lock();
     expect(session.isUnlocked, isTrue);
     await session.load();
-    expect(session.backupCode, code);
+  });
+
+  test(
+      'notification connection opens the same encrypted database independently',
+      () async {
+    final foreground = await phone('notification', 27);
+    final background = MobileBackupSession(
+      crypto: crypto,
+      root: foreground.root,
+      databasePath: foreground.databasePath,
+    );
+    sessions.add(background);
+    VaultSession.active = null;
+    await background.load();
+    final db = AppDatabase.forNotificationAction(session: background);
+    try {
+      final batches = await db.select(db.batches).get();
+      expect(batches.single.initialBoxes, 27);
+      expect(VaultSession.active, isNull);
+    } finally {
+      await db.close();
+    }
   });
 
   test('phone encrypted export and import preserve data without login',
       () async {
     final sender = await phone('sender', 10);
-    final code = sender.backupCode;
     final exported = await backup(sender).createLocalBackup();
     expect(
-        PortableBackup.isEnvelope(await File(exported.filePath).readAsBytes()),
+        PortableBackup.isBuiltInEnvelope(
+          await File(exported.filePath).readAsBytes(),
+        ),
         isTrue);
     final receiver = await phone('receiver', 2);
-    final receiverCode = receiver.backupCode;
-    final result = await backup(receiver)
-        .importDatabaseFromPath(exported.filePath, recoveryCode: code);
+    final result =
+        await backup(receiver).importSharedBackupPackage(exported.filePath);
     expect(result.importedFromPath, exported.filePath);
     final db = receiver.openDatabase(receiver.databasePath);
     try {
@@ -121,20 +166,21 @@ void main() {
     } finally {
       db.close();
     }
-    expect(receiver.backupCode, receiverCode);
     expect(
         PortableBackup.isPlainSqlite(
             await File(receiver.databasePath).readAsBytes()),
-        isTrue);
+        isFalse);
   });
 
-  test('wrong backup recovery code does not overwrite phone data', () async {
+  test('corrupt encrypted backup does not overwrite phone data', () async {
     final sender = await phone('sender', 10);
     final exported = await backup(sender).createLocalBackup();
+    final damaged = File('${root.path}/damaged.jiemei');
+    final bytes = await File(exported.filePath).readAsBytes();
+    bytes[bytes.length - 1] ^= 0x01;
+    await damaged.writeAsBytes(bytes);
     final receiver = await phone('receiver', 2);
-    await expectLater(
-        backup(receiver).importDatabaseFromPath(exported.filePath,
-            recoveryCode: '00000000000000000000000000000000'),
+    await expectLater(backup(receiver).importSharedBackupPackage(damaged.path),
         throwsA(anything));
     final db = receiver.openDatabase(receiver.databasePath);
     try {
@@ -150,8 +196,7 @@ void main() {
 
   test('old cloud ZIP database restores on phone without local login',
       () async {
-    final sender = await phone('legacy-sender', 10);
-    final database = await File(sender.databasePath).readAsBytes();
+    final database = await oldPlainDatabase(10);
     final manifest = utf8.encode(jsonEncode({
       'type': 'jiemei-backup-share',
       'version': 1,
@@ -192,8 +237,7 @@ void main() {
 
   test('old raw cloud SQLite database restores on phone without login',
       () async {
-    final sender = await phone('raw-cloud-sender', 10);
-    final rawDatabase = await File(sender.databasePath).readAsBytes();
+    final rawDatabase = await oldPlainDatabase(10);
     final receiver = await phone('raw-cloud-receiver', 2);
     final cloud = CloudBackupService(
       api: _LegacyCloudApi(rawDatabase),
@@ -224,8 +268,7 @@ void main() {
 
   test('old cloud ZIP restore survives a stale same-second extraction file',
       () async {
-    final sender = await phone('stale-cloud-sender', 10);
-    final database = await File(sender.databasePath).readAsBytes();
+    final database = await oldPlainDatabase(10);
     final manifest = utf8.encode(jsonEncode({
       'type': 'jiemei-backup-share',
       'version': 1,
@@ -273,7 +316,8 @@ void main() {
     expect(leftovers, isEmpty);
   });
 
-  test('cloud JMBK2 restore replaces mobile database without login', () async {
+  test('cloud JMBK3 restore replaces mobile database without restore code',
+      () async {
     final sender = await phone('encrypted-cloud-sender', 10);
     final package = await backup(sender).createSharePackage();
     final bytes = await File(package.filePath).readAsBytes();
@@ -288,11 +332,7 @@ void main() {
       accessToken: 'test-token',
     );
     final downloaded = await cloud.downloadPackage(session: login);
-    final code = await backup(receiver).requiresRecoveryCode(downloaded.path)
-        ? sender.backupCode
-        : null;
-    await backup(receiver).importEncryptedBackupPackage(downloaded.path,
-        recoveryCode: code, expectedGeneration: receiver.generation);
+    await backup(receiver).importSharedBackupPackage(downloaded.path);
     final db = receiver.openDatabase(receiver.databasePath);
     try {
       expect(

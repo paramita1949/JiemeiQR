@@ -14,6 +14,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:qrscan_flutter/data/app_database.dart';
 import 'package:qrscan_flutter/data/daos/attendance_dao.dart';
 import 'package:qrscan_flutter/features/attendance/attendance_account_resolver.dart';
+import 'package:qrscan_flutter/features/security/security_runtime.dart';
 import 'package:qrscan_flutter/shared/utils/attendance_notification_log.dart';
 import 'package:qrscan_flutter/shared/utils/debug_event_log.dart';
 import 'package:timezone/timezone.dart' as tz;
@@ -316,10 +317,16 @@ class AttendanceCheckoutReminderService {
       return;
     }
     AppDatabase? db;
+    VaultSession? ownedSession;
     try {
       final account =
           await (resolveAccount ?? const AttendanceAccountResolver().resolve)();
-      db = database ?? AppDatabase.forNotificationAction();
+      if (database == null &&
+          VaultSession.active == null &&
+          (Platform.isAndroid || Platform.isIOS)) {
+        ownedSession = await loadDeviceBackupSession();
+      }
+      db = database ?? AppDatabase.forNotificationAction(session: ownedSession);
       final changed = await handleCheckoutNotificationAction(response,
           database: db, activeAccount: account, now: now);
       await AttendanceNotificationLog.write(
@@ -346,7 +353,11 @@ class AttendanceCheckoutReminderService {
           'failed: ${AttendanceNotificationLog.briefError('$error')}');
       // Do not remove the action notification when a database write fails.
     } finally {
-      if (database == null) await db?.close();
+      try {
+        if (database == null) await db?.close();
+      } finally {
+        await ownedSession?.dispose();
+      }
     }
   }
 

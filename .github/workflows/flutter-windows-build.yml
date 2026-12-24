@@ -82,11 +82,22 @@ jobs:
           test/desktop_date_range_endpoint_test.dart
           test/desktop_print_direct_test.dart test/desktop_print_transaction_test.dart
       - name: Integrated security regressions
-        run: flutter test test/security_gate_test.dart test/secure_transfer_integration_test.dart test/sensitive_storage_adapters_test.dart test/license_controller_test.dart
+        run: flutter test --dart-define=JIEMEI_BACKUP_DISTRIBUTION_KEY=00000000000000000000000000000001 test/security_gate_test.dart test/secure_transfer_integration_test.dart test/sensitive_storage_adapters_test.dart test/license_controller_test.dart test/cloud_download_isolation_test.dart
       - name: Version carry tests
         run: python ../tool/test_version_carry.py
       - name: Windows release build
-        run: flutter build windows --release --no-pub --obfuscate --split-debug-info=../security-symbols/windows
+        env:
+          JIEMEI_BACKUP_DISTRIBUTION_KEY: ${{ secrets.JIEMEI_BACKUP_DISTRIBUTION_KEY }}
+        run: |
+          if ($env:JIEMEI_BACKUP_DISTRIBUTION_KEY -cnotmatch '^[0-9A-F]{32}$' -or $env:JIEMEI_BACKUP_DISTRIBUTION_KEY -match '^0{31}[01]$') {
+            throw 'Invalid or missing backup distribution key'
+          }
+          $config = Join-Path $env:RUNNER_TEMP ('jiemei-backup-' + [Guid]::NewGuid().ToString('N') + '.json')
+          try {
+            @{JIEMEI_BACKUP_DISTRIBUTION_KEY = $env:JIEMEI_BACKUP_DISTRIBUTION_KEY} | ConvertTo-Json -Compress | Set-Content -LiteralPath $config -Encoding utf8
+            flutter build windows --release --no-pub "--dart-define-from-file=$config" --obfuscate --split-debug-info=../security-symbols/windows
+            if ($LASTEXITCODE -ne 0) { throw 'Windows native build failed' }
+          } finally { if (Test-Path -LiteralPath $config) { Remove-Item -LiteralPath $config -Force } }
       - name: Package full application
         run: ./tool/package_windows.ps1 -NoBuild -OutputDirectory ../windows-output
       - uses: actions/upload-artifact@v4

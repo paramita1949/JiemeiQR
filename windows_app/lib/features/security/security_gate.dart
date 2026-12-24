@@ -18,7 +18,7 @@ class SecurityGate extends StatefulWidget {
       this.lifecycleWarning,
       this.loadSavedPassword,
       this.saveSavedPassword,
-      this.saveRecoveryCodes,
+      this.saveLocalRecoveryCode,
       this.windows = false});
 
   final VaultSession session;
@@ -32,7 +32,7 @@ class SecurityGate extends StatefulWidget {
   final ValueListenable<String?>? lifecycleWarning;
   final Future<String?> Function()? loadSavedPassword;
   final Future<void> Function(String? password)? saveSavedPassword;
-  final Future<void> Function(String local, String backup)? saveRecoveryCodes;
+  final Future<void> Function(String local)? saveLocalRecoveryCode;
 
   final bool windows;
 
@@ -286,13 +286,11 @@ class _SecurityGateState extends State<SecurityGate>
         if (!mounted || operation != _operation || !session.isUnlocked) return;
         if (needsRecoveryCard) {
           final local = session.recoveryCodeOnSetup;
-          final backup = _backupRecoveryCode();
           if (widget.windows &&
               local != null &&
-              backup != null &&
-              widget.saveRecoveryCodes != null) {
+              widget.saveLocalRecoveryCode != null) {
             try {
-              await widget.saveRecoveryCodes!(local, backup);
+              await widget.saveLocalRecoveryCode!(local);
             } catch (_) {
               _error = '恢复码文件保存失败，请先复制并保存恢复码。';
             }
@@ -353,13 +351,11 @@ class _SecurityGateState extends State<SecurityGate>
     }, setup: firstSetup);
   }
 
-  Future<void> _copyRecoveryCodes() async {
+  Future<void> _copyLocalRecoveryCode() async {
     final local = widget.session.recoveryCodeOnSetup;
-    final backup = _backupRecoveryCode();
-    if (local == null || backup == null) return;
+    if (local == null) return;
     try {
-      await Clipboard.setData(
-          ClipboardData(text: '本机密码恢复码：$local\n资料备份恢复码：$backup'));
+      await Clipboard.setData(ClipboardData(text: '本机密码恢复码：$local'));
       if (mounted) {
         DesktopNotice.of(context)
             .showSnackBar(const SnackBar(content: Text('恢复码已复制。')));
@@ -369,15 +365,6 @@ class _SecurityGateState extends State<SecurityGate>
         DesktopNotice.of(context)
             .showSnackBar(const SnackBar(content: Text('复制失败，请手动选择恢复码。')));
       }
-    }
-  }
-
-  String? _backupRecoveryCode() {
-    // A password recovery rotates the local code but keeps the backup secret.
-    try {
-      return widget.session.backupCodeOnSetup ?? widget.session.backupCode;
-    } catch (_) {
-      return null; // A restricted license/session must not expose the secret.
     }
   }
 
@@ -472,11 +459,7 @@ class _SecurityGateState extends State<SecurityGate>
     final card = !blocked && _recoveryCard && session.isUnlocked && !_shielded;
     // Never retain recovery-code copies in widget state or show them while locked.
     final localCode = card ? session.recoveryCodeOnSetup : null;
-    final backupCode = card ? _backupRecoveryCode() : null;
-    final codesReady = localCode != null &&
-        localCode.isNotEmpty &&
-        backupCode != null &&
-        backupCode.isNotEmpty;
+    final codesReady = localCode != null && localCode.isNotEmpty;
     final rawError = _error ?? session.error;
     final error = !widget.windows && _sessionAuthorizationCode(rawError) != null
         ? '资料操作失败，请重试。'
@@ -517,8 +500,6 @@ class _SecurityGateState extends State<SecurityGate>
                             const Text('本机密码恢复码'),
                             SelectableText(localCode ?? '恢复码暂不可用'),
                             const SizedBox(height: 12),
-                            const Text('资料备份恢复码'),
-                            SelectableText(backupCode ?? '恢复码暂不可用'),
                             if (!codesReady) const Text('恢复卡未完整生成，暂不能进入软件。'),
                             const SizedBox(height: 12),
                             FilledButton(
@@ -536,7 +517,7 @@ class _SecurityGateState extends State<SecurityGate>
                                     : null,
                                 child: const Text('进入软件')),
                             OutlinedButton.icon(
-                                onPressed: _copyRecoveryCodes,
+                                onPressed: _copyLocalRecoveryCode,
                                 icon: const Icon(Icons.copy_outlined),
                                 label: const Text('一键复制恢复码')),
                           ] else ...[
