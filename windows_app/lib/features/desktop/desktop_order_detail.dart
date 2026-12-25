@@ -433,7 +433,7 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
                                       IconButton(
                                           key: const ValueKey(
                                               'desktop-order-print'),
-                                          tooltip: '打印订单标签',
+                                          tooltip: '打印标签',
                                           onPressed: _busy
                                               ? null
                                               : () => showDesktopOrderLabels(

@@ -222,7 +222,7 @@ void main() {
           expect(find.byKey(const ValueKey('desktop-order-content-scroll')),
               findsOneWidget);
         }
-        for (final tooltip in ['编辑订单', '打印订单标签', '标签属性设置',
+        for (final tooltip in ['编辑订单', '打印标签', '标签属性设置',
           '扫码定位产品', '删除订单', '刷新当前运单']) {
           final action = find.byTooltip(tooltip);
           expect(action, findsOneWidget);

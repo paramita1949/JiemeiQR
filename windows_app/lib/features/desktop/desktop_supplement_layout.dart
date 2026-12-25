@@ -87,15 +87,8 @@ class DesktopSupplementLayout {
       if (!fontSize(id).isFinite || fontSize(id) < 6 || fontSize(id) > 24) {
         throw const FormatException('字号须为6至24');
       }
-      for (var column = 0; column < page.columns; column++) {
-        final ink = rect(id, column);
-        if (ink.left < 0 ||
-            ink.top < 0 ||
-            ink.right > page.sheetWidth ||
-            ink.bottom > page.sheetHeight) {
-          throw const FormatException('标签偏移使内容超出页面，请调整左右标签位置');
-        }
-      }
+      // Printer calibration may move ink beyond the paper edge. Validate the
+      // unshifted element above, but do not reject the physical print offset.
     }
   }
 
@@ -184,7 +177,7 @@ class _DesktopSupplementPropertiesDialogState
     return AlertDialog(
         title: const Text('标签属性'),
         content: SizedBox(
-            width: 440,
+            width: 540,
             child: SingleChildScrollView(
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
               DropdownButtonFormField<int>(
@@ -199,21 +192,34 @@ class _DesktopSupplementPropertiesDialogState
                     changed();
                   }),
               const SizedBox(height: 12),
-              Wrap(spacing: 12, runSpacing: 12, children: [
-                for (final e in labels.entries)
-                  SizedBox(
-                      width: 190,
-                      child: TextFormField(
-                          key: ValueKey('supplement-page-${e.key}'),
-                          initialValue: values[e.key],
-                          keyboardType: const TextInputType.numberWithOptions(
-                              decimal: true, signed: true),
-                          decoration: InputDecoration(
-                              labelText: e.value, suffixText: 'mm'),
-                          onChanged: (v) {
-                            values[e.key] = v;
-                            changed();
-                          })),
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                for (final side in ['left', 'right']) ...[
+                  if (side == 'right') const SizedBox(width: 16),
+                  Expanded(
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                        Text(side == 'left' ? '左标签' : '右标签',
+                            textAlign: TextAlign.center,
+                            style: Theme.of(context).textTheme.titleSmall),
+                        for (final axis in ['Horizontal', 'Vertical']) ...[
+                          const SizedBox(height: 12),
+                          TextFormField(
+                              key: ValueKey('supplement-page-$side${axis}Mm'),
+                              initialValue: values['$side${axis}Mm'],
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                      decimal: true, signed: true),
+                              decoration: InputDecoration(
+                                  labelText: axis == 'Horizontal' ? '水平' : '垂直',
+                                  suffixText: 'mm'),
+                              onChanged: (v) {
+                                values['$side${axis}Mm'] = v;
+                                changed();
+                              }),
+                        ],
+                      ])),
+                ],
               ]),
               const SizedBox(height: 12),
               if (error != null)

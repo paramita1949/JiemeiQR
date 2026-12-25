@@ -69,7 +69,7 @@ void main() {
     expect(t.getRect(key('desktop-order-header-inline')), headerBefore);
     for (final f in [
       find.byTooltip('编辑订单'),
-      find.byTooltip('打印订单标签'),
+      find.byTooltip('打印标签'),
       key('desktop-order-flow-compact'),
       key('desktop-order-total-boxes'),
       key('order-line-cell-8-1')

@@ -199,7 +199,7 @@ void main() {
     await t.tap(find.byKey(const ValueKey('desktop-order-urgent')));
     await t.pumpAndSettle();
     expect((await OrderDao(db).orderDetail(id)).order.isUrgent, false);
-    expect(find.byTooltip('打印订单标签'), findsOneWidget);
+    expect(find.byTooltip('打印标签'), findsOneWidget);
     final scroll = find.byKey(const ValueKey('desktop-line-horizontal'));
     await t.drag(scroll, const Offset(-2200, 0));
     await t.pumpAndSettle();
@@ -449,7 +449,7 @@ void main() {
                         database: db, orderId: id, onFinished: (_) {}))),
             width: width,
             scale: 1.5);
-        expect(find.byTooltip('打印订单标签'), findsOneWidget);
+        expect(find.byTooltip('打印标签'), findsOneWidget);
         expect(find.byKey(const ValueKey('desktop-order-scanner')),
             findsOneWidget);
         expect(
@@ -472,8 +472,8 @@ void main() {
                   .byKey(const ValueKey('desktop-order-total-boxes'))
                   .hitTestable(),
               findsOneWidget);
-          await t.ensureVisible(find.byTooltip('打印订单标签'));
-          expect(find.byTooltip('打印订单标签').hitTestable(), findsOneWidget);
+          await t.ensureVisible(find.byTooltip('打印标签'));
+          expect(find.byTooltip('打印标签').hitTestable(), findsOneWidget);
         }
         await t.ensureVisible(find.widgetWithText(OutlinedButton, '完成'));
         expect(find.widgetWithText(OutlinedButton, '完成').hitTestable(),

@@ -67,10 +67,10 @@ void main() {
     await tap(t, find.text(value).last);
   }
 
-  Future<void> pageWidth(WidgetTester t, String value) async {
+  Future<void> pageOffset(WidgetTester t, String value) async {
     await tap(t, find.byTooltip('标签属性'));
     await t.enterText(
-        find.byKey(const ValueKey('supplement-page-widthMm')), value);
+        find.byKey(const ValueKey('supplement-page-rightHorizontalMm')), value);
     await t.pumpAndSettle();
     await tap(t, find.byKey(const ValueKey('supplement-page-save')));
   }
@@ -114,26 +114,26 @@ void main() {
     await tap(t, find.text('另存方案'));
     await name(t, '双列标准');
     expect(find.text('方案已保存：双列标准'), findsOneWidget);
-    await pageWidth(t, '50');
+    await pageOffset(t, '-1');
     // Auto-persist current layout must not overwrite the named saved template.
-    expect((stored(store)['schemes']['双列标准']['page']['widthMm']), 40);
+    expect((stored(store)['schemes']['双列标准']['page']['rightHorizontalMm']), 0);
     await tap(t, find.text('另存方案'));
-    await name(t, '双列加宽');
+    await name(t, '双列偏移');
     await choose(t, '双列标准');
-    expect(current(t).page.widthMm, 40);
-    await choose(t, '双列加宽');
-    expect(current(t).page.widthMm, 50);
-    await pageWidth(t, '55');
+    expect(current(t).page.rightHorizontalMm, 0);
+    await choose(t, '双列偏移');
+    expect(current(t).page.rightHorizontalMm, -1);
+    await pageOffset(t, '-2');
     await tap(t, find.text('保存方案'));
-    expect(stored(store)['schemes']['双列加宽']['page']['widthMm'], 55);
+    expect(stored(store)['schemes']['双列偏移']['page']['rightHorizontalMm'], -2);
     expect((stored(store)['schemes'] as Map).length, 2);
     await captureDesktopUi(t, 'supplement-schemes');
     await tap(t, find.text('关闭'));
     await open(t, store);
-    expect(current(t).page.widthMm, 55);
-    expect(stored(store)['activeScheme'], '双列加宽');
+    expect(current(t).page.rightHorizontalMm, -2);
+    expect(stored(store)['activeScheme'], '双列偏移');
     await choose(t, '双列标准');
-    expect(current(t).page.widthMm, 40);
+    expect(current(t).page.rightHorizontalMm, 0);
     expect(
         store.documents.keys.where((k) => k.startsWith('order_label_layout')),
         isEmpty);
@@ -182,19 +182,19 @@ void main() {
     await open(t, store);
     await tap(t, find.text('另存方案'));
     await name(t, '标准');
-    await pageWidth(t, '50');
+    await pageOffset(t, '-1');
     final before = store.documents[DesktopSupplementLayout.storeKey];
     store.failWrite = true;
     await tap(t, find.text('保存方案'));
     expect(find.textContaining('方案保存失败'), findsOneWidget);
     expect(store.documents[DesktopSupplementLayout.storeKey], before);
-    expect(current(t).page.widthMm, 50);
+    expect(current(t).page.rightHorizontalMm, -1);
     store.failWrite = false;
     await tap(t, find.text('保存方案'));
-    expect(stored(store)['schemes']['标准']['page']['widthMm'], 50);
+    expect(stored(store)['schemes']['标准']['page']['rightHorizontalMm'], -1);
     await tap(t, find.text('关闭'));
     await open(t, store);
-    expect(current(t).page.widthMm, 50);
+    expect(current(t).page.rightHorizontalMm, -1);
     print('SCHEME_FAILED_WRITE_PRESERVED_RETRY=true');
   });
 

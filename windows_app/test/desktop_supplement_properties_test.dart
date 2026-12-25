@@ -187,6 +187,51 @@ void main() {
     expect(store.documents[DesktopSupplementLayout.storeKey], isNull);
   });
 
+  testWidgets('printer offsets beyond paper save reopen and generate PDF',
+      (t) async {
+    final store = MemoryDesktopStore();
+    await open(t, store);
+    await t.tap(find.byTooltip('标签属性'));
+    await t.pumpAndSettle();
+    for (final entry in {
+      'leftHorizontalMm': '-5',
+      'leftVerticalMm': '-3',
+      'rightHorizontalMm': '5',
+      'rightVerticalMm': '2',
+    }.entries) {
+      await t.enterText(
+          find.byKey(ValueKey('supplement-page-${entry.key}')), entry.value);
+      await t.pumpAndSettle();
+    }
+    expect(find.textContaining('标签偏移使内容超出页面'), findsNothing);
+    await t.tap(find.byKey(const ValueKey('supplement-page-save')));
+    await t.pumpAndSettle();
+    final shifted = current(t);
+    expect(shifted.page.leftHorizontalMm, -5);
+    expect(shifted.page.leftVerticalMm, -3);
+    expect(shifted.page.rightHorizontalMm, 5);
+    expect(shifted.page.rightVerticalMm, 2);
+    expect(shifted.rect('qr', 0).top, -3);
+    expect(
+        shifted.rect('batch', 1).right, greaterThan(shifted.page.sheetWidth));
+    final bytes = await buildDesktopSupplementLabelPdf(
+        DesktopSupplementLabel(
+            productCode: '72067',
+            actualBatch: 'FCHBLEZ',
+            dateBatch: '2029.9.7',
+            serial: '0090468812'),
+        layout: shifted,
+        fontBytes: font);
+    expect(bytes.length, greaterThan(1000));
+    await t.tap(find.text('关闭'));
+    await t.pumpAndSettle();
+    await open(t, store);
+    expect(current(t).toJson(), shifted.toJson());
+    expect(t.takeException(), isNull);
+    print(
+        'OUTSIDE_PAPER_OFFSETS_SAVED_REOPENED=true; PDF_BYTES=${bytes.length}');
+  });
+
   testWidgets(
       'single editor resizes drags and changes text font; paired preview reflects all',
       (t) async {

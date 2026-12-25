@@ -302,40 +302,35 @@ class _DesktopShellState extends State<DesktopShell> {
                       Padding(
                           padding: const EdgeInsets.symmetric(
                               horizontal: 8, vertical: 2),
-                          child: Tooltip(
-                              message: entry.value.$1,
-                              child: TextButton(
-                                  key: ValueKey('desktop-nav-${entry.key}'),
-                                  style: TextButton.styleFrom(
-                                      minimumSize: Size(0, wide ? 44 : 52),
-                                      padding: EdgeInsets.symmetric(
-                                          horizontal: wide ? 12 : 4,
-                                          vertical: 10),
-                                      shape: RoundedRectangleBorder(
-                                          borderRadius:
-                                              BorderRadius.circular(8)),
-                                      backgroundColor: _module == entry.key
-                                          ? colors.primaryContainer
-                                          : null,
-                                      foregroundColor: _module == entry.key
-                                          ? colors.onPrimaryContainer
-                                          : colors.onSurfaceVariant),
-                                  onPressed: _importing || _workspaces!.saving
-                                      ? null
-                                      : () => _navigate(entry.key),
-                                  child: wide
-                                      ? Row(children: [
-                                          Icon(entry.value.$2, size: 20),
-                                          const SizedBox(width: 12),
-                                          Expanded(child: Text(entry.value.$1))
-                                        ])
-                                      : Column(children: [
-                                          Icon(entry.value.$2, size: 20),
-                                          const SizedBox(height: 4),
-                                          Text(entry.value.$1,
-                                              style:
-                                                  const TextStyle(fontSize: 10))
-                                        ])))),
+                          child: TextButton(
+                              key: ValueKey('desktop-nav-${entry.key}'),
+                              style: TextButton.styleFrom(
+                                  minimumSize: Size(0, wide ? 44 : 52),
+                                  padding: EdgeInsets.symmetric(
+                                      horizontal: wide ? 12 : 4, vertical: 10),
+                                  shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(8)),
+                                  backgroundColor: _module == entry.key
+                                      ? colors.primaryContainer
+                                      : null,
+                                  foregroundColor: _module == entry.key
+                                      ? colors.onPrimaryContainer
+                                      : colors.onSurfaceVariant),
+                              onPressed: _importing || _workspaces!.saving
+                                  ? null
+                                  : () => _navigate(entry.key),
+                              child: wide
+                                  ? Row(children: [
+                                      Icon(entry.value.$2, size: 20),
+                                      const SizedBox(width: 12),
+                                      Expanded(child: Text(entry.value.$1))
+                                    ])
+                                  : Column(children: [
+                                      Icon(entry.value.$2, size: 20),
+                                      const SizedBox(height: 4),
+                                      Text(entry.value.$1,
+                                          style: const TextStyle(fontSize: 10))
+                                    ]))),
                   ])),
               const Divider(height: 1),
               Padding(

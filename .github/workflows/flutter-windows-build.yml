@@ -81,6 +81,9 @@ jobs:
           test/desktop_monthly_day_filter_test.dart test/desktop_monthly_followup_test.dart
           test/desktop_date_range_endpoint_test.dart
           test/desktop_print_direct_test.dart test/desktop_print_transaction_test.dart
+          test/desktop_hover_properties_correction_test.dart
+          test/desktop_supplement_properties_test.dart test/desktop_supplement_schemes_test.dart
+          test/desktop_sidebar_layout_test.dart
       - name: Integrated security regressions
         run: flutter test --dart-define=JIEMEI_BACKUP_DISTRIBUTION_KEY=00000000000000000000000000000001 test/desktop_no_auth_test.dart test/secure_transfer_integration_test.dart test/sensitive_storage_adapters_test.dart test/cloud_download_isolation_test.dart
       - name: Version carry tests
