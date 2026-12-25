@@ -749,7 +749,7 @@ class _DesktopNewOrderWorkspaceState extends State<DesktopNewOrderWorkspace> {
                       future: _loadingModels,
                       builder: (context, snapshot) {
                         if (snapshot.connectionState != ConnectionState.done) {
-                          return const LinearProgressIndicator();
+                          return const Text('正在读取识别模型…');
                         }
                         final config = snapshot.data;
                         if (config == null || snapshot.hasError) {
