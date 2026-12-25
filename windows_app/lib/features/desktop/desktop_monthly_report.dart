@@ -1086,56 +1086,79 @@ class _DesktopMonthlyReportState extends State<DesktopMonthlyReport> {
               flex: 7,
               child: Padding(padding: const EdgeInsets.all(8), child: batch)),
         ]);
+    // The date strip reserves one logical pixel for the column separator.
+    final headerHeight = dayWidth - 1 - height;
     final result = Column(children: [
-      DecoratedBox(
-          decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.surfaceContainerLow),
-          child: split(
-              identityColumns(const Text('产品码'), const Text('批号 / 日期')),
-              strip([
-                for (var day = 1; day <= count; day++)
-                  Padding(
-                      padding: const EdgeInsets.all(8),
-                      child: Column(mainAxisSize: MainAxisSize.min, children: [
-                        Text('${month.month}.$day',
-                            key: ValueKey('monthly-day-$day'),
-                            textAlign: TextAlign.center),
-                        Text(
-                            '星期${'一二三四五六日'[DateTime(month.year, month.month, day).weekday - 1]}',
-                            key: ValueKey('monthly-weekday-$day'),
-                            style: Theme.of(context).textTheme.bodySmall),
-                      ]))
-              ]),
-              const Padding(
-                  padding: EdgeInsets.all(8),
-                  child: Text('月合计\n箱', textAlign: TextAlign.center)))),
       split(
-          SizedBox(height: height, child: const Center(child: Text('每日合计'))),
+          Column(children: [
+            ColoredBox(
+                color: Theme.of(context).colorScheme.surfaceContainerLow,
+                child: SizedBox(
+                    height: headerHeight,
+                    child: identityColumns(
+                        const Text('产品码'), const Text('批号 / 日期')))),
+            SizedBox(height: height, child: const Center(child: Text('每日合计'))),
+          ]),
           strip([
             for (var day = 1; day <= count; day++)
-              InkWell(
-                  key: ValueKey('monthly-day-filter-$day'),
-                  onTap: (totals[day]?.boxes ?? 0) == 0 &&
-                          (totals[day]?.pieces ?? 0) == 0
-                      ? null
-                      : () => toggleDayFilter(day),
-                  child: ColoredBox(
+              Semantics(
+                  selected: filteredDay == day,
+                  child: Material(
                       color: filteredDay == day
                           ? Theme.of(context).colorScheme.primaryContainer
                           : Colors.transparent,
-                      child: SizedBox(
-                          height: height,
-                          child: Center(
-                              child: quantity(
-                                  totals[day] ?? MonthlyQuantity.zero,
-                                  emptyDash: true,
-                                  key: ValueKey('monthly-day-total-$day'))))))
+                      child: InkWell(
+                          key: ValueKey('monthly-day-filter-$day'),
+                          onTap: (totals[day]?.boxes ?? 0) == 0 &&
+                                  (totals[day]?.pieces ?? 0) == 0
+                              ? null
+                              : () => toggleDayFilter(day),
+                          child: Column(children: [
+                            Ink(
+                                color: filteredDay == day
+                                    ? Colors.transparent
+                                    : Theme.of(context)
+                                        .colorScheme
+                                        .surfaceContainerLow,
+                                height: headerHeight,
+                                width: double.infinity,
+                                child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Text('${month.month}.$day',
+                                          key: ValueKey('monthly-day-$day'),
+                                          textAlign: TextAlign.center),
+                                      Text(
+                                          '星期${'一二三四五六日'[DateTime(month.year, month.month, day).weekday - 1]}',
+                                          key: ValueKey('monthly-weekday-$day'),
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .bodySmall),
+                                    ])),
+                            SizedBox(
+                                height: height,
+                                child: Center(
+                                    child: quantity(
+                                        totals[day] ?? MonthlyQuantity.zero,
+                                        emptyDash: true,
+                                        key: ValueKey(
+                                            'monthly-day-total-$day')))),
+                          ])))),
           ]),
-          SizedBox(
-              height: height,
-              child: Center(
-                  child: quantity(rows.fold(
-                      MonthlyQuantity.zero, (a, b) => a + b.total))))),
+          Column(children: [
+            ColoredBox(
+                color: Theme.of(context).colorScheme.surfaceContainerLow,
+                child: SizedBox(
+                    height: headerHeight,
+                    width: double.infinity,
+                    child: const Center(
+                        child: Text('月合计\n箱', textAlign: TextAlign.center)))),
+            SizedBox(
+                height: height,
+                child: Center(
+                    child: quantity(rows.fold(
+                        MonthlyQuantity.zero, (a, b) => a + b.total)))),
+          ])),
       Divider(
           key: const ValueKey('monthly-summary-divider'),
           height: 1,

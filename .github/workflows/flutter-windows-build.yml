@@ -79,6 +79,7 @@ jobs:
           test/desktop_calendar_storage_test.dart test/desktop_calendar_columns_test.dart
           test/desktop_date_scanner_followup_test.dart test/desktop_monthly_blank_cells_test.dart test/desktop_date_range_apply_test.dart
           test/desktop_monthly_day_filter_test.dart test/desktop_monthly_followup_test.dart
+          test/desktop_monthly_day_block_test.dart
           test/desktop_date_range_endpoint_test.dart
           test/desktop_print_direct_test.dart test/desktop_print_transaction_test.dart
           test/desktop_hover_properties_correction_test.dart
