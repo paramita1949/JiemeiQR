@@ -9,8 +9,12 @@ import 'package:qrscan_windows/data/app_database.dart';
 import 'package:qrscan_windows/data/daos/delivery_plan_dao.dart';
 import 'package:qrscan_windows/features/delivery_plan/delivery_plan_ocr_models.dart';
 import 'package:qrscan_windows/features/delivery_plan/delivery_plan_ocr_service.dart';
+import 'package:qrscan_windows/features/orders/ocr/ai_config_store.dart';
+import 'package:qrscan_windows/features/orders/ocr/windows_clipboard_image.dart';
 import 'package:qrscan_windows/shared/camera/ai_document_image_picker.dart';
 import 'package:qrscan_windows/shared/camera/ai_ocr_image_preparer.dart';
+import 'package:qrscan_windows/shared/platform/app_storage_paths.dart';
+import 'package:path/path.dart' as p;
 import 'package:qrscan_windows/shared/utils/board_calculator.dart';
 import 'desktop_dates.dart';
 import 'desktop_feedback.dart';
@@ -23,6 +27,33 @@ class DesktopPlanDraft {
   final String imagePath;
 }
 
+typedef _DeliveryModel = ({String provider, String model, String label});
+
+class _SelectedDeliveryModelStore extends FileAiConfigStore {
+  const _SelectedDeliveryModelStore(this.source, this.selection);
+  final FileAiConfigStore source;
+  final _DeliveryModel? selection;
+
+  @override
+  Future<AiOcrConfig> load() async {
+    final config = await source.load();
+    final selected = selection;
+    if (selected == null) return config;
+    return config.copyWith(
+      provider: selected.provider,
+      geminiModel: selected.provider == AiOcrConfig.defaultProvider
+          ? selected.model
+          : null,
+      modelscopeModel: selected.provider == AiOcrConfig.modelscopeProvider
+          ? selected.model
+          : null,
+      paddleOcrModel: selected.provider == AiOcrConfig.paddleOcrProvider
+          ? selected.model
+          : null,
+    );
+  }
+}
+
 class DesktopDeliveryWorkspace extends StatefulWidget {
   const DesktopDeliveryWorkspace(
       {super.key,
@@ -31,12 +62,18 @@ class DesktopDeliveryWorkspace extends StatefulWidget {
       this.ocrService,
       this.imagePicker,
       this.imagePreparer = const AiOcrImagePreparer(),
+      this.readClipboardImage = readWindowsClipboardImage,
+      this.configStore = const FileAiConfigStore(),
+      this.imageSourceDirectoryProvider,
       this.onOpenSettings});
   final AppDatabase database;
   final DesktopTaskContext task;
   final DeliveryPlanPhotoOcrService? ocrService;
   final Future<File?> Function(ImageSource)? imagePicker;
   final AiOcrImagePreparer imagePreparer;
+  final Future<Uint8List?> Function() readClipboardImage;
+  final FileAiConfigStore configStore;
+  final Future<Directory> Function()? imageSourceDirectoryProvider;
   final VoidCallback? onOpenSettings;
   @override
   State<DesktopDeliveryWorkspace> createState() =>
@@ -85,6 +122,11 @@ class _DesktopDeliveryWorkspaceState extends State<DesktopDeliveryWorkspace> {
   final Map<int, String> _searchIndex = {};
   late Future<List<DeliveryPlanRecordSummary>> _records;
   Future<DeliveryPlanRecordDetail?>? _detail;
+  Future<AiOcrConfig>? _loadingConfig;
+  _DeliveryModel? _selectedModel;
+  Uint8List? _imageBytes;
+  File? _pickedImage;
+  bool _readingImage = false;
   int _ticket = 0;
   int _recordTicket = 0;
   bool _recognizing = false, _saving = false, _sourceTab = false;
@@ -101,6 +143,15 @@ class _DesktopDeliveryWorkspaceState extends State<DesktopDeliveryWorkspace> {
     _dao = DeliveryPlanDao(widget.database);
     _query = TextEditingController(text: widget.task.deliveryQuery);
     _records = _loadRecords();
+    _loadingConfig = widget.configStore.load();
+    final savedModel = widget.task.drafts['delivery-plan-model'];
+    if (savedModel is Map) {
+      _selectedModel = (
+        provider: savedModel['provider'] as String? ?? '',
+        model: savedModel['model'] as String? ?? '',
+        label: savedModel['label'] as String? ?? ''
+      );
+    }
     final id = widget.task.deliveryRecordId;
     if (id != null) _detail = _dao.recordDetail(id);
   }
@@ -138,6 +189,88 @@ class _DesktopDeliveryWorkspaceState extends State<DesktopDeliveryWorkspace> {
   }
 
   void _reload() => _records = _loadRecords();
+
+  List<_DeliveryModel> _availableModels(AiOcrConfig config) => [
+        if (config.hasGeminiKey)
+          for (final model in {
+            config.geminiModel,
+            ...config.geminiModelPresets
+          })
+            (provider: AiOcrConfig.defaultProvider, model: model, label: model),
+        if (config.hasModelScopeCredential)
+          for (final model in {
+            config.modelscopeModel,
+            ...config.modelScopeModelPresets
+          }.where((model) => model.isNotEmpty))
+            (
+              provider: AiOcrConfig.modelscopeProvider,
+              model: model,
+              label: '魔搭 · $model'
+            ),
+        if (config.hasPaddleOcrCredential)
+          for (final model in {
+            config.paddleOcrModel,
+            ...config.paddleOcrModelPresets
+          })
+            (
+              provider: AiOcrConfig.paddleOcrProvider,
+              model: model,
+              label: model
+            ),
+      ];
+
+  Future<void> _readImage({bool fromClipboard = false}) async {
+    if (_recognizing || _saving || _readingImage) return;
+    setState(() {
+      _readingImage = true;
+      _error = null;
+    });
+    try {
+      final session = VaultSession.active;
+      final generation = session?.generation;
+      final clipboard = await widget.readClipboardImage();
+      File? picked;
+      if (clipboard == null && fromClipboard) {
+        setState(() => _error = '剪贴板没有图片，请复制截图后重试');
+        return;
+      }
+      if (clipboard == null) {
+        picked = await (widget.imagePicker ??
+            pickAiDocumentImage)(ImageSource.gallery);
+        if (picked == null) return;
+      }
+      final bytes = clipboard ?? await SecurityFiles.readBytes(picked!);
+      if (!identical(session, VaultSession.active) ||
+          generation != session?.generation ||
+          session?.isUnlocked == false) {
+        return;
+      }
+      if (bytes.isEmpty) throw StateError('Empty image');
+      setState(() {
+        _imageBytes = bytes;
+        _pickedImage = picked;
+        _error = null;
+        _notice = null;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _error = '未能读取图片，请重新复制或选择图片');
+    } finally {
+      if (mounted) setState(() => _readingImage = false);
+    }
+  }
+
+  Future<String> _persistClipboardImage(Uint8List bytes) async {
+    final directory =
+        await (widget.imageSourceDirectoryProvider ?? appDocumentsDirectory)();
+    final sourceDirectory =
+        Directory(p.join(directory.path, 'delivery_plan_sources'));
+    await sourceDirectory.create(recursive: true);
+    final file = File(p.join(sourceDirectory.path,
+        'delivery-${DateTime.now().microsecondsSinceEpoch}.jpg'));
+    await SecurityFiles.writeBytes(file, bytes);
+    return file.path;
+  }
+
   Future<void> _choose(int id) async {
     if (_saving || _recognizing) return;
     if (_draft != null && !await _discard() || !mounted) return;
@@ -181,32 +314,31 @@ class _DesktopDeliveryWorkspaceState extends State<DesktopDeliveryWorkspace> {
 
   Future<void> _recognize() async {
     if (_recognizing || _saving) return;
+    final bytes = _imageBytes;
+    if (bytes == null) {
+      setState(() => _error = '请先粘贴或选择交货计划图片');
+      return;
+    }
     if (_draft != null && !await _discard() || !mounted) return;
     final ticket = ++_ticket, generation = widget.task.databaseGeneration;
     setState(() {
       _recognizing = true;
       _error = null;
       _notice = null;
-      _progress = '选择交货计划图片…';
+      _progress = '准备图片…';
     });
     try {
-      final image = await (widget.imagePicker ??
-          pickAiDocumentImage)(ImageSource.gallery);
-      if (!_alive(ticket, generation)) return;
-      if (image == null) {
-        setState(() {
-          _recognizing = false;
-          _progress = null;
-        });
-        return;
-      }
-      setState(() => _progress = '准备图片…');
-      final prepared = await widget.imagePreparer.prepare(image);
+      final image = _pickedImage;
+      final prepared = image == null
+          ? await widget.imagePreparer.prepareClipboardImage(bytes)
+          : await widget.imagePreparer.prepare(image);
       DeliveryPlanOcrDraft raw;
       try {
         if (!_alive(ticket, generation)) return;
+        final configStore =
+            _SelectedDeliveryModelStore(widget.configStore, _selectedModel);
         raw = await (widget.ocrService ??
-                const ConfiguredDeliveryPlanOcrService())
+                ConfiguredDeliveryPlanOcrService(configStore: configStore))
             .recognize(prepared.file, onProgress: (message) {
           if (_alive(ticket, generation)) setState(() => _progress = message);
         });
@@ -220,9 +352,11 @@ class _DesktopDeliveryWorkspaceState extends State<DesktopDeliveryWorkspace> {
       if (enriched.positiveRows.isEmpty) {
         setState(() => _error = '未发现需要备货的计划行。检查原图或识别配置后重试。');
       } else {
+        final sourcePath = image?.path ?? await _persistClipboardImage(bytes);
+        if (!_alive(ticket, generation)) return;
         setState(() {
           widget.task.drafts[_draftKey] =
-              DesktopPlanDraft(enriched, image.path);
+              DesktopPlanDraft(enriched, sourcePath);
           widget.task.deliveryRecordId = null;
           _detail = null;
           _sourceTab = false;
@@ -595,14 +729,81 @@ class _DesktopDeliveryWorkspaceState extends State<DesktopDeliveryWorkspace> {
         ]));
   }
 
+  Widget _modelPicker() => FutureBuilder<AiOcrConfig>(
+      future: _loadingConfig,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const SizedBox(width: 220, child: Text('正在读取识别模型…'));
+        }
+        final config = snapshot.data;
+        if (config == null || snapshot.hasError) {
+          return const Text('识别模型读取失败');
+        }
+        final models = _availableModels(config);
+        if (models.isEmpty) return const Text('暂无已配置的识别模型');
+        final selected = models
+            .where((model) =>
+                model.provider == _selectedModel?.provider &&
+                model.model == _selectedModel?.model)
+            .firstOrNull;
+        return SizedBox(
+            width: 260,
+            child: InputDecorator(
+                decoration: const InputDecoration(labelText: '识别模型'),
+                child: DropdownButtonHideUnderline(
+                    child: DropdownButton<_DeliveryModel>(
+                  key: const ValueKey('delivery-plan-model'),
+                  isDense: true,
+                  isExpanded: true,
+                  menuMaxHeight: 280,
+                  value: models.contains(selected) ? selected : null,
+                  hint: const Text('使用默认模型'),
+                  items: [
+                    for (final model in models)
+                      DropdownMenuItem(
+                          value: model,
+                          child: Text(model.label,
+                              maxLines: 1, overflow: TextOverflow.ellipsis)),
+                  ],
+                  onChanged: _recognizing || _saving
+                      ? null
+                      : (model) => setState(() {
+                            _selectedModel = model;
+                            widget.task.drafts['delivery-plan-model'] =
+                                model == null
+                                    ? null
+                                    : {
+                                        'provider': model.provider,
+                                        'model': model.model,
+                                        'label': model.label,
+                                      };
+                          }),
+                ))));
+      });
+
+  KeyEventResult _handleImagePaste(FocusNode _, KeyEvent event) {
+    if (event is! KeyDownEvent ||
+        !HardwareKeyboard.instance.isControlPressed ||
+        HardwareKeyboard.instance.isAltPressed ||
+        HardwareKeyboard.instance.isShiftPressed ||
+        event.logicalKey != LogicalKeyboardKey.keyV) {
+      return KeyEventResult.ignored;
+    }
+    _readImage(fromClipboard: true);
+    return KeyEventResult.handled;
+  }
+
   @override
-  Widget build(BuildContext context) => CallbackShortcuts(bindings: {
+  Widget build(BuildContext context) => Focus(
+      canRequestFocus: false,
+      onKeyEvent: _handleImagePaste,
+      child: CallbackShortcuts(bindings: {
         const SingleActivator(LogicalKeyboardKey.keyF, control: true):
             _searchFocus.requestFocus,
         const SingleActivator(LogicalKeyboardKey.keyO, control: true):
             _recognize,
         const SingleActivator(LogicalKeyboardKey.keyS, control: true): _save,
-      }, child: _body(context));
+      }, child: _body(context)));
   Widget _body(BuildContext context) => Padding(
       padding: const EdgeInsets.all(16),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -613,10 +814,26 @@ class _DesktopDeliveryWorkspaceState extends State<DesktopDeliveryWorkspace> {
             children: [
               FilledButton.icon(
                   key: const ValueKey('plan-pick-image'),
-                  onPressed: _recognizing || _saving ? null : _recognize,
+                  onPressed: _recognizing || _saving || _readingImage
+                      ? null
+                      : () => _readImage(),
                   icon:
                       const Icon(Icons.add_photo_alternate_outlined, size: 20),
                   label: const Text('选择图片')),
+              OutlinedButton.icon(
+                  key: const ValueKey('plan-paste-image'),
+                  onPressed: _recognizing || _saving || _readingImage
+                      ? null
+                      : () => _readImage(fromClipboard: true),
+                  icon: const Icon(Icons.content_paste, size: 18),
+                  label: const Text('粘贴图片')),
+              _modelPicker(),
+              if (_imageBytes != null || _draft != null)
+                FilledButton.icon(
+                    key: const ValueKey('plan-start-recognition'),
+                    onPressed: _recognizing || _saving ? null : _recognize,
+                    icon: const Icon(Icons.document_scanner_outlined, size: 18),
+                    label: const Text('开始识别')),
               DesktopDateControl(
                   value: widget.task.deliveryRange,
                   label: '记录日期',
@@ -633,6 +850,26 @@ class _DesktopDeliveryWorkspaceState extends State<DesktopDeliveryWorkspace> {
                         _recognizing || _saving ? null : widget.onOpenSettings,
                     icon: const Icon(Icons.tune, size: 20)),
             ]),
+        if (_imageBytes != null)
+          Card(
+              key: const ValueKey('plan-image-preview-card'),
+              margin: const EdgeInsets.only(top: 8),
+              child: SizedBox(
+                  height: 144,
+                  child: Row(children: [
+                    Expanded(
+                        child: Image.memory(_imageBytes!,
+                            fit: BoxFit.contain, semanticLabel: '交货计划图片预览')),
+                    IconButton(
+                        tooltip: '移除图片',
+                        onPressed: _readingImage || _recognizing || _saving
+                            ? null
+                            : () => setState(() {
+                                  _imageBytes = null;
+                                  _pickedImage = null;
+                                }),
+                        icon: const Icon(Icons.close))
+                  ]))),
         if (_recognizing)
           Padding(
               padding: const EdgeInsets.only(top: 12),

@@ -67,6 +67,28 @@ void main() {
     await t.enterText(finder, value);
   }
 
+  testWidgets('base product catalog shows long Chinese names on multiple lines',
+      (t) async {
+    const longName = '六神喷雾止痒花露水长名称展示完整性验证';
+    final longProduct = await db.into(db.products).insert(
+        ProductsCompanion.insert(
+            code: '20379',
+            name: longName,
+            piecesPerBox: 12,
+            boxesPerBoard: 40));
+    await start(t);
+    await t.tap(find.byKey(const ValueKey('desktop-nav-base')));
+    await t.pumpAndSettle();
+    final catalog = find.byKey(const ValueKey('base-product-catalog'));
+    expect(t.getSize(catalog).width, 248);
+    final name = find.descendant(
+        of: find.byKey(ValueKey('base-product-$longProduct')),
+        matching: find.text(longName));
+    expect(t.widget<Text>(name).maxLines, 3);
+    expect(find.byTooltip(longName), findsOneWidget);
+    await stop(t);
+  });
+
   testWidgets(
       'base edit stays same task corrects stock remark and date batch string',
       (t) async {

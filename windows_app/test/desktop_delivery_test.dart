@@ -12,6 +12,16 @@ import 'package:qrscan_windows/features/desktop/desktop_delivery.dart';
 import 'package:qrscan_windows/features/desktop/desktop_workspaces.dart';
 import 'package:qrscan_windows/features/delivery_plan/delivery_plan_ocr_models.dart';
 import 'package:qrscan_windows/features/delivery_plan/delivery_plan_ocr_service.dart';
+import 'package:qrscan_windows/features/orders/ocr/ai_config_store.dart';
+
+class _ConfiguredDeliveryModels extends FileAiConfigStore {
+  @override
+  Future<AiOcrConfig> load() async => AiOcrConfig.fromJson({
+        'geminiApiKey': 'fixture-not-a-real-key',
+        'modelscopeToken': 'fixture-not-a-real-token',
+        'modelscopeModel': 'fixture/vision',
+      });
+}
 
 class TestOcr implements DeliveryPlanPhotoOcrService {
   TestOcr(this.result);
@@ -77,8 +87,8 @@ void main() {
   });
   Future<void> waitFor(WidgetTester t, bool Function() ready) async {
     for (var i = 0; i < 500 && !ready(); i++) {
-      await t.runAsync(() =>
-          Future<void>.delayed(const Duration(milliseconds: 10)));
+      await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)));
       await t.pump();
     }
     expect(ready(), isTrue, reason: 'Native fixture I/O did not finish');
@@ -105,19 +115,30 @@ void main() {
     await t.pumpWidget(const SizedBox());
     await t.pumpAndSettle();
   }
+
   Future<void> start(WidgetTester t,
       {Size size = const Size(1440, 900),
-      DeliveryPlanPhotoOcrService? ocr}) async {
+      double textScale = 1,
+      DeliveryPlanPhotoOcrService? ocr,
+      Future<Uint8List?> Function()? readClipboardImage,
+      Future<Directory> Function()? imageSourceDirectoryProvider,
+      FileAiConfigStore configStore = const FileAiConfigStore()}) async {
     await t.binding.setSurfaceSize(size);
     addTearDown(() => t.binding.setSurfaceSize(null));
     addTearDown(() => stop(t));
     await t.pumpWidget(MaterialApp(
-        home: Scaffold(
-            body: DesktopDeliveryWorkspace(
-                database: db,
-                task: task,
-                imagePicker: (_) async => image,
-                ocrService: ocr))));
+        home: MediaQuery(
+            data: MediaQueryData(
+                size: size, textScaler: TextScaler.linear(textScale)),
+            child: Scaffold(
+                body: DesktopDeliveryWorkspace(
+                    database: db,
+                    task: task,
+                    imagePicker: (_) async => image,
+                    readClipboardImage: readClipboardImage ?? () async => null,
+                    configStore: configStore,
+                    imageSourceDirectoryProvider: imageSourceDirectoryProvider,
+                    ocrService: ocr)))));
     await t.pumpAndSettle();
     await drainSourceReads(t);
   }
@@ -230,9 +251,11 @@ void main() {
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('desktop-plan-source')), findsOneWidget);
     await drainSourceReads(t);
-    expect(find.descendant(
-        of: find.byKey(const ValueKey('desktop-plan-source')),
-        matching: find.byType(Image)), findsOneWidget);
+    expect(
+        find.descendant(
+            of: find.byKey(const ValueKey('desktop-plan-source')),
+            matching: find.byType(Image)),
+        findsOneWidget);
     await t.tap(find.text('复核明细'));
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('plan-save')), findsOneWidget);
@@ -250,6 +273,13 @@ void main() {
       final ocr = TestOcr(completer.future);
       await start(t, ocr: ocr);
       await t.tap(find.byKey(const ValueKey('plan-pick-image')));
+      await waitFor(
+          t,
+          () => find
+              .byKey(const ValueKey('plan-image-preview-card'))
+              .evaluate()
+              .isNotEmpty);
+      await t.tap(find.byKey(const ValueKey('plan-start-recognition')));
       // Wait through SecurityFiles/image preparation before cancel/unmount or
       // completing an error. An unobserved mock Future error is not OCR failure.
       await waitFor(t, () => ocr.started.isCompleted);
@@ -279,6 +309,84 @@ void main() {
       await stop(t);
     });
   }
+  testWidgets('clipboard image previews and delivery model selection persists',
+      (t) async {
+    final bytes =
+        Uint8List.fromList(img.encodePng(img.Image(width: 48, height: 48)));
+    await start(t,
+        readClipboardImage: () async => bytes,
+        configStore: _ConfiguredDeliveryModels());
+    await t.tap(find.byKey(const ValueKey('plan-search')));
+    await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await t.sendKeyEvent(LogicalKeyboardKey.keyV);
+    await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await t.pumpAndSettle();
+    expect(
+        find.byKey(const ValueKey('plan-image-preview-card')), findsOneWidget);
+    final model = find.byKey(const ValueKey('delivery-plan-model'));
+    await t.tap(model);
+    await t.pumpAndSettle();
+    await t.tap(find.text('魔搭 · fixture/vision').last);
+    await t.pumpAndSettle();
+    expect(
+        (task.drafts['delivery-plan-model'] as Map)['model'], 'fixture/vision');
+    expect(
+        find.byKey(const ValueKey('plan-start-recognition')), findsOneWidget);
+    await stop(t);
+  });
+  testWidgets('delivery image model controls fit desktop widths and scaling',
+      (t) async {
+    for (final (width, scale) in [
+      (800.0, 1.0),
+      (800.0, 1.5),
+      (1024.0, 1.25),
+      (1366.0, 1.0),
+      (1440.0, 1.5),
+      (1920.0, 1.25),
+    ]) {
+      await start(t, size: Size(width, 768), textScale: scale);
+      expect(find.byKey(const ValueKey('plan-paste-image')), findsOneWidget);
+      expect(
+          find.byKey(const ValueKey('delivery-plan-model')).evaluate().length,
+          lessThanOrEqualTo(1));
+      expect(t.takeException(), isNull, reason: 'width=$width scale=$scale');
+      await stop(t);
+    }
+  });
+  testWidgets('clipboard recognition persists a protected source image',
+      (t) async {
+    final bytes =
+        Uint8List.fromList(img.encodePng(img.Image(width: 48, height: 48)));
+    final completer = Completer<DeliveryPlanOcrDraft>();
+    final ocr = TestOcr(completer.future);
+    await start(t,
+        ocr: ocr,
+        readClipboardImage: () async => bytes,
+        imageSourceDirectoryProvider: () async => temp);
+    await t.tap(find.byKey(const ValueKey('plan-paste-image')));
+    await waitFor(
+        t,
+        () => find
+            .byKey(const ValueKey('plan-image-preview-card'))
+            .evaluate()
+            .isNotEmpty);
+    await t.tap(find.byKey(const ValueKey('plan-start-recognition')));
+    await waitFor(t, () => ocr.started.isCompleted);
+    completer.complete(draft());
+    await waitFor(t, () => find.text('取消').evaluate().isEmpty);
+    final savedDraft = task.drafts['delivery-plan-review'];
+    expect(savedDraft, isA<DesktopPlanDraft>(),
+        reason: find
+            .byType(Text)
+            .evaluate()
+            .map((element) => (element.widget as Text).data)
+            .whereType<String>()
+            .join(' | '));
+    final saved = savedDraft as DesktopPlanDraft;
+    expect(File(saved.imagePath).existsSync(), isTrue);
+    expect(saved.imagePath, contains('delivery_plan_sources'));
+    await stop(t);
+  });
   testWidgets('save failure rolls back record and retains exact review draft',
       (t) async {
     final review = DesktopPlanDraft(

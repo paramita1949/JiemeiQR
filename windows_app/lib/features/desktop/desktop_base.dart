@@ -285,7 +285,8 @@ class _DesktopBaseWorkspaceState extends State<DesktopBaseWorkspace> {
                             children: [
                           if (wide) ...[
                             SizedBox(
-                                width: 192,
+                                key: const ValueKey('base-product-catalog'),
+                                width: 248,
                                 child: Card(
                                     margin: EdgeInsets.zero,
                                     child: Column(children: [
@@ -306,10 +307,12 @@ class _DesktopBaseWorkspaceState extends State<DesktopBaseWorkspace> {
                                                   key: ValueKey(
                                                       'base-product-${p.id}'),
                                                   title: Text(p.code),
-                                                  subtitle: Text(p.name,
-                                                      maxLines: 1,
-                                                      overflow: TextOverflow
-                                                          .ellipsis),
+                                                  subtitle: Tooltip(
+                                                      message: p.name,
+                                                      child: Text(p.name,
+                                                          maxLines: 3,
+                                                          overflow: TextOverflow
+                                                              .ellipsis)),
                                                   selected: _product == p.id,
                                                   onTap: () =>
                                                       _choose(product: p.id))
