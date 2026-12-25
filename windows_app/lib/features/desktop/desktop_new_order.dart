@@ -65,7 +65,7 @@ class _DesktopNewOrderWorkspaceState extends State<DesktopNewOrderWorkspace> {
   bool _saving = false, _recognizing = false;
   String? _error, _progress;
   String? _imageError;
-  bool _readingImage = false, _showModels = false;
+  bool _readingImage = false;
   Uint8List? _imageBytes;
   File? _pickedImage;
   Future<AiOcrConfig>? _loadingModels;
@@ -85,6 +85,15 @@ class _DesktopNewOrderWorkspaceState extends State<DesktopNewOrderWorkspace> {
   void initState() {
     super.initState();
     _generation = widget.task.databaseGeneration;
+    _loadingModels = widget.configStore.load();
+    final savedModel = widget.task.drafts['new-order-model'];
+    if (savedModel is Map) {
+      _selectedModel = (
+        provider: savedModel['provider'] as String? ?? '',
+        model: savedModel['model'] as String? ?? '',
+        label: savedModel['label'] as String? ?? ''
+      );
+    }
     final d = widget.task.drafts['new-order'] as Map<String, Object?>?;
     if (d != null) {
       _number.text = d['number'] as String? ?? '';
@@ -384,13 +393,6 @@ class _DesktopNewOrderWorkspaceState extends State<DesktopNewOrderWorkspace> {
               label: model
             ),
       ];
-
-  void _toggleModels() {
-    setState(() {
-      _showModels = !_showModels;
-      if (_showModels) _loadingModels = widget.configStore.load();
-    });
-  }
 
   Future<void> _recognize() async {
     final bytes = _imageBytes;
@@ -743,58 +745,74 @@ class _DesktopNewOrderWorkspaceState extends State<DesktopNewOrderWorkspace> {
                                   icon: const Icon(Icons.close, size: 18)),
                             ])),
                   const SizedBox(height: 8),
-                  TextButton.icon(
-                      key: const ValueKey('new-order-model-toggle'),
-                      onPressed: _imageBusy ? null : _toggleModels,
-                      icon: Icon(
-                          _showModels ? Icons.expand_less : Icons.expand_more,
-                          size: 18),
-                      label: Text(_showModels ? '收起识别配置' : '识别配置')),
-                  if (_showModels)
-                    FutureBuilder<AiOcrConfig>(
-                        future: _loadingModels,
-                        builder: (context, snapshot) {
-                          if (snapshot.connectionState !=
-                              ConnectionState.done) {
-                            return const LinearProgressIndicator();
-                          }
-                          final config = snapshot.data;
-                          if (config == null || snapshot.hasError) {
-                            return const Text('识别配置读取失败，请收起后重试');
-                          }
-                          final models = _availableModels(config);
-                          if (models.isEmpty) return const Text('暂无已配置的识别模型');
-                          return InputDecorator(
-                              decoration:
-                                  const InputDecoration(labelText: '识别模型'),
-                              child: DropdownButtonHideUnderline(
-                                  child: DropdownButton<_OrderModel>(
-                                key: const ValueKey('new-order-model'),
-                                isDense: true,
-                                isExpanded: true,
-                                menuMaxHeight: 280,
-                                value: models.contains(_selectedModel)
-                                    ? _selectedModel
-                                    : null,
-                                hint: const Text('使用默认模型'),
-                                items: [
-                                  for (final model in models)
-                                    DropdownMenuItem(
-                                        value: model,
-                                        child: Tooltip(
-                                            message: model.label,
-                                            child: Text(model.label,
-                                                maxLines: 1,
-                                                overflow:
-                                                    TextOverflow.ellipsis))),
-                                ],
-                                onChanged: _imageBusy
-                                    ? null
-                                    : (model) => setState(() {
-                                          _selectedModel = model;
-                                        }),
-                              )));
-                        }),
+                  FutureBuilder<AiOcrConfig>(
+                      future: _loadingModels,
+                      builder: (context, snapshot) {
+                        if (snapshot.connectionState != ConnectionState.done) {
+                          return const LinearProgressIndicator();
+                        }
+                        final config = snapshot.data;
+                        if (config == null || snapshot.hasError) {
+                          return const Text('识别配置读取失败，请收起后重试');
+                        }
+                        final models = _availableModels(config);
+                        if (models.isEmpty) return const Text('暂无已配置的识别模型');
+                        final saved = _selectedModel ??
+                            (widget.task.drafts['new-order-model'] is Map
+                                ? (() {
+                                    final value = widget
+                                        .task.drafts['new-order-model'] as Map;
+                                    return (
+                                      provider:
+                                          value['provider'] as String? ?? '',
+                                      model: value['model'] as String? ?? '',
+                                      label: value['label'] as String? ?? ''
+                                    );
+                                  })()
+                                : null);
+                        final selected = models
+                            .where((model) =>
+                                model.provider == saved?.provider &&
+                                model.model == saved?.model)
+                            .firstOrNull;
+                        return InputDecorator(
+                            decoration:
+                                const InputDecoration(labelText: '识别模型'),
+                            child: DropdownButtonHideUnderline(
+                                child: DropdownButton<_OrderModel>(
+                              key: const ValueKey('new-order-model'),
+                              isDense: true,
+                              isExpanded: true,
+                              menuMaxHeight: 280,
+                              value:
+                                  models.contains(selected) ? selected : null,
+                              hint: const Text('使用默认模型'),
+                              items: [
+                                for (final model in models)
+                                  DropdownMenuItem(
+                                      value: model,
+                                      child: Tooltip(
+                                          message: model.label,
+                                          child: Text(model.label,
+                                              maxLines: 1,
+                                              overflow:
+                                                  TextOverflow.ellipsis))),
+                              ],
+                              onChanged: _imageBusy
+                                  ? null
+                                  : (model) => setState(() {
+                                        _selectedModel = model;
+                                        widget.task.drafts['new-order-model'] =
+                                            model == null
+                                                ? null
+                                                : {
+                                                    'provider': model.provider,
+                                                    'model': model.model,
+                                                    'label': model.label,
+                                                  };
+                                      }),
+                            )));
+                      }),
                   if (_imageBytes != null && !_recognizing)
                     Padding(
                         padding: const EdgeInsets.only(top: 8),

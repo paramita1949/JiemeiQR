@@ -88,15 +88,14 @@ void main() {
     expect(pickerCalls, 0);
     expect(t.widget<TextField>(number).controller!.text, 'WB-TEXT');
     expect(await db.select(db.orders).get(), isEmpty);
-    final toggle = find.byKey(const ValueKey('new-order-model-toggle'));
-    await t.tap(toggle);
-    await t.pumpAndSettle();
     final dropdown = find.byKey(const ValueKey('new-order-model'));
+    expect(dropdown, findsOneWidget);
     await t.tap(dropdown);
     await t.pumpAndSettle();
     await t.tap(find.text('魔搭 · fixture/vision').last);
     await t.pumpAndSettle();
     expect(find.text('魔搭 · fixture/vision').hitTestable(), findsOneWidget);
+    expect((task.drafts['new-order-model'] as Map)['model'], 'fixture/vision');
     expect(number, findsOneWidget);
     await captureDesktopUi(t, 'order-image-preview-model');
     final form = find.byKey(const ValueKey('desktop-new-order'));

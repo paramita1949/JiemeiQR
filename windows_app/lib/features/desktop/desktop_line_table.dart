@@ -170,8 +170,10 @@ class DesktopLineTable extends StatelessWidget {
                                                       4,
                                                       text(
                                                           '${l.item.boxes * l.item.piecesPerBox}')),
-                                                  rowCell(5,
-                                                      text('${l.item.boxes}')),
+                                                  rowCell(
+                                                      5,
+                                                      text('${l.item.boxes}',
+                                                          strong: true)),
                                                   // TS is the persisted requirement, never a completion indicator.
                                                   rowCell(
                                                       6,

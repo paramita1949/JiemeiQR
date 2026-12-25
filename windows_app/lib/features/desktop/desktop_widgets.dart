@@ -1249,26 +1249,27 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
                           _rememberContext();
                         }),
                     child: Padding(
-                        padding: const EdgeInsets.all(12),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 8),
                         child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              Text(row.merchant,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                      fontSize: 18,
-                                      height: 1.25,
-                                      fontWeight: FontWeight.w700)),
-                              const SizedBox(height: 6),
                               Row(children: [
+                                Expanded(
+                                    child: Text(row.merchant,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                            fontSize: 16,
+                                            fontWeight: FontWeight.w700))),
+                                const SizedBox(width: 8),
                                 Expanded(
                                     child: Text(row.waybill,
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: const TextStyle(
                                             fontFamily: 'Consolas',
-                                            fontSize: 17,
+                                            fontSize: 15,
                                             fontWeight: FontWeight.w600))),
                                 if (row.urgent)
                                   Text('紧急',
@@ -1276,19 +1277,28 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
                                           color: Colors.red.shade700,
                                           fontWeight: FontWeight.w600)),
                               ]),
-                              const SizedBox(height: 6),
+                              const SizedBox(height: 4),
                               Text('创建 ${_createdText(row.createdAt)}',
                                   style: TextStyle(
                                       fontSize: 14,
                                       color: colors.onSurfaceVariant)),
-                              const SizedBox(height: 8),
+                              const SizedBox(height: 5),
                               Row(children: [
                                 DesktopStatusBadge(status: row.status),
                                 const Spacer(),
-                                Text('${row.boxes} 箱',
-                                    style: TextStyle(
-                                        fontSize: 14,
-                                        color: colors.onSurfaceVariant))
+                                DecoratedBox(
+                                    decoration: BoxDecoration(
+                                        color: colors.primaryContainer,
+                                        borderRadius: BorderRadius.circular(5)),
+                                    child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 8, vertical: 3),
+                                        child: Text('${row.boxes} 箱',
+                                            style: TextStyle(
+                                                fontSize: 14,
+                                                fontWeight: FontWeight.w700,
+                                                color: colors
+                                                    .onPrimaryContainer))))
                               ]),
                             ])))));
       });
