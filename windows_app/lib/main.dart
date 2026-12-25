@@ -1,18 +1,30 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:jiemei_secure_backup/jiemei_secure_backup.dart'
+    show NativeCrypto;
+import 'package:sodium_libs/sodium_libs_sumo.dart';
 import 'package:qrscan_windows/features/desktop/desktop_shell.dart';
 import 'package:qrscan_windows/data/app_database.dart';
 import 'package:qrscan_windows/shared/theme/app_theme.dart';
 import 'package:qrscan_windows/features/update/windows_update.dart';
+import 'package:qrscan_windows/features/license/workers_license_client.dart';
+import 'package:qrscan_windows/features/license/workers_license_gate.dart';
 
-/// Local experiment: start the desktop directly, without an account or license.
+/// Initialize the public-key verifier before constructing the desktop shell.
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  final crypto = NativeCrypto(await SodiumSumoInit.init());
+  final client = WorkersLicenseClient(
+    crypto: crypto,
+    publicKeySpki:
+        'MCowBQYDK2VwAyEAT2NeXVITv6KxOAPQTo77MFX+hbvRJ5AGCkdoJoFT0Y8=',
+    productId: '5d486b7c-5dc2-447c-a483-f0569d8d789f',
+  );
   final updates = WindowsUpdateController(WindowsUpdateService());
   // Do not hold the first frame on the local documents directory or settings
   // file. The app loads its preferences asynchronously and
   // can show its normal loading state while that work completes.
-  runApp(QrScanApp(updates: updates));
+  runApp(QrScanApp(updates: updates, licenseClient: client));
   WidgetsBinding.instance.addPostFrameCallback((_) => updates.check());
 }
 
@@ -22,11 +34,13 @@ class QrScanApp extends StatefulWidget {
     this.database,
     this.desktopPreferences,
     this.updates,
+    this.licenseClient,
   });
 
   final AppDatabase? database;
   final DesktopPreferences? desktopPreferences;
   final WindowsUpdateController? updates;
+  final WorkersLicenseClient? licenseClient;
 
   @override
   State<QrScanApp> createState() => _QrScanAppState();
@@ -96,15 +110,23 @@ class _QrScanAppState extends State<QrScanApp> {
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
-      home: DesktopShell(
-        updateController: widget.updates,
-        database: _database,
-        preferences: preferences,
-        refreshToken: _databaseVersion,
-        onPrepareImport: _prepareImport,
-        onImportCompleted: _importCompleted,
-      ),
+      home: _desktopHome(preferences),
     );
+  }
+
+  Widget _desktopHome(DesktopPreferences? preferences) {
+    final shell = DesktopShell(
+      updateController: widget.updates,
+      database: _database,
+      preferences: preferences,
+      refreshToken: _databaseVersion,
+      onPrepareImport: _prepareImport,
+      onImportCompleted: _importCompleted,
+    );
+    final client = widget.licenseClient;
+    return client == null
+        ? shell
+        : WorkersLicenseGate(client: client, child: shell);
   }
 
   Future<void> _prepareImport() async {
