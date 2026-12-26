@@ -1,4 +1,5 @@
 import 'package:qrscan_windows/shared/utils/board_calculator.dart';
+import 'package:qrscan_windows/shared/widgets/desktop_notice.dart';
 import 'package:qrscan_windows/data/location_photos.dart';
 import 'package:qrscan_windows/shared/widgets/location_photos.dart';
 import 'package:flutter/material.dart';
@@ -245,7 +246,7 @@ class _DesktopBaseEditorState extends State<DesktopBaseEditor> {
       }
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
+        DesktopNotice.of(context)
             .showSnackBar(const SnackBar(content: Text('保存失败，输入已保留，请重试')));
       }
     } finally {
