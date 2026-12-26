@@ -19,10 +19,12 @@ class AttendanceRuleScreen extends StatefulWidget {
     super.key,
     required this.database,
     this.accountKey = 'local',
+    this.cloudBackupService,
   });
 
   final AppDatabase database;
   final String accountKey;
+  final CloudBackupService? cloudBackupService;
 
   @override
   State<AttendanceRuleScreen> createState() => _AttendanceRuleScreenState();
@@ -30,7 +32,7 @@ class AttendanceRuleScreen extends StatefulWidget {
 
 class _AttendanceRuleScreenState extends State<AttendanceRuleScreen> {
   late final AttendanceDao _dao;
-  final _cloudBackupService = CloudBackupService(api: SupabaseCloudBackupApi());
+  late final CloudBackupService _cloudBackupService;
   bool _loading = true;
   bool _cloudBusy = false;
   final _wageController = TextEditingController();
@@ -46,7 +48,10 @@ class _AttendanceRuleScreenState extends State<AttendanceRuleScreen> {
 
   bool _geofenceEnabled = false;
   bool _checkoutReminderEnabled = false;
-  bool _showBackupRecords = false;
+  bool _showLocalBackupRecords = false;
+  bool _showCloudBackupRecords = false;
+  bool _cloudRecordsLoaded = false;
+  List<CloudBackupRemoteBackup> _cloudBackups = const [];
   String _providerSummary = _defaultProviderSummary;
   List<AttendanceBackupSnapshot> _backups = const [];
   GeofenceDailyState? _todayGeofenceState;
@@ -70,6 +75,8 @@ class _AttendanceRuleScreenState extends State<AttendanceRuleScreen> {
   void initState() {
     super.initState();
     _dao = AttendanceDao(widget.database, accountKey: widget.accountKey);
+    _cloudBackupService = widget.cloudBackupService ??
+        CloudBackupService(api: SupabaseCloudBackupApi());
     _load();
   }
 
@@ -314,6 +321,13 @@ class _AttendanceRuleScreenState extends State<AttendanceRuleScreen> {
         accountKey: widget.accountKey,
         jsonText: jsonText,
       );
+      if (_showCloudBackupRecords) {
+        _cloudBackups = await _cloudBackupService.listAttendanceBackups(
+          session: session,
+          accountKey: widget.accountKey,
+        );
+        _cloudRecordsLoaded = true;
+      }
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('签到数据已上传云端')),
@@ -322,6 +336,22 @@ class _AttendanceRuleScreenState extends State<AttendanceRuleScreen> {
   }
 
   Future<void> _downloadAttendanceFromCloud() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('恢复云端打卡记录？'),
+        content: const Text('将替换当前账号的本机打卡数据，建议先生成本地备份。其他账号和业务数据不受影响。'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('取消')),
+          FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('确认恢复')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
     await _runCloudAttendanceAction(() async {
       final session = await _cloudBackupService.loadSavedSession();
       if (session == null) {
@@ -339,6 +369,30 @@ class _AttendanceRuleScreenState extends State<AttendanceRuleScreen> {
         const SnackBar(content: Text('云端签到数据已恢复')),
       );
     });
+  }
+
+  Future<void> _loadCloudBackupRecords() async {
+    await _runCloudAttendanceAction(() async {
+      final session = await _cloudBackupService.loadSavedSession();
+      if (session == null) throw const _AttendanceCloudLoginRequiredException();
+      final rows = await _cloudBackupService.listAttendanceBackups(
+          session: session, accountKey: widget.accountKey);
+      if (!mounted) return;
+      setState(() {
+        _cloudBackups = rows;
+        _cloudRecordsLoaded = true;
+      });
+    });
+  }
+
+  Future<void> _toggleLocalBackupRecords() async {
+    setState(() {
+      _showLocalBackupRecords = !_showLocalBackupRecords;
+      _showCloudBackupRecords = false;
+    });
+    if (!_showLocalBackupRecords) return;
+    final rows = await _dao.listAttendanceBackups();
+    if (mounted) setState(() => _backups = rows);
   }
 
   Future<void> _runCloudAttendanceAction(Future<void> Function() action) async {
@@ -488,26 +542,34 @@ class _AttendanceRuleScreenState extends State<AttendanceRuleScreen> {
                 ? 'Windows 暂不支持系统通知提醒，签到记录和计薪规则仍可使用。'
                 : '到下班时间系统通知提醒，可在通知栏直接下班签到。需允许通知和横幅，省电模式可能延迟。'),
             value: !isWindowsDesktop && _checkoutReminderEnabled,
-            onChanged: isWindowsDesktop ? null : (value) async {
-              if (value) {
-                try {
-                  final granted = await AttendanceCheckoutReminderService.requestNotificationPermission();
-                  if (!mounted) return;
-                  if (!granted) {
-                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('请先在系统设置中允许通知')));
-                    return;
-                  }
-                } catch (_) {
-                  if (!mounted) return;
-                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('通知权限检查失败，请检查系统设置')));
-                  return;
-                }
-              }
-              if (mounted) setState(() => _checkoutReminderEnabled = value);
-            },
+            onChanged: isWindowsDesktop
+                ? null
+                : (value) async {
+                    if (value) {
+                      try {
+                        final granted = await AttendanceCheckoutReminderService
+                            .requestNotificationPermission();
+                        if (!mounted) return;
+                        if (!granted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('请先在系统设置中允许通知')));
+                          return;
+                        }
+                      } catch (_) {
+                        if (!mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('通知权限检查失败，请检查系统设置')));
+                        return;
+                      }
+                    }
+                    if (mounted) {
+                      setState(() => _checkoutReminderEnabled = value);
+                    }
+                  },
           ),
-          if (!isWindowsDesktop) const Text('目标按整分00秒安排；系统可能延迟。日志在首页日志面板抓取。',
-              style: TextStyle(fontSize: 12)),
+          if (!isWindowsDesktop)
+            const Text('目标按整分00秒安排；系统可能延迟。日志在首页日志面板抓取。',
+                style: TextStyle(fontSize: 12)),
           const SizedBox(height: 12),
           _rowField(
             '时薪（元/小时）',
@@ -617,10 +679,12 @@ class _AttendanceRuleScreenState extends State<AttendanceRuleScreen> {
           Switch(
             value: !isWindowsDesktop && _geofenceEnabled,
             activeThumbColor: const Color(0xFF1D4ED8),
-            onChanged: isWindowsDesktop ? null : (v) async {
-              setState(() => _geofenceEnabled = v);
-              await _saveGeofenceOnly();
-            },
+            onChanged: isWindowsDesktop
+                ? null
+                : (v) async {
+                    setState(() => _geofenceEnabled = v);
+                    await _saveGeofenceOnly();
+                  },
           ),
         ],
       ),
@@ -632,8 +696,8 @@ class _AttendanceRuleScreenState extends State<AttendanceRuleScreen> {
             text: isWindowsDesktop
                 ? 'Windows 暂不支持定位自动签到及系统通知；可手动签到、查看记录和设置计薪规则。'
                 : _todayGeofenceState == null
-                ? '打开APP定位到公司范围后自动记录上班，并系统通知反馈'
-                : '今日：${_todayGeofenceState!.wasInside ? '范围内' : '范围外'} · 已触发${_todayGeofenceState!.triggeredCount}次 · 打开APP后系统通知反馈',
+                    ? '打开APP定位到公司范围后自动记录上班，并系统通知反馈'
+                    : '今日：${_todayGeofenceState!.wasInside ? '范围内' : '范围外'} · 已触发${_todayGeofenceState!.triggeredCount}次 · 打开APP后系统通知反馈',
           ),
           const SizedBox(height: 10),
           _rowField(
@@ -677,7 +741,8 @@ class _AttendanceRuleScreenState extends State<AttendanceRuleScreen> {
     return _settingsCard(
       title: '数据备份',
       icon: Icons.inventory_2_rounded,
-      trailing: Text(
+      trailing: Flexible(
+          child: Text(
         widget.accountKey,
         overflow: TextOverflow.ellipsis,
         style: const TextStyle(
@@ -685,7 +750,7 @@ class _AttendanceRuleScreenState extends State<AttendanceRuleScreen> {
           fontSize: 12,
           fontWeight: FontWeight.w700,
         ),
-      ),
+      )),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -693,7 +758,7 @@ class _AttendanceRuleScreenState extends State<AttendanceRuleScreen> {
             icon: Icons.folder_copy_rounded,
             text: latestBackup == null
                 ? '最近暂无本地备份'
-                : '最近备份：${latestBackup.fileName}',
+                : '最近备份：${latestBackup.displayName}',
             muted: true,
           ),
           const SizedBox(height: 10),
@@ -738,21 +803,42 @@ class _AttendanceRuleScreenState extends State<AttendanceRuleScreen> {
             ],
           ),
           const SizedBox(height: 4),
-          TextButton.icon(
-            onPressed: () =>
-                setState(() => _showBackupRecords = !_showBackupRecords),
-            icon: Icon(
-              _showBackupRecords
-                  ? Icons.keyboard_arrow_up_rounded
-                  : Icons.keyboard_arrow_down_rounded,
-            ),
-            label: const Text('备份记录'),
+          const Text(
+            '自动云备份：登录后，应用运行或回到前台时检查；打卡数据变化时上传，无变化每24小时备份。',
+            style: TextStyle(fontSize: 12, color: Color(0xFF74819E)),
+          ),
+          Wrap(
+            spacing: 8,
+            children: [
+              TextButton.icon(
+                onPressed: _toggleLocalBackupRecords,
+                icon: Icon(_showLocalBackupRecords
+                    ? Icons.keyboard_arrow_up_rounded
+                    : Icons.keyboard_arrow_down_rounded),
+                label: const Text('本地备份记录'),
+              ),
+              TextButton.icon(
+                onPressed: _cloudBusy
+                    ? null
+                    : () {
+                        setState(() {
+                          _showCloudBackupRecords = !_showCloudBackupRecords;
+                          _showLocalBackupRecords = false;
+                        });
+                        if (_showCloudBackupRecords) _loadCloudBackupRecords();
+                      },
+                icon: Icon(_showCloudBackupRecords
+                    ? Icons.keyboard_arrow_up_rounded
+                    : Icons.keyboard_arrow_down_rounded),
+                label: const Text('云端备份记录'),
+              ),
+            ],
           ),
           if (_cloudBusy) ...[
             const SizedBox(height: 4),
             const LinearProgressIndicator(minHeight: 3),
           ],
-          if (_showBackupRecords) ...[
+          if (_showLocalBackupRecords) ...[
             const SizedBox(height: 4),
             if (_backups.isEmpty)
               const Padding(
@@ -764,6 +850,28 @@ class _AttendanceRuleScreenState extends State<AttendanceRuleScreen> {
               )
             else
               ..._backups.map(_backupTile),
+          ],
+          if (_showCloudBackupRecords) ...[
+            const Text('云端按当前账号保留最新一份打卡备份。',
+                style: TextStyle(fontSize: 12, color: Color(0xFF74819E))),
+            if (_cloudRecordsLoaded && _cloudBackups.isEmpty)
+              const Text('暂无云端备份记录'),
+            ..._cloudBackups.map((row) => ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(row.fileName),
+                  subtitle: Text(
+                      '${row.createdAt.toLocal()}${row.sizeBytes == null ? '' : ' · ${row.sizeBytes}B'}'),
+                  trailing: IconButton(
+                    tooltip: '恢复',
+                    onPressed: _cloudBusy ? null : _downloadAttendanceFromCloud,
+                    icon: const Icon(Icons.restore_rounded),
+                  ),
+                )),
+            TextButton.icon(
+              onPressed: _cloudBusy ? null : _loadCloudBackupRecords,
+              icon: const Icon(Icons.refresh_rounded),
+              label: const Text('获取云端记录'),
+            ),
           ],
         ],
       ),
@@ -914,7 +1022,7 @@ class _AttendanceRuleScreenState extends State<AttendanceRuleScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  b.fileName,
+                  b.displayName,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(

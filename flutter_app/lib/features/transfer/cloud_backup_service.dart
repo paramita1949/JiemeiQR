@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:qrscan_flutter/features/security/mobile_backup_session.dart';
 import 'package:qrscan_flutter/shared/platform/app_storage_paths.dart';
+import 'package:qrscan_flutter/shared/utils/attendance_backup_name.dart';
 
 typedef CloudDocumentsDirectoryProvider = Future<Directory> Function();
 typedef CloudNowProvider = DateTime Function();
@@ -121,6 +122,12 @@ abstract class CloudBackupApi {
     required CloudBackupSession session,
     int limit = 5,
   });
+
+  Future<List<CloudBackupRemoteBackup>> listAttendanceBackups({
+    required CloudBackupSession session,
+    required String accountKey,
+  }) async =>
+      throw UnsupportedError('当前云端服务不支持打卡备份记录');
 
   Future<void> deleteBackups({
     required CloudBackupSession session,
@@ -325,6 +332,36 @@ class SupabaseCloudBackupApi implements CloudBackupApi {
   }
 
   @override
+  Future<List<CloudBackupRemoteBackup>> listAttendanceBackups({
+    required CloudBackupSession session,
+    required String accountKey,
+  }) async {
+    final expectedPath = CloudBackupService.attendanceObjectPath(accountKey);
+    final prefix = p.posix.dirname(expectedPath);
+    final response = await _sendJsonList(
+      method: 'POST',
+      path: '/storage/v1/object/list/$bucketName',
+      headers: {
+        HttpHeaders.authorizationHeader: 'Bearer ${session.accessToken}',
+        'apikey': publishableKey,
+      },
+      body: {
+        'prefix': prefix,
+        'search': 'latest.attendance.json',
+        'limit': 10,
+        'sortBy': {'column': 'updated_at', 'order': 'desc'},
+      },
+    );
+    return response
+        .whereType<Map>()
+        .map((row) =>
+            _remoteBackupFromJson(row, prefix: prefix, preferUpdatedAt: true))
+        .whereType<CloudBackupRemoteBackup>()
+        .where((row) => row.objectPath == expectedPath)
+        .toList();
+  }
+
+  @override
   Future<void> deleteBackups({
     required CloudBackupSession session,
     required List<String> objectPaths,
@@ -520,18 +557,24 @@ class SupabaseCloudBackupApi implements CloudBackupApi {
     );
   }
 
-  CloudBackupRemoteBackup? _remoteBackupFromJson(Map json) {
+  CloudBackupRemoteBackup? _remoteBackupFromJson(
+    Map json, {
+    String prefix = 'history',
+    bool preferUpdatedAt = false,
+  }) {
     final rawName = json['name']?.toString();
     if (rawName == null || rawName.isEmpty) {
       return null;
     }
     final fileName = p.basename(rawName);
-    final objectPath = rawName.startsWith('history/')
+    final objectPath = rawName.startsWith('$prefix/')
         ? rawName
-        : p.posix.join('history', rawName);
+        : p.posix.join(prefix, rawName);
     final createdAt = DateTime.tryParse(
-          json['created_at']?.toString() ??
-              json['updated_at']?.toString() ??
+          (preferUpdatedAt ? json['updated_at'] : json['created_at'])
+                  ?.toString() ??
+              (preferUpdatedAt ? json['created_at'] : json['updated_at'])
+                  ?.toString() ??
               '',
         ) ??
         _createdAtFromHistoryFileName(fileName) ??
@@ -793,6 +836,26 @@ class CloudBackupService {
       }
       rethrow;
     }
+  }
+
+  Future<List<CloudBackupRemoteBackup>> listAttendanceBackups({
+    required CloudBackupSession session,
+    required String accountKey,
+  }) async {
+    final rows = await _withFreshSession(
+        session,
+        (freshSession) => api.listAttendanceBackups(
+            session: freshSession, accountKey: accountKey));
+    final expectedPath = attendanceObjectPath(accountKey);
+    return rows
+        .where((row) => row.objectPath == expectedPath)
+        .map((row) => CloudBackupRemoteBackup(
+              objectPath: row.objectPath,
+              fileName: attendanceBackupName(row.createdAt.toLocal()),
+              createdAt: row.createdAt,
+              sizeBytes: row.sizeBytes,
+            ))
+        .toList();
   }
 
   Future<void> uploadAttendanceBackup({

@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import 'package:qrscan_flutter/shared/platform/app_storage_paths.dart';
 import 'package:qrscan_flutter/data/app_database.dart';
 import 'package:qrscan_flutter/shared/utils/attendance_notification_log.dart';
+import 'package:qrscan_flutter/shared/utils/attendance_backup_name.dart';
 
 class AttendanceDao {
   AttendanceDao(
@@ -436,9 +437,20 @@ class AttendanceDao {
   Future<AttendanceBackupSnapshot> createAttendanceBackup() async {
     final json = await exportAttendanceJson();
     final dir = await _attendanceBackupDir();
-    final stamp = _fileStamp(DateTime.now());
-    final file =
-        File(p.join(dir.path, 'attendance-backup-$stamp.attendance.json'));
+    final name = attendanceBackupName(DateTime.now());
+    var file = File(p.join(dir.path, '$name.attendance.json'));
+    var sequence = 2;
+    // Exclusive creation also protects simultaneous exports from overwriting.
+    while (true) {
+      try {
+        await file.create(exclusive: true);
+        break;
+      } on FileSystemException {
+        if (!await file.exists()) rethrow;
+        file = File(p.join(dir.path, '$name($sequence).attendance.json'));
+        sequence++;
+      }
+    }
     await SecurityFiles.writeText(file, json);
     return AttendanceBackupSnapshot(
       fileName: p.basename(file.path),
@@ -729,11 +741,6 @@ class AttendanceDao {
     return dir;
   }
 
-  String _fileStamp(DateTime ts) {
-    String two(int v) => v.toString().padLeft(2, '0');
-    return '${ts.year}${two(ts.month)}${two(ts.day)}-${two(ts.hour)}${two(ts.minute)}${two(ts.second)}';
-  }
-
   Future<int> _saveNormalizedRecord(
     AttendanceRecord row, {
     required AttendanceRule rule,
@@ -979,4 +986,8 @@ class AttendanceBackupSnapshot {
   final String filePath;
   final DateTime createdAt;
   final int sizeBytes;
+
+  String get displayName => fileName.startsWith('打卡记录-')
+      ? fileName.replaceFirst('.attendance.json', '')
+      : attendanceBackupName(createdAt.toLocal());
 }
