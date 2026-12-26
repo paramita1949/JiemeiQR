@@ -90,19 +90,33 @@ class _DesktopPickingSummaryState extends State<DesktopPickingSummary> {
     }
   }
 
-  static String _boardQuantity(DesktopPickingRow row) {
+  static String _boardQuantity(DesktopPickingRow row,
+      {required bool showLayers}) {
     if (row.boxesPerBoard <= 0) return '—';
     final boards = row.boxes ~/ row.boxesPerBoard;
     final remainder = row.boxes % row.boxesPerBoard;
     if (boards > 0 && remainder == 0) return '$boards板';
     final loose = BoardCalculator.formatLoose(
-        boxes: remainder, boxesPerLayer: row.boxesPerLayer);
+        boxes: remainder, boxesPerLayer: showLayers ? row.boxesPerLayer : null);
     return boards == 0 ? loose : '$boards板 · $loose';
   }
 
   Widget _table(BuildContext context, List<DesktopPickingRow> rows) =>
       LayoutBuilder(builder: (context, bounds) {
         final c = Theme.of(context).colorScheme;
+        final merchantsByProduct = <String, Set<String>>{};
+        for (final row in rows) {
+          final merchants =
+              merchantsByProduct.putIfAbsent(row.productCode, () => {});
+          final names = row.sources.isEmpty
+              ? row.merchantNames
+              : row.sources.map((s) => s.merchant);
+          merchants.addAll(names
+              .map((name) => name.trim())
+              .where((name) => name.isNotEmpty));
+        }
+        bool showLayers(DesktopPickingRow row) =>
+            merchantsByProduct[row.productCode]!.length <= 1;
         const titles = [
           '产品码',
           '品名',
@@ -118,7 +132,7 @@ class _DesktopPickingSummaryState extends State<DesktopPickingSummary> {
           rows.map((r) => r.productName),
           rows.map((r) => r.actualBatch),
           rows.map((r) => r.dateBatch),
-          rows.map(_boardQuantity),
+          rows.map((r) => _boardQuantity(r, showLayers: showLayers(r))),
           rows.map((r) => '${r.boxes} 箱'),
           rows.expand((r) => [
                 '实际余量 ${r.boxesPerBoard > 0 && r.actualInventoryBoxes >= 0 ? BoardCalculator.format(boxes: r.actualInventoryBoxes, boxesPerBoard: r.boxesPerBoard, boxesPerLayer: r.boxesPerLayer) : '${r.actualInventoryBoxes}箱'}',
@@ -226,7 +240,11 @@ class _DesktopPickingSummaryState extends State<DesktopPickingSummary> {
                                               cell(
                                                   4,
                                                   r.boxesPerBoard > 0
-                                                      ? text(_boardQuantity(r),
+                                                      ? text(
+                                                          _boardQuantity(r,
+                                                              showLayers:
+                                                                  showLayers(
+                                                                      r)),
                                                           color: r.boxes <
                                                                   r
                                                                       .boxesPerBoard
@@ -271,6 +289,8 @@ class _DesktopPickingSummaryState extends State<DesktopPickingSummary> {
                                             key: const ValueKey(
                                                 'desktop-source-orders'),
                                             row: r,
+                                            picked: widget.picked,
+                                            showLayers: showLayers(r),
                                             onOpenOrder: widget.onOpenOrder,
                                             onOpenBatch: widget.onOpenBatch ==
                                                     null

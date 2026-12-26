@@ -63,6 +63,44 @@ void main() {
     expect(p.pieces, 150);
     expect(await data.watchPickingSummary(picked: false).first, isEmpty);
   });
+  test('source conversion uses its own batch sizes and rejects mixed sizes',
+      () async {
+    await (db.update(db.batches)..where((b) => b.id.equals(batch)))
+        .write(const BatchesCompanion(boxesPerLayer: Value(8)));
+    final other = await db.into(db.batches).insert(BatchesCompanion.insert(
+        productId: product,
+        actualBatch: 'FDVCZEZ',
+        dateBatch: '2029.10.21',
+        initialBoxes: 100,
+        boxesPerBoard: 50,
+        boxesPerLayer: const Value(10)));
+    final first = await add('original', 57, false);
+    final item = await (db.select(db.orderItems)
+          ..where((i) => i.id.equals(first)))
+        .getSingle();
+    final otherOrder = await db.into(db.orders).insert(OrdersCompanion.insert(
+        waybillNo: 'second',
+        merchantName: '另一商家',
+        orderDate: DateTime(2026, 6, 25)));
+    Future<void> addVariant(int orderId) =>
+        db.into(db.orderItems).insert(OrderItemsCompanion.insert(
+            orderId: orderId,
+            productId: product,
+            batchId: other,
+            boxes: 50,
+            piecesPerBox: 10,
+            boxesPerBoard: 50));
+    await addVariant(otherOrder);
+    var row = (await data.watchPickingSummary(picked: false).first).single;
+    expect(row.boxes, 107);
+    expect(row.sources.map((s) => (s.boxes, s.boxesPerBoard, s.boxesPerLayer)),
+        [(57, 40, 8), (50, 50, 10)]);
+    await addVariant(item.orderId);
+    row = (await data.watchPickingSummary(picked: false).first).single;
+    expect(row.sources.map((s) => (s.boxes, s.boxesPerBoard, s.boxesPerLayer)),
+        [(107, null, null), (50, 50, 10)]);
+  });
+
   test('summary includes all matching orders, not only the current 50-row page',
       () async {
     for (var i = 0; i < 60; i++) {

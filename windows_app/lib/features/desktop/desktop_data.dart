@@ -80,8 +80,10 @@ class DesktopChartPoint {
 
 class DesktopPickingSource {
   const DesktopPickingSource(this.orderId, this.waybill, this.merchant,
-      this.date, this.status, this.scannerGun, this.boxes);
+      this.date, this.status, this.scannerGun, this.boxes,
+      {this.boxesPerBoard, this.boxesPerLayer});
   final int orderId, boxes;
+  final int? boxesPerBoard, boxesPerLayer;
   final String waybill, merchant;
   final DateTime date;
   final OrderStatus status;
@@ -424,7 +426,12 @@ class DesktopData {
             '''WITH sources AS (
         SELECT p.code,MAX(p.name) AS name,MIN(b.id) AS batch_id,b.actual_batch,b.date_batch,
           o.id AS order_id,o.waybill_no,o.merchant_name,o.order_date,o.status,o.scanner_gun,
-          SUM(i.boxes) AS boxes,SUM(i.boxes*i.pieces_per_box) AS pieces
+          SUM(i.boxes) AS boxes,SUM(i.boxes*i.pieces_per_box) AS pieces,
+          CASE WHEN MIN(b.boxes_per_board) = MAX(b.boxes_per_board)
+            THEN MAX(b.boxes_per_board) END AS board_size,
+          CASE WHEN COUNT(COALESCE(b.boxes_per_layer,p.boxes_per_layer)) = COUNT(*)
+              AND MIN(COALESCE(b.boxes_per_layer,p.boxes_per_layer)) = MAX(COALESCE(b.boxes_per_layer,p.boxes_per_layer))
+            THEN MAX(COALESCE(b.boxes_per_layer,p.boxes_per_layer)) END AS layer_size
         FROM orders o JOIN order_items i ON i.order_id=o.id
         JOIN products p ON p.id=i.product_id JOIN batches b ON b.id=i.batch_id
         WHERE ${conditions.join(' AND ')}
@@ -432,7 +439,7 @@ class DesktopData {
       )
       SELECT code,MAX(name) AS name,MIN(batch_id) AS batch_id,actual_batch,date_batch,
         SUM(boxes) AS boxes,SUM(pieces) AS pieces,
-        json_group_array(json_array(order_id,waybill_no,merchant_name,order_date,status,scanner_gun,boxes)) AS sources
+        json_group_array(json_array(order_id,waybill_no,merchant_name,order_date,status,scanner_gun,boxes,board_size,layer_size)) AS sources
       FROM sources GROUP BY code,actual_batch,date_batch ORDER BY code,date_batch,actual_batch''',
             variables: variables,
             readsFrom: {
@@ -469,7 +476,9 @@ class DesktopData {
                 DateTime.fromMillisecondsSinceEpoch((v[3] as int) * 1000),
                 OrderStatus.values[v[4] as int],
                 v[5] as String?,
-                v[6] as int))
+                v[6] as int,
+                boxesPerBoard: v[7] as int?,
+                boxesPerLayer: v[8] as int?))
             .toList()
           ..sort((a, b) {
             final boxes = b.boxes.compareTo(a.boxes);

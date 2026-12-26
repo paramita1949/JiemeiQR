@@ -1,64 +1,158 @@
 import 'package:flutter/material.dart';
+import 'package:qrscan_windows/shared/utils/board_calculator.dart';
 import 'desktop_data.dart';
 import 'desktop_dates.dart';
 import 'desktop_status_badge.dart';
 
 class DesktopInlineSourceOrders extends StatelessWidget {
   const DesktopInlineSourceOrders(
-      {super.key, required this.row, this.onOpenOrder, this.onOpenBatch});
+      {super.key,
+      required this.row,
+      required this.picked,
+      required this.showLayers,
+      this.onOpenOrder,
+      this.onOpenBatch});
 
   final DesktopPickingRow row;
+  final bool picked, showLayers;
   final ValueChanged<int>? onOpenOrder;
   final VoidCallback? onOpenBatch;
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
     return Material(
-      color: colors.surfaceContainerLow,
+      color: theme.colorScheme.surfaceContainerLow,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
         child:
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Wrap(
               spacing: 12,
+              runSpacing: 2,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Text('来源订单 · 库位：${row.location ?? '未填写'}',
-                    style: Theme.of(context).textTheme.labelLarge),
+                Text(picked ? '已拣来源' : '待拣来源',
+                    style: theme.textTheme.labelLarge),
+                Text('库位：${row.location ?? '未填写'}',
+                    style: theme.textTheme.bodySmall),
                 if (onOpenBatch != null)
                   TextButton(onPressed: onOpenBatch, child: const Text('查看库存')),
               ]),
           for (final source in row.sources) ...[
             const Divider(height: 1),
             ListTile(
-              dense: true,
               contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+              minVerticalPadding: 8,
               onTap: onOpenOrder == null
                   ? null
                   : () => onOpenOrder!(source.orderId),
-              title: Wrap(spacing: 12, runSpacing: 4, children: [
-                Text(source.waybill,
-                    style: const TextStyle(fontWeight: FontWeight.w700)),
-                Text(source.merchant),
-                Text('${source.boxes} 箱',
-                    key: ValueKey('desktop-source-quantity-${source.orderId}')),
-              ]),
-              subtitle: Wrap(
-                  spacing: 12,
-                  runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Text(desktopDate(source.date)),
-                    if (source.scannerGun?.trim().isNotEmpty == true)
-                      Text('扫码枪 ${source.scannerGun}'),
-                    DesktopStatusBadge(status: source.status),
-                  ]),
+              title: _SourceLine(
+                  source: source, picked: picked, showLayers: showLayers),
             ),
           ],
           if (row.sources.isEmpty) const Text('当前查询范围内没有来源订单'),
         ]),
       ),
     );
+  }
+}
+
+class _SourceLine extends StatelessWidget {
+  const _SourceLine(
+      {required this.source, required this.picked, required this.showLayers});
+
+  final DesktopPickingSource source;
+  final bool picked, showLayers;
+
+  String _breakdown() {
+    final perBoard = source.boxesPerBoard;
+    if (perBoard == null || perBoard <= 0 || source.boxes <= 0) return '';
+    final boards = source.boxes ~/ perBoard;
+    final loose = source.boxes % perBoard;
+    final perLayer = showLayers ? source.boxesPerLayer : null;
+    final layerSize = perLayer != null && perLayer > 0 && perLayer <= perBoard
+        ? perLayer
+        : null;
+    if (boards == 0 && (layerSize == null || loose < layerSize)) return '';
+    if (loose == 0) return '$boards板';
+    final remainder =
+        BoardCalculator.formatLoose(boxes: loose, boxesPerLayer: layerSize);
+    return boards == 0 ? remainder : '$boards板 · $remainder';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final gun = source.scannerGun?.trim() ?? '';
+    final breakdown = _breakdown();
+    final secondary =
+        theme.textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant);
+    final merchant = Tooltip(
+        message: source.merchant,
+        child: Text(source.merchant,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.titleMedium
+                ?.copyWith(fontWeight: FontWeight.w700)));
+    final quantity = Text('${source.boxes} 箱',
+        key: ValueKey('desktop-source-quantity-${source.orderId}'),
+        semanticsLabel: '${picked ? '已拣' : '待拣'} ${source.boxes} 箱',
+        style: theme.textTheme.titleLarge
+            ?.copyWith(color: colors.primary, fontWeight: FontWeight.w800));
+    final detail = Text(breakdown, style: theme.textTheme.bodyMedium);
+    final meta = Wrap(
+        spacing: 10,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text(source.waybill, style: secondary),
+          Text(desktopDate(source.date), style: secondary),
+          if (gun.isNotEmpty)
+            Tooltip(
+                message: '扫码枪 $gun',
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(Icons.qr_code_scanner_rounded,
+                      size: 15, color: colors.onSurfaceVariant),
+                  const SizedBox(width: 4),
+                  Flexible(child: Text(gun, style: secondary)),
+                ])),
+          DesktopStatusBadge(status: source.status),
+        ]);
+    return LayoutBuilder(builder: (context, bounds) {
+      final twoColumns =
+          bounds.maxWidth >= MediaQuery.textScalerOf(context).scale(320);
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (twoColumns)
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(
+                flex: 3,
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [merchant, const SizedBox(height: 4), meta])),
+            const SizedBox(width: 12),
+            Expanded(
+                flex: 2,
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      quantity,
+                      if (breakdown.isNotEmpty) detail,
+                    ])),
+          ])
+        else ...[
+          merchant,
+          const SizedBox(height: 4),
+          Wrap(
+              spacing: 12,
+              runSpacing: 2,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [quantity, if (breakdown.isNotEmpty) detail]),
+          const SizedBox(height: 4),
+          meta,
+        ],
+      ]);
+    });
   }
 }
