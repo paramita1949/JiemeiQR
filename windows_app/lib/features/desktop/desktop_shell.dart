@@ -694,6 +694,7 @@ class _DesktopShellState extends State<DesktopShell> {
       case 'base':
         return DesktopBaseWorkspace(
             database: widget.database,
+            layoutStore: _preferences!.store,
             task: _workspaces!.active.task,
             onOpenInventory: (id) => _related('inventory', batchId: id),
             onOpenOrders: (id) => _related('orders', batchId: id));

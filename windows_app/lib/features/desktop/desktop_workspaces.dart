@@ -30,6 +30,7 @@ class DesktopTaskContext {
   DateTimeRange? inventoryRange;
   DateTime? dailyReportDate;
   int? baseProductId, baseBatchId;
+  double? baseEditorWidth;
   String baseQuery = '';
   bool calendarHistory = false;
   int? deliveryRecordId;

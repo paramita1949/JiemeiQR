@@ -1,9 +1,17 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math' as math;
+
 import 'package:qrscan_windows/shared/widgets/batch_identity.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:qrscan_windows/shared/widgets/desktop_notice.dart';
 import 'package:qrscan_windows/data/app_database.dart';
 import 'package:qrscan_windows/data/daos/product_dao.dart';
 import 'package:qrscan_windows/data/daos/stock_dao.dart';
 import 'desktop_base_editor.dart';
+import 'desktop_preferences.dart';
+import 'desktop_select.dart';
 import 'desktop_workspaces.dart';
 
 class DesktopBaseWorkspace extends StatefulWidget {
@@ -12,9 +20,11 @@ class DesktopBaseWorkspace extends StatefulWidget {
       required this.database,
       required this.task,
       required this.onOpenInventory,
-      required this.onOpenOrders});
+      required this.onOpenOrders,
+      this.layoutStore});
   final AppDatabase database;
   final DesktopTaskContext task;
+  final DesktopPreferenceStore? layoutStore;
   final ValueChanged<int> onOpenInventory, onOpenOrders;
   @override
   State<DesktopBaseWorkspace> createState() => _DesktopBaseWorkspaceState();
@@ -23,6 +33,11 @@ class DesktopBaseWorkspace extends StatefulWidget {
 class _DesktopBaseWorkspaceState extends State<DesktopBaseWorkspace> {
   late Stream<(List<Product>, List<InventoryDetailRow>)> _rows;
   String _search = '';
+  static const _defaultEditorWidth = 440.0;
+  static const _layoutKey = 'base_editor_layout';
+  final _ledgerHorizontal = ScrollController();
+  bool _splitterFocused = false;
+
   int _revision = 0;
   String? _error;
   String? _notice;
@@ -37,6 +52,49 @@ class _DesktopBaseWorkspaceState extends State<DesktopBaseWorkspace> {
       widget.task.baseBatchId = widget.task.linkedBatchId;
     }
     _load();
+    unawaited(_restoreEditorWidth());
+  }
+
+  @override
+  void dispose() {
+    _ledgerHorizontal.dispose();
+    super.dispose();
+  }
+
+  Future<void> _restoreEditorWidth() async {
+    final store = widget.layoutStore;
+    final task = widget.task;
+    if (store == null || task.baseEditorWidth != null) return;
+    try {
+      final raw = await store.read(_layoutKey);
+      if (!mounted ||
+          raw == null ||
+          widget.task != task ||
+          task.baseEditorWidth != null) {
+        return;
+      }
+      final data = jsonDecode(raw);
+      final width = data is Map ? data['editorWidth'] : null;
+      if (width is num && width.isFinite && width >= 320 && width <= 960) {
+        setState(() => task.baseEditorWidth = width.toDouble());
+      }
+    } catch (_) {
+      // A damaged preference is left intact until the user makes a new choice.
+    }
+  }
+
+  Future<void> _persistEditorWidth() async {
+    final store = widget.layoutStore;
+    final width = widget.task.baseEditorWidth;
+    if (store == null || width == null) return;
+    try {
+      await store.write(_layoutKey, jsonEncode({'editorWidth': width}));
+    } catch (_) {
+      if (mounted) {
+        DesktopNotice.of(context).showSnackBar(
+            const SnackBar(content: Text('编辑区宽度未能保存，下次打开可能恢复默认。')));
+      }
+    }
   }
 
   void _load() {
@@ -165,6 +223,320 @@ class _DesktopBaseWorkspaceState extends State<DesktopBaseWorkspace> {
                         Text(note,
                             style: Theme.of(context).textTheme.bodySmall),
                       ]))));
+  Widget _newProduct() => TextButton.icon(
+      key: const ValueKey('base-new-product'),
+      onPressed: () => _choose(),
+      icon: const Icon(Icons.add, size: 18),
+      label: const Text('新增产品'));
+
+  Widget _catalog(List<Product> products, Product? selected,
+      {required bool wide}) {
+    if (!wide) {
+      return Card(
+          key: const ValueKey('base-product-catalog'),
+          margin: EdgeInsets.zero,
+          child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              child: Wrap(
+                  spacing: 12,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    const Text('产品目录'),
+                    SizedBox(
+                        width: 224,
+                        child: DesktopSelect<int>(
+                            value: selected?.id ?? -1,
+                            options: {
+                              -1: '全部产品',
+                              if (selected != null)
+                                selected.id:
+                                    '${selected.code} · ${selected.name}',
+                              for (final p in products)
+                                p.id: '${p.code} · ${p.name}'
+                            },
+                            label: '选择产品',
+                            onChanged: (id) =>
+                                _choose(product: id == -1 ? null : id))),
+                    _newProduct(),
+                  ])));
+    }
+    return SizedBox(
+        key: const ValueKey('base-product-catalog'),
+        width: 248,
+        child: Card(
+            margin: EdgeInsets.zero,
+            child: Column(children: [
+              Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 8, 4),
+                  child: Row(children: [
+                    Expanded(
+                        child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                          const Text('产品目录'),
+                          Text('${products.length} 个产品',
+                              style: Theme.of(context).textTheme.bodySmall),
+                        ])),
+                    _newProduct(),
+                  ])),
+              const Divider(height: 1),
+              Expanded(
+                  child: ListView(primary: false, children: [
+                ListTile(
+                    title: const Text('全部产品'),
+                    selected: _product == null,
+                    onTap: () => _choose()),
+                for (final p in products)
+                  ListTile(
+                      key: ValueKey('base-product-${p.id}'),
+                      title: Text(p.code),
+                      subtitle: Tooltip(
+                          message: p.name,
+                          child: Text(p.name,
+                              maxLines: 3, overflow: TextOverflow.ellipsis)),
+                      selected: _product == p.id,
+                      onTap: () => _choose(product: p.id)),
+              ])),
+            ])));
+  }
+
+  Widget _ledger(List<InventoryDetailRow> rows, InventoryDetailRow? selected,
+          Product? product) =>
+      Card(
+          key: const ValueKey('base-ledger-panel'),
+          margin: EdgeInsets.zero,
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                child: Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    spacing: 8,
+                    runSpacing: 2,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text('批号台账 · ${rows.length} 条'),
+                      Wrap(
+                          spacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            TextButton.icon(
+                                key: const ValueKey('base-new-batch'),
+                                onPressed: product == null
+                                    ? null
+                                    : () => _choose(product: product.id),
+                                icon: const Icon(Icons.playlist_add, size: 18),
+                                label: const Text('新增批号')),
+                            if (selected != null)
+                              IconButton(
+                                  tooltip: '删除当前批号',
+                                  onPressed: () => _delete(selected.batch.id),
+                                  icon: const Icon(Icons.delete_outline)),
+                          ]),
+                    ])),
+            Expanded(child: _ledgerTable(rows)),
+            if (selected != null)
+              Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: Wrap(spacing: 8, children: [
+                    TextButton(
+                        onPressed: () =>
+                            widget.onOpenInventory(selected.batch.id),
+                        child: const Text('关联库存')),
+                    TextButton(
+                        onPressed: () => widget.onOpenOrders(selected.batch.id),
+                        child: const Text('关联运单')),
+                  ])),
+          ]));
+
+  Widget _ledgerTable(List<InventoryDetailRow> rows) =>
+      LayoutBuilder(builder: (context, bounds) {
+        const columns = [
+          'code',
+          'batch',
+          'date',
+          'location',
+          'initial',
+          'current'
+        ];
+        const labels = ['产品编号', '批号', '日期批号', '库位', '入库箱数', '实物件数'];
+        const body = TextStyle(fontSize: 16);
+        final theme = Theme.of(context);
+        final colors = theme.colorScheme;
+        final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+        final widths = [88.0, 102.0, 108.0, 112.0, 88.0, 88.0]
+            .map((v) => v * scale)
+            .toList();
+        final minimum = widths.fold<double>(0, (n, w) => n + w);
+        final total = math.max(minimum, bounds.maxWidth);
+        widths[3] += total - minimum;
+        Widget cell(int column, Key key, Widget child) => SizedBox(
+            key: key,
+            width: widths[column],
+            child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                child: Align(
+                    alignment: column >= 4
+                        ? Alignment.centerRight
+                        : Alignment.centerLeft,
+                    child: child)));
+        Widget value(String text, {String? tooltip}) => Tooltip(
+            message: tooltip ?? text,
+            child: Text(text,
+                maxLines: 1, overflow: TextOverflow.ellipsis, style: body));
+        return Scrollbar(
+            controller: _ledgerHorizontal,
+            thumbVisibility: true,
+            scrollbarOrientation: ScrollbarOrientation.bottom,
+            notificationPredicate: (n) =>
+                n.depth == 0 && n.metrics.axis == Axis.horizontal,
+            child: SingleChildScrollView(
+                controller: _ledgerHorizontal,
+                scrollDirection: Axis.horizontal,
+                child: SizedBox(
+                    width: total,
+                    height: bounds.maxHeight,
+                    child: Column(children: [
+                      Container(
+                          height: math.max(36, 28 * scale),
+                          color: colors.surfaceContainerLow,
+                          child: Row(children: [
+                            for (var i = 0; i < columns.length; i++)
+                              cell(
+                                  i,
+                                  ValueKey('base-ledger-heading-${columns[i]}'),
+                                  Text(labels[i],
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: body.copyWith(
+                                          fontWeight: FontWeight.w600))),
+                          ])),
+                      Expanded(
+                          child: ListView.builder(
+                              primary: false,
+                              key: const ValueKey('base-batch-rows'),
+                              padding: const EdgeInsets.only(bottom: 8),
+                              itemCount: rows.length,
+                              itemBuilder: (context, i) {
+                                final r = rows[i];
+                                final id = r.batch.id;
+                                final cells = [
+                                  value(r.product.code,
+                                      tooltip:
+                                          '${r.product.code} · ${r.product.name}'),
+                                  Tooltip(
+                                      message: r.batch.actualBatch,
+                                      child: BatchCodeText(
+                                          database: widget.database,
+                                          productCode: r.product.code,
+                                          dateBatch: r.batch.dateBatch,
+                                          batch: r.batch.actualBatch,
+                                          style: body)),
+                                  value(r.batch.dateBatch),
+                                  value(r.batch.location ?? '—'),
+                                  Text('${r.batch.initialBoxes}', style: body),
+                                  Text('${r.totalPieces}', style: body),
+                                ];
+                                return Material(
+                                    color: _batch == id
+                                        ? colors.primaryContainer
+                                        : colors.surface,
+                                    child: InkWell(
+                                        key: ValueKey('base-batch-$id'),
+                                        onTap: () => _choose(
+                                            product: r.product.id, batch: id),
+                                        child: SizedBox(
+                                            height: math.max(42, 30 * scale),
+                                            child: Row(children: [
+                                              for (var j = 0;
+                                                  j < columns.length;
+                                                  j++)
+                                                cell(
+                                                    j,
+                                                    ValueKey(
+                                                        'base-ledger-${columns[j]}-$id'),
+                                                    cells[j]),
+                                            ]))));
+                              })),
+                    ]))));
+      });
+
+  Widget _split(Widget ledger, Widget editor) =>
+      LayoutBuilder(builder: (context, bounds) {
+        const gap = 12.0, minLedger = 252.0, minEditor = 340.0;
+        final horizontal = bounds.maxWidth >= minLedger + minEditor + gap;
+        final maximum = math.min(960.0, bounds.maxWidth - minLedger - gap);
+        double visibleWidth() =>
+            (widget.task.baseEditorWidth ?? _defaultEditorWidth)
+                .clamp(minEditor, maximum);
+        void resize(double dx) {
+          final next = (visibleWidth() - dx).clamp(minEditor, maximum);
+          if (next != visibleWidth()) {
+            setState(() => widget.task.baseEditorWidth = next);
+          }
+        }
+
+        final colors = Theme.of(context).colorScheme;
+        return Flex(
+            direction: horizontal ? Axis.horizontal : Axis.vertical,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: ledger),
+              if (horizontal)
+                Focus(
+                    onFocusChange: (v) => setState(() => _splitterFocused = v),
+                    onKeyEvent: (_, event) {
+                      if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+                        return KeyEventResult.ignored;
+                      }
+                      final key = event.logicalKey;
+                      if (key != LogicalKeyboardKey.arrowLeft &&
+                          key != LogicalKeyboardKey.arrowRight) {
+                        return KeyEventResult.ignored;
+                      }
+                      resize(key == LogicalKeyboardKey.arrowLeft ? -16 : 16);
+                      unawaited(_persistEditorWidth());
+                      return KeyEventResult.handled;
+                    },
+                    child: Tooltip(
+                        message: '拖动或按左右方向键调整编辑区宽度',
+                        child: MouseRegion(
+                            cursor: SystemMouseCursors.resizeColumn,
+                            child: GestureDetector(
+                                key: const ValueKey('base-editor-splitter'),
+                                behavior: HitTestBehavior.opaque,
+                                onHorizontalDragUpdate: (d) =>
+                                    resize(d.delta.dx),
+                                onHorizontalDragEnd: (_) =>
+                                    unawaited(_persistEditorWidth()),
+                                onHorizontalDragCancel: () =>
+                                    unawaited(_persistEditorWidth()),
+                                child: SizedBox(
+                                    width: gap,
+                                    child: Center(
+                                        child: Container(
+                                            width: 3,
+                                            height: 32,
+                                            decoration: BoxDecoration(
+                                                color: _splitterFocused
+                                                    ? colors.primary
+                                                    : colors.outlineVariant,
+                                                borderRadius:
+                                                    BorderRadius.circular(
+                                                        2)))))))))
+              else
+                const SizedBox(height: gap),
+              SizedBox(
+                  width: horizontal ? visibleWidth() : null,
+                  height: horizontal
+                      ? null
+                      : math.max(0, (bounds.maxHeight - gap) * .58),
+                  child: editor),
+            ]);
+      });
+
   @override
   Widget build(BuildContext context) => StreamBuilder<
           (List<Product>, List<InventoryDetailRow>)>(
@@ -204,14 +576,6 @@ class _DesktopBaseWorkspaceState extends State<DesktopBaseWorkspace> {
                 currentBoxes: selected.currentBoxes);
         return LayoutBuilder(builder: (context, c) {
           final wide = c.maxWidth >= 1100;
-          final ledgerWidth =
-              (c.maxWidth - 44 - (wide ? 260 : 0)) * (wide ? 4 / 9 : 4 / 10);
-          final qtyWidth = MediaQuery.textScalerOf(context).scale(76);
-          final twoColumns = ledgerWidth >= 180 + qtyWidth * 2;
-          Widget quantity(String value, {Key? key}) => SizedBox(
-              key: key,
-              width: qtyWidth,
-              child: Text(value, textAlign: TextAlign.right));
           return Padding(
               key: const ValueKey('desktop-base-workspace'),
               padding: const EdgeInsets.all(16),
@@ -249,18 +613,6 @@ class _DesktopBaseWorkspaceState extends State<DesktopBaseWorkspace> {
                                                 _search = v.trim();
                                                 widget.task.baseQuery = _search;
                                               }))),
-                                  OutlinedButton.icon(
-                                      key: const ValueKey('base-new-product'),
-                                      onPressed: () => _choose(),
-                                      icon: const Icon(Icons.add),
-                                      label: const Text('新增产品')),
-                                  OutlinedButton.icon(
-                                      key: const ValueKey('base-new-batch'),
-                                      onPressed: product == null
-                                          ? null
-                                          : () => _choose(product: product.id),
-                                      icon: const Icon(Icons.playlist_add),
-                                      label: const Text('新增批号')),
                                   IconButton(
                                       tooltip: '刷新资料',
                                       onPressed: () => setState(_load),
@@ -296,172 +648,42 @@ class _DesktopBaseWorkspaceState extends State<DesktopBaseWorkspace> {
                                       color: Theme.of(context)
                                           .colorScheme
                                           .error)))),
+                    if (!wide) ...[
+                      _catalog(catalog, product, wide: false),
+                      const SizedBox(height: 12),
+                    ],
                     Expanded(
                         child: Row(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                           if (wide) ...[
-                            SizedBox(
-                                key: const ValueKey('base-product-catalog'),
-                                width: 248,
-                                child: Card(
-                                    margin: EdgeInsets.zero,
-                                    child: Column(children: [
-                                      ListTile(
-                                          title: const Text('产品目录'),
-                                          subtitle:
-                                              Text('${catalog.length} 个产品')),
-                                      Expanded(
-                                          child: ListView(
-                                              primary: false,
-                                              children: [
-                                            ListTile(
-                                                title: const Text('全部产品'),
-                                                selected: _product == null,
-                                                onTap: () => _choose()),
-                                            for (final p in catalog)
-                                              ListTile(
-                                                  key: ValueKey(
-                                                      'base-product-${p.id}'),
-                                                  title: Text(p.code),
-                                                  subtitle: Tooltip(
-                                                      message: p.name,
-                                                      child: Text(p.name,
-                                                          maxLines: 3,
-                                                          overflow: TextOverflow
-                                                              .ellipsis)),
-                                                  selected: _product == p.id,
-                                                  onTap: () =>
-                                                      _choose(product: p.id))
-                                          ]))
-                                    ]))),
-                            const SizedBox(width: 12)
+                            _catalog(catalog, product, wide: true),
+                            const SizedBox(width: 12),
                           ],
                           Expanded(
-                              flex: 4,
-                              child: Card(
-                                  margin: EdgeInsets.zero,
-                                  child: Column(children: [
-                                    Padding(
-                                        padding: const EdgeInsets.all(12),
-                                        child: Row(children: [
-                                          Expanded(
-                                              child: Text(
-                                                  '批号台账 · ${rows.length} 条')),
-                                          if (selected != null)
-                                            IconButton(
-                                                tooltip: '删除当前批号',
-                                                onPressed: () =>
-                                                    _delete(selected.batch.id),
-                                                icon: const Icon(
-                                                    Icons.delete_outline))
-                                        ])),
-                                    Container(
-                                        height: 36,
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .surfaceContainerLow,
-                                        child: Row(children: [
-                                          const Expanded(
-                                              child: Padding(
-                                                  padding:
-                                                      EdgeInsets.only(left: 12),
-                                                  child:
-                                                      Text('产品 / 批号 / 日期批号'))),
-                                          if (twoColumns) quantity('入库箱数'),
-                                          quantity('实物件数'),
-                                          const SizedBox(width: 16),
-                                        ])),
-                                    Expanded(
-                                        child: ListView.builder(
-                                            primary: false,
-                                            key: const ValueKey(
-                                                'base-batch-rows'),
-                                            itemCount: rows.length,
-                                            itemBuilder: (context, i) {
-                                              final r = rows[i];
-                                              return Material(
-                                                  color: r.batch.id == _batch
-                                                      ? Theme.of(context)
-                                                          .colorScheme
-                                                          .primaryContainer
-                                                      : Theme.of(context)
-                                                          .colorScheme
-                                                          .surface,
-                                                  child: ListTile(
-                                                      key: ValueKey(
-                                                          'base-batch-${r.batch.id}'),
-                                                      title: BatchCodeText(
-                                                          database:
-                                                              widget.database,
-                                                          productCode:
-                                                              r.product.code,
-                                                          dateBatch:
-                                                              r.batch.dateBatch,
-                                                          batch: r.batch
-                                                              .actualBatch,
-                                                          prefix:
-                                                              '${r.product.code} · '),
-                                                      subtitle: Text(
-                                                          '${r.batch.dateBatch} · ${r.batch.location ?? '无库位'}'
-                                                          '${twoColumns ? '' : ' · 入库 ${r.batch.initialBoxes} 箱'}'),
-                                                      trailing: Row(
-                                                          mainAxisSize:
-                                                              MainAxisSize.min,
-                                                          children: [
-                                                            if (twoColumns)
-                                                              quantity(
-                                                                  '${r.batch.initialBoxes}',
-                                                                  key: ValueKey(
-                                                                      'base-ledger-initial-${r.batch.id}')),
-                                                            quantity(
-                                                                '${r.totalPieces}',
-                                                                key: ValueKey(
-                                                                    'base-ledger-current-${r.batch.id}')),
-                                                          ]),
-                                                      onTap: () => _choose(
-                                                          product: r.product.id,
-                                                          batch: r.batch.id)));
-                                            })),
-                                    if (selected != null)
-                                      Padding(
-                                          padding: const EdgeInsets.all(8),
-                                          child: Wrap(spacing: 8, children: [
-                                            TextButton(
-                                                onPressed: () =>
-                                                    widget.onOpenInventory(
-                                                        selected.batch.id),
-                                                child: const Text('关联库存')),
-                                            TextButton(
-                                                onPressed: () =>
-                                                    widget.onOpenOrders(
-                                                        selected.batch.id),
-                                                child: const Text('关联运单'))
-                                          ])),
-                                  ]))),
-                          const SizedBox(width: 12),
-                          Expanded(
-                              flex: wide ? 5 : 6,
-                              child: _batch != null && entry == null
-                                  ? const Card(
-                                      child: Center(
-                                          child: Text('选中批号已不存在，请刷新后重新选择')))
-                                  : DesktopBaseEditor(
-                                      key: ValueKey(
-                                          'base-editor-${_batch ?? 'new'}-$_revision'),
-                                      database: widget.database,
-                                      task: widget.task,
-                                      entry: entry,
-                                      product: product,
-                                      productTs: all.any((r) =>
-                                          r.product.id == product?.id &&
-                                          r.batch.tsRequired),
-                                      onSaved: _saved,
-                                      onCancel: () {
-                                        widget.task.drafts.remove(
-                                            'base-editor-${_batch ?? 'new'}');
-                                        setState(() => _revision++);
-                                      })),
+                              child: _split(
+                            _ledger(rows, selected, product),
+                            _batch != null && entry == null
+                                ? const Card(
+                                    child: Center(
+                                        child: Text('选中批号已不存在，请刷新后重新选择')))
+                                : DesktopBaseEditor(
+                                    key: ValueKey(
+                                        'base-editor-${_batch ?? 'new'}-$_revision'),
+                                    database: widget.database,
+                                    task: widget.task,
+                                    entry: entry,
+                                    product: product,
+                                    productTs: all.any((r) =>
+                                        r.product.id == product?.id &&
+                                        r.batch.tsRequired),
+                                    onSaved: _saved,
+                                    onCancel: () {
+                                      widget.task.drafts.remove(
+                                          'base-editor-${_batch ?? 'new'}');
+                                      setState(() => _revision++);
+                                    }),
+                          )),
                         ])),
                   ]));
         });
