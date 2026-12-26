@@ -1,6 +1,10 @@
 # 更新说明
 
-## Windows 4.10.6 / Android 4.9.1
+## Windows 4.10.6
+
+- 修复 GitHub 加速线路解析，更新下载更稳定。
+
+## Android 4.9.1
 
 - 修复 GitHub 加速线路解析，更新下载更稳定。
 
