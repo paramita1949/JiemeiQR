@@ -10,6 +10,7 @@ import 'package:qrscan_flutter/features/base_info/base_info_edit_screen.dart';
 import 'package:qrscan_flutter/features/inventory/stocktake_preview_screen.dart';
 import 'package:qrscan_flutter/shared/theme/app_theme.dart';
 import 'package:qrscan_flutter/shared/utils/board_calculator.dart';
+import 'package:qrscan_flutter/shared/utils/inventory_quantity_display.dart';
 import 'package:qrscan_flutter/shared/utils/navigation_refresh.dart';
 import 'package:qrscan_flutter/shared/widgets/delete_confirm_dialog.dart';
 import 'package:qrscan_flutter/shared/widgets/page_title.dart';
@@ -36,6 +37,7 @@ class _InventoryDetailScreenState extends State<InventoryDetailScreen> {
 
   final _filterController = TextEditingController();
   _StockFilter _stockFilter = _StockFilter.inStock;
+  InventoryQuantityUnit _inboundUnit = InventoryQuantityUnit.boxes;
   List<InventoryDetailRow> _rows = const [];
   int _total = 0;
   int? _totalPieces;
@@ -164,6 +166,29 @@ class _InventoryDetailScreenState extends State<InventoryDetailScreen> {
             ),
             const SizedBox(height: 14),
             _TotalCard(totalPieces: _totalPieces),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 12,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                const Text('入库数量',
+                    style: TextStyle(fontWeight: FontWeight.w700)),
+                SegmentedButton<InventoryQuantityUnit>(
+                  key: const Key('inventoryInboundUnit'),
+                  showSelectedIcon: false,
+                  segments: InventoryQuantityUnit.values
+                      .map((unit) => ButtonSegment(
+                            value: unit,
+                            label: Text(inventoryQuantityUnitLabel(unit)),
+                          ))
+                      .toList(),
+                  selected: {_inboundUnit},
+                  onSelectionChanged: (units) =>
+                      setState(() => _inboundUnit = units.single),
+                ),
+              ],
+            ),
             const SizedBox(height: 10),
             _FilterBar(
               controller: _filterController,
@@ -468,6 +493,7 @@ class _InventoryDetailScreenState extends State<InventoryDetailScreen> {
           padding: const EdgeInsets.only(bottom: 10),
           child: _InventoryRowCard(
             row: row,
+            inboundUnit: _inboundUnit,
             highlightBatch: duplicateDateKeys
                 .contains('${row.product.code}|${row.batch.dateBatch}'),
             batchCodeVariants:
@@ -504,6 +530,7 @@ class _InventoryDetailScreenState extends State<InventoryDetailScreen> {
       const SizedBox(height: 10),
       _ZeroStockDetailPanel(
         key: Key('inventoryZeroDetail-$selectedCode'),
+        inboundUnit: _inboundUnit,
         productCode: selectedCode,
         rows: selectedRows,
         totalBatches: selectedRows.length,
@@ -842,6 +869,7 @@ class _ZeroStockProductTag extends StatelessWidget {
 class _ZeroStockDetailPanel extends StatelessWidget {
   const _ZeroStockDetailPanel({
     super.key,
+    required this.inboundUnit,
     required this.productCode,
     required this.rows,
     required this.totalBatches,
@@ -852,6 +880,7 @@ class _ZeroStockDetailPanel extends StatelessWidget {
     required this.onDeleteBatch,
   });
 
+  final InventoryQuantityUnit inboundUnit;
   final String productCode;
   final List<InventoryDetailRow> rows;
   final int totalBatches;
@@ -927,6 +956,7 @@ class _ZeroStockDetailPanel extends StatelessWidget {
                   padding: const EdgeInsets.only(bottom: 8),
                   child: _ZeroStockBatchTile(
                     row: row,
+                    inboundUnit: inboundUnit,
                     highlightBatch: duplicateDateKeys.contains(key),
                     batchCodeVariants:
                         batchCodesByProductDate[key] ?? const <String>[],
@@ -946,6 +976,7 @@ class _ZeroStockDetailPanel extends StatelessWidget {
 class _ZeroStockBatchTile extends StatelessWidget {
   const _ZeroStockBatchTile({
     required this.row,
+    required this.inboundUnit,
     required this.highlightBatch,
     required this.batchCodeVariants,
     required this.onEditRemark,
@@ -953,6 +984,7 @@ class _ZeroStockBatchTile extends StatelessWidget {
     required this.onDeleteBatch,
   });
 
+  final InventoryQuantityUnit inboundUnit;
   final InventoryDetailRow row;
   final bool highlightBatch;
   final List<String> batchCodeVariants;
@@ -1011,6 +1043,15 @@ class _ZeroStockBatchTile extends StatelessWidget {
                   _zeroStockNote(row),
                   style: const TextStyle(
                     color: AppTheme.textPrimary,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  '入库数量 ${_inboundQuantity(row, inboundUnit)}',
+                  style: const TextStyle(
+                    color: AppTheme.primary,
                     fontSize: 13,
                     fontWeight: FontWeight.w800,
                   ),
@@ -1125,6 +1166,7 @@ class _ProductGroupHeader extends StatelessWidget {
 class _InventoryRowCard extends StatelessWidget {
   const _InventoryRowCard({
     required this.row,
+    required this.inboundUnit,
     required this.highlightBatch,
     required this.batchCodeVariants,
     required this.onEditRemark,
@@ -1132,6 +1174,7 @@ class _InventoryRowCard extends StatelessWidget {
     required this.onDeleteBatch,
   });
 
+  final InventoryQuantityUnit inboundUnit;
   final InventoryDetailRow row;
   final bool highlightBatch;
   final List<String> batchCodeVariants;
@@ -1232,6 +1275,9 @@ class _InventoryRowCard extends StatelessWidget {
             runSpacing: 8,
             children: [
               _MetricChip(
+                text: '入库数量 ${_inboundQuantity(row, inboundUnit)}',
+              ),
+              _MetricChip(
                 text: '总数 ${row.totalPieces}',
                 textColor: AppTheme.textPrimary,
               ),
@@ -1317,6 +1363,15 @@ class _InventoryRowCard extends StatelessWidget {
       ),
     );
   }
+}
+
+String _inboundQuantity(InventoryDetailRow row, InventoryQuantityUnit unit) {
+  return formatInventoryQuantity(
+    boxes: row.batch.initialBoxes,
+    piecesPerBox: row.product.piecesPerBox,
+    boxesPerBoard: row.batch.boxesPerBoard,
+    unit: unit,
+  );
 }
 
 class _MetricChip extends StatelessWidget {
