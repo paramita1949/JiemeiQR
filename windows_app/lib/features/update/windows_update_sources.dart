@@ -1,6 +1,9 @@
 /// Providers use different public interfaces; a landing page is not a proxy.
 const windowsChannelUrl =
     'https://raw.githubusercontent.com/Booyong/JIEMEI/main/windows-update.json';
+const akamsNodesUrl =
+    'https://raw.githubusercontent.com/oopsunix/ghproxy-next/main/components/nodes.ts';
+const _maxAkamsSourceBytes = 65536;
 
 bool windowsSourceUsesChannel(String prefix) => {
       'githubcdn.com',
@@ -20,17 +23,32 @@ Uri windowsSourceRoute(String prefix, Uri target) {
 }
 
 List<String> windowsAggregateNodes(String text) {
+  if (text.length >= _maxAkamsSourceBytes) return const [];
+  final table = RegExp(
+    r'export\s+const\s+PROXY_NODES\b[^=]*=\s*\[([\s\S]*?)\]\s*;',
+  ).firstMatch(text)?.group(1);
+  if (table == null) return const [];
   final values = <String>{};
   for (final match
-      in RegExp('label:"contribute",value:"([^"]+)"').allMatches(text)) {
+      in RegExp(r'''\bvalue\s*:\s*["']([^"'\r\n]+)["']''').allMatches(table)) {
     final host = match[1]!;
-    if (host.contains('.') &&
-        RegExp(r'^[a-zA-Z0-9.-]+$').hasMatch(host) &&
-        !RegExp(r'^[0-9.]+$').hasMatch(host) &&
-        !host.endsWith('.local') &&
-        !host.endsWith('.localhost') &&
-        host != 'github.akams.cn') {
-      values.add('https://$host/');
+    if (RegExp(r'^[^\s/:@?#\\]+$').hasMatch(host)) {
+      final uri = Uri.tryParse('https://$host/');
+      if (uri == null ||
+          uri.host.length > 253 ||
+          uri.host.split('.').length < 2 ||
+          uri.host.split('.').any((label) =>
+              !RegExp(r'^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$')
+                  .hasMatch(label)) ||
+          !RegExp(r'^(?:[a-zA-Z]{2,63}|xn--[a-zA-Z0-9-]+)$')
+              .hasMatch(uri.host.split('.').last) ||
+          RegExp(r'(?:^|\.)(?:localhost|local|internal|lan|home|github\.com|githubusercontent\.com)$')
+              .hasMatch(uri.host) ||
+          uri.host == 'github.akams.cn' ||
+          uri.host == 'ghfast.top') {
+        continue;
+      }
+      values.add(uri.toString());
     }
   }
   return values.take(32).toList();
@@ -39,36 +57,13 @@ List<String> windowsAggregateNodes(String text) {
 Future<String> resolveWindowsSource(
     String prefix, Future<String> Function(Uri) read) async {
   if (Uri.tryParse(prefix)?.host != 'github.akams.cn') return prefix;
-  final home = Uri.parse('https://github.akams.cn/');
-  final html = await read(home);
-  final embedded = windowsAggregateNodes(html);
+  final nodes = await read(Uri.parse(akamsNodesUrl));
   String choose(List<String> nodes) =>
       nodes.firstWhere((n) => windowsSourceUsesChannel(n),
           orElse: () => nodes.first);
-  // Prefer a published node with a supported interface; do not speed-rank,
-  // invent a host, or silently switch to another saved source.
-  if (embedded.isNotEmpty) return choose(embedded);
-  final scripts = RegExp('src="([^"]+[.]js)"')
-      .allMatches(html)
-      .map((m) => home.resolve(m[1]!))
-      .where((u) =>
-          u.scheme == 'https' &&
-          u.host == home.host &&
-          u.userInfo.isEmpty &&
-          u.path.startsWith('/_next/static/chunks/'))
-      .toSet()
-      .take(12)
-      .toList();
-  final bodies = await Future.wait(scripts.map((u) async {
-    try {
-      return await read(u);
-    } catch (_) {
-      return '';
-    }
-  }));
-  for (final body in bodies) {
-    final nodes = windowsAggregateNodes(body);
-    if (nodes.isNotEmpty) return choose(nodes);
+  final parsed = windowsAggregateNodes(nodes);
+  if (parsed.isNotEmpty) {
+    return choose(parsed);
   }
   throw const FormatException('聚合站未提供可用节点，未切换其他更新源');
 }

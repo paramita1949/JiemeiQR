@@ -1,7 +1,7 @@
 name: qrscan_windows
 description: Jiemei independent Windows warehouse application.
 publish_to: 'none'
-version: 4.10.5
+version: 4.10.6
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
@@ -48,7 +48,7 @@ flutter:
     - WECHAT.png
     - assets/icon/
 
-# 加密内核基础接入；只有通过VaultSession的连接才能启用资料加密。
+# 鍔犲瘑鍐呮牳鍩虹鎺ュ叆锛涘彧鏈夐€氳繃VaultSession鐨勮繛鎺ユ墠鑳藉惎鐢ㄨ祫鏂欏姞瀵嗐€?
 hooks:
   user_defines:
     sqlite3:

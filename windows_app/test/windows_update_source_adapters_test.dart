@@ -61,19 +61,22 @@ void main() {
     final calls = <Uri>[];
     final prefix = await resolveWindowsSource(sources.last, (u) async {
       calls.add(u);
-      return u.path == '/'
-          ? '<script src="/_next/static/chunks/app.js"></script><script src="https://other.example/evil.js"></script>'
-          : '{label:"contribute",value:"127.0.0.1"},{label:"contribute",value:"safe.local"},{label:"contribute",value:"gh.dpik.top"}';
+      return 'export const PROXY_NODES = [ '
+          '{ label: "contribute", value: "127.0.0.1" },'
+          '{ label: "contribute", value: "safe.local" },'
+          '{ label: "contribute", value: "gh.dpik.top" },'
+          '{ label: "search", value: "other.example" },'
+          ' ];';
     });
     expect(prefix, 'https://gh.dpik.top/');
-    expect(calls.every((u) => u.host == 'github.akams.cn'), true);
+    expect(calls, [Uri.parse(akamsNodesUrl)]);
     await expectLater(
         resolveWindowsSource(
             sources.last, (_) async => '<html>no nodes</html>'),
         throwsFormatException);
     expect(
         windowsAggregateNodes(
-            '{label:"contribute",value:"user:secret@bad.example"}'),
+            'export const PROXY_NODES = [{value:"user:secret@bad.example"}];'),
         isEmpty);
   });
   test('failed selected channel does not try other sources or retain success',

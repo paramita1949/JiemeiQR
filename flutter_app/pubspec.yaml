@@ -1,7 +1,7 @@
 name: qrscan_flutter
 description: Jiemei warehouse order and inventory app.
 publish_to: 'none'
-version: 4.9.0
+version: 4.9.1
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
@@ -58,7 +58,7 @@ flutter_launcher_icons:
   adaptive_icon_background: "#00000000"
   adaptive_icon_foreground: assets/icon/jiemei.png
 
-# 仅统一原生库基础；Android普通执行器尚须接入安全会话。
+# 浠呯粺涓€鍘熺敓搴撳熀纭€锛汚ndroid鏅€氭墽琛屽櫒灏氶』鎺ュ叆瀹夊叏浼氳瘽銆?
 hooks:
   user_defines:
     sqlite3:

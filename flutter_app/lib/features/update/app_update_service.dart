@@ -352,7 +352,10 @@ class AppUpdateService {
     final file = File(p.join(updatesDir.path, fileName));
     AppUpdateException? lastError;
     final lineConfig = await lineStore.load();
-    final candidates = appUpdateDownloadUris(info.apkUrl, config: lineConfig);
+    final candidates = await resolveAppUpdateDownloadUris(
+      info.apkUrl,
+      config: lineConfig,
+    );
     onStatus?.call(
       AppUpdateDownloadStatus(
         message: _downloadCandidatesMessage(
@@ -740,6 +743,7 @@ List<Uri> appUpdateDownloadUris(
   }
   final lineConfig = config ?? AppUpdateDownloadLineConfig.defaults();
   return _orderedAppUpdateDownloadLines(lineConfig)
+      .where((line) => Uri.tryParse(line.prefix)?.host != 'github.akams.cn')
       .map((line) => line.resolve(normalized))
       .toList(growable: false);
 }
@@ -935,3 +939,79 @@ const _githubDownloadProxyPrefixes = [
   'https://ghfast.top/',
   'https://gh.llkk.cc/',
 ];
+
+const _akamsNodesUrl =
+    'https://raw.githubusercontent.com/oopsunix/ghproxy-next/main/components/nodes.ts';
+const _maxAkamsSourceBytes = 65536;
+
+List<String> _parseAkamsNodes(String text) {
+  if (text.length >= _maxAkamsSourceBytes) return const [];
+  final table = RegExp(
+    r'export\s+const\s+PROXY_NODES\b[^=]*=\s*\[([\s\S]*?)\]\s*;',
+  ).firstMatch(text)?.group(1);
+  if (table == null) return const [];
+  final nodes = <String>{};
+  for (final match
+      in RegExp(r'''\bvalue\s*:\s*["']([^"'\r\n]+)["']''').allMatches(table)) {
+    final host = match[1]!;
+    if (!RegExp(r'^[^\s/:@?#\\]+$').hasMatch(host)) continue;
+    final uri = Uri.tryParse('https://$host/');
+    if (uri == null ||
+        uri.host.split('.').length < 2 ||
+        uri.host.length > 253 ||
+        uri.host.split('.').any((label) =>
+            !RegExp(r'^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$')
+                .hasMatch(label)) ||
+        !RegExp(r'^(?:[a-zA-Z]{2,63}|xn--[a-zA-Z0-9-]+)$')
+            .hasMatch(uri.host.split('.').last) ||
+        RegExp(r'(?:^|\.)(?:localhost|local|internal|lan|home|github\.com|githubusercontent\.com)$')
+            .hasMatch(uri.host) ||
+        uri.host == 'github.akams.cn' ||
+        uri.host == 'ghfast.top') {
+      continue;
+    }
+    nodes.add(uri.toString());
+  }
+  return nodes.take(32).toList(growable: false);
+}
+
+Future<List<String>> _loadAkamsNodes() async {
+  final client = HttpClient()..connectionTimeout = _downloadConnectTimeout;
+  try {
+    final request = await client.getUrl(Uri.parse(_akamsNodesUrl));
+    request.headers.set(HttpHeaders.acceptHeader, 'text/plain');
+    request.headers.set(HttpHeaders.userAgentHeader, 'JiemeiQR-Updater');
+    final response = await request.close().timeout(_downloadProbeTimeout);
+    if (response.statusCode != HttpStatus.ok) return const [];
+    final bytes = <int>[];
+    await for (final chunk in response.timeout(_downloadProbeTimeout)) {
+      bytes.addAll(chunk);
+      if (bytes.length >= _maxAkamsSourceBytes) return const [];
+    }
+    return _parseAkamsNodes(utf8.decode(bytes));
+  } catch (_) {
+    return const [];
+  } finally {
+    client.close(force: true);
+  }
+}
+
+Future<List<Uri>> resolveAppUpdateDownloadUris(
+  String officialUrl, {
+  AppUpdateDownloadLineConfig? config,
+  Future<List<String>> Function()? loadNodes,
+}) async {
+  final normalized = officialUrl.trim();
+  if (normalized.isEmpty) return const [];
+  final lineConfig = config ?? AppUpdateDownloadLineConfig.defaults();
+  final result = <Uri>[];
+  for (final line in _orderedAppUpdateDownloadLines(lineConfig)) {
+    if (Uri.tryParse(line.prefix)?.host != 'github.akams.cn') {
+      result.add(line.resolve(normalized));
+      continue;
+    }
+    final nodes = await (loadNodes ?? _loadAkamsNodes)();
+    result.addAll(nodes.map((node) => Uri.parse('$node$normalized')));
+  }
+  return result;
+}
