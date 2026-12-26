@@ -319,22 +319,19 @@ class _DesktopBaseEditorState extends State<DesktopBaseEditor> {
           floatingLabelBehavior: FloatingLabelBehavior.always),
       child: Text(value));
 
-  Widget _existingQuantities(BaseInfoEntry entry) => StreamBuilder<
+  Widget _currentQuantity(BaseInfoEntry entry) => StreamBuilder<
           ({int initialBoxes, int currentPieces})>(
       stream: _quantities,
       initialData: (
         initialBoxes: entry.batch.initialBoxes,
         currentPieces: entry.currentBoxes * entry.product.piecesPerBox
       ),
-      builder: (context, snapshot) => _pair(
-          _quantity('base-initial-quantity', '入库数（箱）',
-              '${snapshot.data?.initialBoxes ?? entry.batch.initialBoxes}'),
-          _quantity(
-              'base-current-quantity',
-              '实物数量（件）',
-              snapshot.hasError
-                  ? '—'
-                  : '${snapshot.data?.currentPieces ?? entry.currentBoxes * entry.product.piecesPerBox}')));
+      builder: (context, snapshot) => _quantity(
+          'base-current-quantity',
+          '实物数量（件）',
+          snapshot.hasError
+              ? '—'
+              : '${snapshot.data?.currentPieces ?? entry.currentBoxes * entry.product.piecesPerBox}'));
 
   Widget _pair(Widget a, Widget b) => Padding(
       padding: const EdgeInsets.only(bottom: 12),
@@ -414,11 +411,10 @@ class _DesktopBaseEditorState extends State<DesktopBaseEditor> {
                               '入库日期：${_receivedAt == null ? '未填写' : _receivedAt!.toIso8601String().substring(0, 10)}')),
                       const SizedBox(height: 12),
                       if (widget.entry != null)
-                        _existingQuantities(widget.entry!)
-                      else ...[
-                        _input('pieces', '入库数量（件）', number: true),
-                        const SizedBox(height: 12),
-                      ],
+                        _currentQuantity(widget.entry!)
+                      else
+                        _input('pieces', '数量（件）', number: true),
+                      const SizedBox(height: 12),
                       _pair(_input('boxesPerBoard', '每板箱数', number: true),
                           _input('piecesPerBox', '每箱件数', number: true)),
                       _pair(_input('boxesPerLayer', '每层箱数（可留空）', number: true),

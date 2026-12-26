@@ -18,8 +18,8 @@ void main() {
   for (final title in ['出库时间 · 按流水日期', '订单日期', '日期范围']) {
     for (final width in [800.0, 1024.0, 1366.0, 1440.0, 1920.0]) {
       for (final scale in [1.0, 1.25, 1.5]) {
-        testWidgets(
-            'contiguous range $title width=$width scale=$scale', (t) async {
+        testWidgets('contiguous range $title width=$width scale=$scale',
+            (t) async {
           t.view.physicalSize = Size(width, 768);
           t.view.devicePixelRatio = 1;
           addTearDown(t.view.resetPhysicalSize);
@@ -63,14 +63,24 @@ void main() {
           final calendar = t.getRect(find.byType(DesktopRangeCalendar));
           final apply = find.byKey(const ValueKey('desktop-date-apply'));
           await t.ensureVisible(apply);
-          expect(t.getRect(apply).top - calendar.bottom, lessThanOrEqualTo(8));
-          if (title == '订单日期') {
-            expect(t.getRect(find.byTooltip('上一天')).bottom,
-                lessThan(calendar.top));
-            expect(find.text('上一天'), findsNothing);
-            expect(find.text('下一天'), findsNothing);
+          if (title != '订单日期') {
+            expect(
+                t.getRect(apply).top - calendar.bottom, lessThanOrEqualTo(8));
           }
-          print('RANGE_BAND=6;PANEL_WIDTH=320;SCALE=$scale;CALENDAR_HEIGHT=${calendar.height};ACTION_GAP=${t.getRect(apply).top - calendar.bottom}');
+          if (title == '订单日期') {
+            final before =
+                find.byKey(const ValueKey('desktop-date-previous-day'));
+            final after = find.byKey(const ValueKey('desktop-date-next-day'));
+            final below = t.getRect(before).top >= calendar.bottom;
+            print(
+                'dayButtonsBelow=$below chinese=${find.text('向前').evaluate().isNotEmpty}');
+            expect(below, isTrue);
+            expect(t.getRect(after).top, greaterThanOrEqualTo(calendar.bottom));
+            expect(find.widgetWithText(TextButton, '向前'), findsOneWidget);
+            expect(find.widgetWithText(TextButton, '向后'), findsOneWidget);
+          }
+          print(
+              'RANGE_BAND=6;PANEL_WIDTH=320;SCALE=$scale;CALENDAR_HEIGHT=${calendar.height};ACTION_GAP=${t.getRect(apply).top - calendar.bottom}');
           if (width == 1366 && scale == 1) {
             await captureDesktopUi(
                 t,

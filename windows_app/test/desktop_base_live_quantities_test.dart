@@ -49,23 +49,20 @@ void main() {
                   onOpenOrders: (_) {})))));
       await t.pumpAndSettle();
       final editor = key('desktop-base-editor');
-      final initial = key('base-initial-quantity');
       final physical = key('base-current-quantity');
       final extent = t.getRect(editor);
-      for (final f in [initial, physical]) {
-        expect(t.getRect(f).left, greaterThan(extent.left));
-        expect(t.getRect(f).right, lessThan(extent.right));
-      }
-      if (t.getTopLeft(physical).dy == t.getTopLeft(initial).dy) {
-        expect(
-            t.getTopLeft(physical).dx, greaterThan(t.getTopRight(initial).dx));
-      } else {
-        expect(t.getTopLeft(physical).dy,
-            greaterThan(t.getBottomLeft(initial).dy));
-      }
+      final receiptInEditor =
+          key('base-initial-quantity').evaluate().isNotEmpty;
       // ignore: avoid_print
-      print(
-          'width=$width scale=$scale panel=${extent.width} initial=${t.getSize(initial)} current=${t.getSize(physical)}');
+      print('width=$width receiptInEditor=$receiptInEditor');
+      expect(receiptInEditor, isFalse);
+      expect(key('base-ledger-heading-initial'), findsOneWidget);
+      expect(
+          find.descendant(
+              of: key('base-ledger-initial-$b'), matching: find.text('205')),
+          findsOneWidget);
+      expect(t.getRect(physical).left, greaterThan(extent.left));
+      expect(t.getRect(physical).right, lessThan(extent.right));
       expect(t.takeException(), isNull);
       if (width == 1440) await captureDesktopUi(t, 'base-inbound-and-physical');
       await t.pumpWidget(const SizedBox.shrink());
@@ -114,10 +111,7 @@ void main() {
     expect(saved.boxesPerLayer, 8);
     expect(saved.initialBoxes, 205);
     expect(await StockDao(db).currentBoxesForBatch(b), 0);
-    expect(
-        find.descendant(
-            of: key('base-initial-quantity'), matching: find.text('205')),
-        findsOneWidget);
+    expect(key('base-initial-quantity'), findsNothing);
     expect(
         find.descendant(
             of: key('base-current-quantity'), matching: find.text('0')),
@@ -128,10 +122,7 @@ void main() {
         type: StockMovementType.inAdjust,
         boxes: 2));
     await t.pumpAndSettle();
-    expect(
-        find.descendant(
-            of: key('base-initial-quantity'), matching: find.text('205')),
-        findsOneWidget);
+    expect(key('base-initial-quantity'), findsNothing);
     expect(
         find.descendant(
             of: key('base-current-quantity'), matching: find.text('60')),

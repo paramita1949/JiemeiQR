@@ -162,7 +162,11 @@ void main() {
         expect(rect.width, 320);
         expect(rect.right, lessThanOrEqualTo(width));
         if (width >= 1220) expect(rect.left, greaterThan(width - 360));
-        await t.tap(find.byTooltip('上一天'));
+        final previous = fixture.key('desktop-date-previous-day');
+        await t.ensureVisible(previous);
+        await t.pumpAndSettle();
+        expect(previous.hitTestable(), findsOneWidget);
+        await t.tap(previous);
         await t.pumpAndSettle();
         expect(task.dateRange!.start, DateTime(2026, 6, 3));
         expect(t.takeException(), isNull);

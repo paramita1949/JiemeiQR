@@ -326,23 +326,6 @@ class _DesktopDatePanelState extends State<DesktopDatePanel> {
                                       onSelectionChanged: (v) => widget
                                           .onDateBasisChanged
                                           ?.call(v.first))),
-                            if (widget.showDayNavigation)
-                              Row(
-                                  mainAxisAlignment: MainAxisAlignment.end,
-                                  children: [
-                                    IconButton(
-                                        key: const ValueKey(
-                                            'desktop-date-previous-day'),
-                                        tooltip: '上一天',
-                                        onPressed: () => _shiftDay(-1),
-                                        icon: const Icon(Icons.chevron_left)),
-                                    IconButton(
-                                        key: const ValueKey(
-                                            'desktop-date-next-day'),
-                                        tooltip: '下一天',
-                                        onPressed: () => _shiftDay(1),
-                                        icon: const Icon(Icons.chevron_right)),
-                                  ]),
                             const SizedBox(height: 4),
                             _presets(context),
                             const SizedBox(height: 4),
@@ -414,6 +397,25 @@ class _DesktopDatePanelState extends State<DesktopDatePanel> {
                                   }
                                 }),
                             const SizedBox(height: 4),
+                            if (widget.showDayNavigation)
+                              Wrap(spacing: 8, children: [
+                                Tooltip(
+                                    message: '上一天',
+                                    child: TextButton(
+                                      key: const ValueKey(
+                                          'desktop-date-previous-day'),
+                                      onPressed: () => _shiftDay(-1),
+                                      child: const Text('向前'),
+                                    )),
+                                Tooltip(
+                                    message: '下一天',
+                                    child: TextButton(
+                                      key: const ValueKey(
+                                          'desktop-date-next-day'),
+                                      onPressed: () => _shiftDay(1),
+                                      child: const Text('向后'),
+                                    )),
+                              ]),
                             if (!widget.immediateSelection)
                               Wrap(
                                   alignment: WrapAlignment.end,

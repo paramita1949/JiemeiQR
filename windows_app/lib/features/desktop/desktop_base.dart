@@ -357,30 +357,31 @@ class _DesktopBaseWorkspaceState extends State<DesktopBaseWorkspace> {
           'code',
           'batch',
           'date',
-          'location',
           'initial',
-          'current'
+          'current',
+          'location'
         ];
-        const labels = ['产品编号', '批号', '日期批号', '库位', '入库箱数', '实物件数'];
+        const labels = ['产品编号', '批号', '日期批号', '入库箱数', '实物件数', '库位'];
         const body = TextStyle(fontSize: 16);
         final theme = Theme.of(context);
         final colors = theme.colorScheme;
         final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
-        final widths = [88.0, 102.0, 108.0, 112.0, 88.0, 88.0]
+        final widths = [88.0, 102.0, 108.0, 88.0, 88.0, 112.0]
             .map((v) => v * scale)
             .toList();
         final minimum = widths.fold<double>(0, (n, w) => n + w);
         final total = math.max(minimum, bounds.maxWidth);
-        widths[3] += total - minimum;
+        widths[columns.indexOf('location')] += total - minimum;
         Widget cell(int column, Key key, Widget child) => SizedBox(
             key: key,
             width: widths[column],
             child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 10),
                 child: Align(
-                    alignment: column >= 4
-                        ? Alignment.centerRight
-                        : Alignment.centerLeft,
+                    alignment:
+                        const {'initial', 'current'}.contains(columns[column])
+                            ? Alignment.centerRight
+                            : Alignment.centerLeft,
                     child: child)));
         Widget value(String text, {String? tooltip}) => Tooltip(
             message: tooltip ?? text,
@@ -435,9 +436,9 @@ class _DesktopBaseWorkspaceState extends State<DesktopBaseWorkspace> {
                                           batch: r.batch.actualBatch,
                                           style: body)),
                                   value(r.batch.dateBatch),
-                                  value(r.batch.location ?? '—'),
                                   Text('${r.batch.initialBoxes}', style: body),
                                   Text('${r.totalPieces}', style: body),
+                                  value(r.batch.location ?? '—'),
                                 ];
                                 return Material(
                                     color: _batch == id

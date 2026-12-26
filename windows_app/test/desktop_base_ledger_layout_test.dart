@@ -71,6 +71,12 @@ void main() {
       expect(t.getRect(header).left, closeTo(t.getRect(cell).left, 0.01));
       expect(t.getRect(header).width, closeTo(t.getRect(cell).width, 0.01));
     }
+    final locationHeader = t.getRect(keyed('base-ledger-heading-location'));
+    final currentHeader = t.getRect(keyed('base-ledger-heading-current'));
+    // ignore: avoid_print
+    print(
+        'locationAtEnd=${locationHeader.left >= currentHeader.right} locationX=${locationHeader.left} currentX=${currentHeader.left}');
+    expect(locationHeader.left, closeTo(currentHeader.right, .01));
     final qty = find.descendant(
         of: keyed('base-ledger-initial-$b'), matching: find.text('3480'));
     final code = find.descendant(
