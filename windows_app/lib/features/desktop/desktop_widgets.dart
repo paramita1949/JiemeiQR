@@ -1230,7 +1230,20 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
                               const SizedBox(height: 5),
                               Row(children: [
                                 DesktopStatusBadge(status: row.status),
-                                const Spacer(),
+                                if (row.scannerGun?.trim().isNotEmpty ==
+                                    true) ...[
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                      child: Tooltip(
+                                          message: '扫码枪 ${row.scannerGun}',
+                                          child: Text(row.scannerGun!,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: Theme.of(context)
+                                                  .textTheme
+                                                  .labelMedium))),
+                                ] else
+                                  const Spacer(),
                                 DecoratedBox(
                                     decoration: BoxDecoration(
                                         color: colors.primaryContainer,
@@ -1245,34 +1258,11 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
                                                 color: colors
                                                     .onPrimaryContainer))))
                               ]),
-                              const SizedBox(height: 6),
-                              DefaultTextStyle.merge(
-                                style: Theme.of(context).textTheme.bodySmall,
-                                child:
-                                    Wrap(spacing: 8, runSpacing: 3, children: [
-                                  Text(row.lines == 0
-                                      ? '暂无明细'
-                                      : '拣货 ${row.pickedLines}/${row.lines} 项'),
-                                  Text('${row.batchCount} 个批号'),
-                                  if (row.scannerGun?.trim().isNotEmpty == true)
-                                    Text('扫码枪 ${row.scannerGun}'),
-                                  if (row.requiresTs)
-                                    Tooltip(
-                                        message: '订单含需 TS 的批次',
-                                        child: Text('TS',
-                                            style: TextStyle(
-                                                color: colors.primary,
-                                                fontWeight: FontWeight.w700))),
-                                ]),
-                              ),
                               const SizedBox(height: 4),
-                              LinearProgressIndicator(
-                                  value: row.lines == 0
-                                      ? 0
-                                      : row.pickedLines / row.lines,
-                                  semanticsLabel: '拣货进度',
-                                  minHeight: 4,
-                                  borderRadius: BorderRadius.circular(2)),
+                              DesktopOrderBatchTrack(
+                                  key: const ValueKey(
+                                      'desktop-card-picking-progress'),
+                                  batches: row.batches),
                             ])))));
       });
   String _createdText(DateTime d) =>

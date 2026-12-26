@@ -90,6 +90,16 @@ class _DesktopPickingSummaryState extends State<DesktopPickingSummary> {
     }
   }
 
+  static String _boardQuantity(DesktopPickingRow row) {
+    if (row.boxesPerBoard <= 0) return '—';
+    final boards = row.boxes ~/ row.boxesPerBoard;
+    final remainder = row.boxes % row.boxesPerBoard;
+    if (boards > 0 && remainder == 0) return '$boards板';
+    final loose = BoardCalculator.formatLoose(
+        boxes: remainder, boxesPerLayer: row.boxesPerLayer);
+    return boards == 0 ? loose : '$boards板 $loose';
+  }
+
   Widget _table(BuildContext context, List<DesktopPickingRow> rows) =>
       LayoutBuilder(builder: (context, bounds) {
         final c = Theme.of(context).colorScheme;
@@ -108,14 +118,8 @@ class _DesktopPickingSummaryState extends State<DesktopPickingSummary> {
           rows.map((r) => r.productName),
           rows.map((r) => r.actualBatch),
           rows.map((r) => r.dateBatch),
-          rows.map((r) =>
-              r.boxesPerBoard > 0 ? '${r.boxes ~/ r.boxesPerBoard} 板' : '—'),
-          rows.map((r) => r.boxesPerLayer == null
-              ? '${r.boxes} 箱'
-              : BoardCalculator.formatQuantity(
-                  boxes: r.boxes,
-                  boxesPerBoard: r.boxesPerBoard,
-                  boxesPerLayer: r.boxesPerLayer)),
+          rows.map(_boardQuantity),
+          rows.map((r) => '${r.boxes} 箱'),
           rows.expand((r) => [
                 '实际余量 ${r.boxesPerBoard > 0 && r.actualInventoryBoxes >= 0 ? BoardCalculator.format(boxes: r.actualInventoryBoxes, boxesPerBoard: r.boxesPerBoard, boxesPerLayer: r.boxesPerLayer) : '${r.actualInventoryBoxes}箱'}',
                 '扣预占后 ${r.boxesPerBoard > 0 && r.availableAfterReserveBoxes >= 0 ? BoardCalculator.format(boxes: r.availableAfterReserveBoxes, boxesPerBoard: r.boxesPerBoard, boxesPerLayer: r.boxesPerLayer) : '${r.availableAfterReserveBoxes}箱'}',
@@ -221,32 +225,12 @@ class _DesktopPickingSummaryState extends State<DesktopPickingSummary> {
                                               cell(3, text(r.dateBatch)),
                                               cell(
                                                   4,
-                                                  Tooltip(
-                                                      message: r.boxesPerBoard >
-                                                              0
-                                                          ? BoardCalculator.format(
-                                                              boxes: r.boxes,
-                                                              boxesPerBoard: r
-                                                                  .boxesPerBoard,
-                                                              boxesPerLayer: r
-                                                                  .boxesPerLayer)
-                                                          : '板数换算未设置',
-                                                      child: Text(r
-                                                                  .boxesPerBoard >
-                                                              0
-                                                          ? '${r.boxes ~/ r.boxesPerBoard} 板'
-                                                          : '—'))),
-                                              cell(
-                                                  5,
-                                                  text(r.boxesPerLayer == null
-                                                      ? '${r.boxes} 箱'
-                                                      : BoardCalculator
-                                                          .formatQuantity(
-                                                              boxes: r.boxes,
-                                                              boxesPerBoard: r
-                                                                  .boxesPerBoard,
-                                                              boxesPerLayer: r
-                                                                  .boxesPerLayer))),
+                                                  r.boxesPerBoard > 0
+                                                      ? text(_boardQuantity(r))
+                                                      : const Tooltip(
+                                                          message: '板数换算未设置',
+                                                          child: Text('—'))),
+                                              cell(5, text('${r.boxes} 箱')),
                                               cell(
                                                   6,
                                                   Tooltip(

@@ -38,7 +38,7 @@ void main() {
           waybillNo: '1699772',
           merchantName: '无商品订单',
           orderDate: DateTime(2026, 6, 4)));
-      final itemIds = <int>[];
+      final itemIds = <int>[], batchIds = <int>[];
       for (var i = 0; i < 2; i++) {
         final p = await db.into(db.products).insert(ProductsCompanion.insert(
             code: (20148 + i).toString(),
@@ -50,8 +50,11 @@ void main() {
             actualBatch: 'FBLAFEX-$i',
             dateBatch: '2029.8.11',
             tsRequired: drift.Value(i == 0),
+            boxesPerLayer:
+                i == 1 ? const drift.Value(4) : const drift.Value.absent(),
             initialBoxes: 500,
             boxesPerBoard: 40));
+        batchIds.add(b);
         Future<int> add(int id, int boxes, bool picked) =>
             db.into(db.orderItems).insert(OrderItemsCompanion.insert(
                 orderId: id,
@@ -61,7 +64,7 @@ void main() {
                 boxesPerBoard: 40,
                 piecesPerBox: 10,
                 isPicked: drift.Value(picked)));
-        itemIds.add(await add(order, i == 0 ? 311 : 10, false));
+        itemIds.add(await add(order, i == 0 ? 311 : 205, false));
         if (i == 0) {
           await add(order, 1, true);
           await add(done, 4, true);
@@ -89,8 +92,10 @@ void main() {
       Finder firstCode() =>
           find.descendant(of: first, matching: find.text('20148'));
       Future<void> press(Finder button) async {
-        await t.ensureVisible(button);
-        await t.pumpAndSettle();
+        if (button.hitTestable().evaluate().isEmpty) {
+          await t.ensureVisible(button);
+          await t.pumpAndSettle();
+        }
         expect(button.hitTestable(), findsOneWidget);
         await t.tap(button);
         await t.pumpAndSettle();
@@ -115,25 +120,53 @@ void main() {
           findsOneWidget);
       expect(find.descendant(of: sources(), matching: find.text('1699762')),
           findsNothing);
-      final bar = t.widget<LinearProgressIndicator>(progress(order));
-      expect(bar.value, closeTo(1 / 3, 0.001));
-      expect(t.getSize(progress(order)).width,
-          lessThan(t.getSize(card(order)).width));
+      Finder compact(int id) => find.descendant(
+          of: card(id),
+          matching:
+              find.byKey(const ValueKey('desktop-card-picking-progress')));
+      Finder segment(int batch) => find.descendant(
+          of: compact(order),
+          matching: keyed('desktop-card-batch-segment-$batch'));
+      Finder batchCount(int id) => find.descendant(
+          of: compact(id), matching: keyed('desktop-card-batch-count'));
+      final ts =
+          find.descendant(of: segment(batchIds[0]), matching: find.text('TS'));
+      final plain = segment(batchIds[1]);
+      // ignore: avoid_print
+      print('compact=${compact(order).evaluate().isNotEmpty} '
+          'tsOnNode=${ts.evaluate().isNotEmpty} '
+          'oldCopy=${find.text('2 个批号').evaluate().isNotEmpty}');
+      expect(compact(order), findsOneWidget);
+      expect(ts, findsOneWidget);
+      expect(
+          find.descendant(of: plain, matching: find.text('TS')), findsNothing);
+      expect(t.widget<Text>(batchCount(order)).data, '2');
+      expect(t.getTopLeft(batchCount(order)).dx,
+          greaterThan(t.getTopRight(plain).dx));
       expect(find.descendant(of: card(order), matching: find.text('2 个批号')),
-          findsOneWidget);
-      expect(find.descendant(of: card(order), matching: find.text('扫码枪 3号')),
-          findsOneWidget);
-      expect(find.descendant(of: card(order), matching: find.text('TS')),
-          findsOneWidget);
-      expect(find.descendant(of: card(empty), matching: find.text('TS')),
           findsNothing);
+      expect(find.descendant(of: card(order), matching: find.text('拣货 1/3 项')),
+          findsNothing);
+      expect(find.descendant(of: card(order), matching: find.text('3号')),
+          findsOneWidget);
+      final bars = progress(order);
+      expect(bars, findsNWidgets(2));
+      double? value(Finder node) => t
+          .widget<LinearProgressIndicator>(find.descendant(
+              of: node, matching: find.byType(LinearProgressIndicator)))
+          .value;
+      expect(value(segment(batchIds[0])), 0.5);
+      expect(value(plain), 0);
       final orderScroll = find.descendant(
           of: keyed('desktop-order-list'), matching: find.byType(Scrollable));
       await t.scrollUntilVisible(card(done), 120, scrollable: orderScroll);
       expect(t.widget<LinearProgressIndicator>(progress(done)).value, 1);
       await t.scrollUntilVisible(card(empty), -120, scrollable: orderScroll);
-      expect(t.widget<LinearProgressIndicator>(progress(empty)).value, 0);
-      if (width == 1440) await captureDesktopUi(t, 'unpicked-inline');
+      expect(t.widget<Text>(batchCount(empty)).data, '0');
+      expect(progress(empty), findsNothing);
+      if (width == 1440 || width == 1920) {
+        await captureDesktopUi(t, 'compact-picking-${width.toInt()}');
+      }
       await press(find.text('全部展开'));
       await t.pumpAndSettle();
       expect(find.text('全部收起'), findsOneWidget);
@@ -157,14 +190,12 @@ void main() {
       await (db.update(db.orderItems)..where((i) => i.id.equals(itemIds.first)))
           .write(const OrderItemsCompanion(isPicked: drift.Value(true)));
       await t.pumpAndSettle();
-      expect(t.widget<LinearProgressIndicator>(progress(order)).value,
-          closeTo(2 / 3, 0.001));
+      expect(value(segment(batchIds[0])), 1);
+      expect(value(plain), 0);
       expect(first, findsNothing);
       // ignore: avoid_print
-      print(
-          'card=${t.getSize(card(order)).width} bar=${t.getSize(progress(order)).width} '
-          'summary=${t.getSize(keyed('desktop-right-content')).width} '
-          'progress 1/3 -> 2/3; 2 distinct batches; 3号 and TS verified');
+      print('size=${t.getSize(compact(order))}; tail=2; '
+          'first batch 0.5 -> 1; second batch 0; TS on first node only');
       expect(t.takeException(), isNull);
       await t.pumpWidget(const SizedBox.shrink());
       await t.pumpAndSettle();

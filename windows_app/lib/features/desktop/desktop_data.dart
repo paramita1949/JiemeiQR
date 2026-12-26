@@ -121,6 +121,16 @@ class DesktopPickingRow {
   String get key => '$productCode|$actualBatch|$dateBatch';
 }
 
+class DesktopOrderBatchProgress {
+  const DesktopOrderBatchProgress(
+      this.id, this.batch, this.requiresTs, this.pickedLines, this.lines);
+  final int id, pickedLines, lines;
+  final String batch;
+  final bool requiresTs;
+
+  double get fraction => pickedLines / lines;
+}
+
 class DesktopOrderRow {
   const DesktopOrderRow(
       {required this.id,
@@ -131,10 +141,8 @@ class DesktopOrderRow {
       required this.urgent,
       required this.boxes,
       required this.lines,
-      this.pickedLines = 0,
-      this.batchCount = 0,
       this.scannerGun,
-      this.requiresTs = false,
+      this.batches = const [],
       DateTime? createdAt})
       : createdAt = createdAt ?? date;
   final int id;
@@ -144,9 +152,9 @@ class DesktopOrderRow {
   final OrderStatus status;
   final bool urgent;
   final int boxes;
-  final int lines, pickedLines, batchCount;
+  final int lines;
   final String? scannerGun;
-  final bool requiresTs;
+  final List<DesktopOrderBatchProgress> batches;
 }
 
 /// Read-only queries. The shell never owns, closes, or replaces this database.
@@ -521,11 +529,17 @@ class DesktopData {
             '''
       SELECT o.id, o.waybill_no, o.merchant_name, o.order_date, o.created_at, o.status,
         o.is_urgent, o.scanner_gun, COUNT(i.id) AS lines, COALESCE(SUM(i.boxes), 0) AS boxes,
-        COUNT(DISTINCT i.batch_id) AS batch_count,
-        COUNT(CASE WHEN i.is_picked = 1 THEN 1 END) AS picked_lines,
-        COALESCE(MAX(b.ts_required), 0) AS requires_ts
+        (SELECT json_group_array(json_array(batch_id, actual_batch, ts_required, picked, lines))
+         FROM (
+           SELECT item.batch_id, batch.actual_batch, batch.ts_required,
+             COUNT(CASE WHEN item.is_picked = 1 THEN 1 END) AS picked,
+             COUNT(*) AS lines
+           FROM order_items item JOIN batches batch ON batch.id = item.batch_id
+           WHERE item.order_id = o.id
+           GROUP BY item.batch_id
+           ORDER BY MIN(item.id)
+         )) AS batch_progress
       FROM orders o LEFT JOIN order_items i ON i.order_id = o.id
-      LEFT JOIN batches b ON b.id = i.batch_id
       ${conditions.isEmpty ? '' : 'WHERE ${conditions.join(' AND ')}'}
       GROUP BY o.id
       ORDER BY ${sort.sql}
@@ -550,10 +564,17 @@ class DesktopData {
                   urgent: row.read<bool>('is_urgent'),
                   boxes: row.read<int>('boxes'),
                   lines: row.read<int>('lines'),
-                  pickedLines: row.read<int>('picked_lines'),
-                  batchCount: row.read<int>('batch_count'),
                   scannerGun: row.readNullable<String>('scanner_gun'),
-                  requiresTs: row.read<bool>('requires_ts'),
+                  batches:
+                      (jsonDecode(row.read<String>('batch_progress')) as List)
+                          .cast<List<dynamic>>()
+                          .map((v) => DesktopOrderBatchProgress(
+                              v[0] as int,
+                              v[1] as String,
+                              v[2] == 1,
+                              v[3] as int,
+                              v[4] as int))
+                          .toList(growable: false),
                 ))
             .toList(growable: false));
   }

@@ -9,6 +9,42 @@ import 'package:qrscan_windows/features/desktop/desktop_data.dart';
 import 'package:qrscan_windows/features/desktop/desktop_picking_summary.dart';
 
 void main() {
+  testWidgets('205-box summary separates five boards and five loose boxes',
+      (t) async {
+    for (final picked in [false, true]) {
+      await t.pumpWidget(MaterialApp(
+          home: Scaffold(
+              body: DesktopPickingSummary(
+        picked: picked,
+        rows: const [
+          DesktopPickingRow(
+              productCode: '72067',
+              productName: '产品',
+              batchId: 1,
+              actualBatch: 'B-1',
+              dateBatch: '2026.12.26',
+              boxes: 205,
+              pieces: 2460,
+              boxesPerBoard: 40,
+              boxesPerLayer: 4,
+              orderIds: [1]),
+        ],
+      ))));
+      await t.pumpAndSettle();
+      final row = find
+          .byKey(const ValueKey('desktop-summary-row-72067|B-1|2026.12.26'));
+      final boards =
+          find.descendant(of: row, matching: find.text('5板 5箱（1层+1箱）'));
+      final boxes = find.descendant(of: row, matching: find.text('205 箱'));
+      expect(boards, findsOneWidget);
+      expect(boxes, findsOneWidget);
+      expect(t.getTopRight(boards).dx, lessThan(t.getTopLeft(boxes).dx));
+      // ignore: avoid_print
+      print('picked=$picked; 205 箱 -> 5板 5箱（1层+1箱）');
+      expect(t.takeException(), isNull);
+    }
+  });
+
   for (final quantity in [56, 57]) {
     for (final width in [800.0, 1440.0]) {
       for (final scale in [1.0, 1.5]) {
@@ -56,9 +92,9 @@ void main() {
               home: Scaffold(
                   body: DesktopPickingSummary(picked: false, rows: rows))));
           await t.pumpAndSettle();
-          final preparation =
-              quantity == 56 ? '56箱＝1板＋16箱（2层）' : '57箱＝1板＋17箱（2层+1箱）';
+          final preparation = quantity == 56 ? '1板 16箱（2层）' : '1板 17箱（2层+1箱）';
           expect(find.text(preparation), findsOneWidget);
+          expect(find.text('$quantity 箱'), findsNWidgets(2));
           await t.ensureVisible(find.text(preparation));
           await t.pumpAndSettle();
           expect(t.getRect(find.text(preparation)).right,

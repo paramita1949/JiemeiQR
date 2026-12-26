@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'dart:math' as math;
 import 'package:qrscan_windows/data/daos/order_dao.dart';
 import 'package:qrscan_windows/shared/utils/board_calculator.dart';
+import 'desktop_data.dart';
 
 double desktopOrderColumnWidth(BuildContext context, Iterable<String> values,
     {double minimum = 80,
@@ -113,6 +114,70 @@ class DesktopPickingProgress extends StatelessWidget {
                       ]);
                 })
             ]));
+  }
+}
+
+/// Order card: one track segment for each distinct batch, in item order.
+class DesktopOrderBatchTrack extends StatelessWidget {
+  const DesktopOrderBatchTrack({super.key, required this.batches});
+  final List<DesktopOrderBatchProgress> batches;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final label =
+        theme.textTheme.labelSmall!.copyWith(fontWeight: FontWeight.w700);
+    Widget node(DesktopOrderBatchProgress batch) => Tooltip(
+        key: ValueKey('desktop-card-batch-segment-${batch.id}'),
+        message: '${batch.batch}${batch.requiresTs ? ' · TS' : ''} · '
+            '${batch.pickedLines}/${batch.lines} 项已拣',
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          if (batch.requiresTs)
+            Text('TS', style: label.copyWith(color: colors.primary)),
+          LinearProgressIndicator(
+              value: batch.fraction,
+              semanticsLabel:
+                  '批号 ${batch.batch}${batch.requiresTs ? '，TS' : ''} 拣货进度',
+              minHeight: 5,
+              borderRadius: BorderRadius.circular(2)),
+        ]));
+    return Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+      Expanded(
+          child: Padding(
+        padding: const EdgeInsets.only(bottom: 5),
+        child: batches.isEmpty
+            ? DecoratedBox(
+                decoration: BoxDecoration(
+                    color: colors.outlineVariant,
+                    borderRadius: BorderRadius.circular(2)),
+                child: const SizedBox(height: 5))
+            : LayoutBuilder(builder: (context, bounds) {
+                final minWidth = MediaQuery.textScalerOf(context).scale(24) + 6;
+                final perRow =
+                    math.max(1, (bounds.maxWidth / minWidth).floor());
+                final rows = <Widget>[];
+                for (var start = 0; start < batches.length; start += perRow) {
+                  final group = batches.skip(start).take(perRow).toList();
+                  if (rows.isNotEmpty) rows.add(const SizedBox(height: 4));
+                  rows.add(Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      spacing: 4,
+                      children: [
+                        for (final batch in group) Expanded(child: node(batch)),
+                      ]));
+                }
+                return Column(mainAxisSize: MainAxisSize.min, children: rows);
+              }),
+      )),
+      const SizedBox(width: 8),
+      Tooltip(
+          message: '${batches.length} 个批号',
+          child: Text('${batches.length}',
+              key: const ValueKey('desktop-card-batch-count'),
+              style: theme.textTheme.labelMedium
+                  ?.copyWith(fontWeight: FontWeight.w700))),
+    ]);
   }
 }
 
