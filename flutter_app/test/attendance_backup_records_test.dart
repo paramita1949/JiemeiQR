@@ -143,8 +143,10 @@ void main() {
             projectUrl: 'http://127.0.0.1:${server.port}', httpClient: client);
         final List<CloudBackupRemoteBackup> rows = await api
             .listAttendanceBackups(session: session, accountKey: account);
-        expect(body!['prefix'],
-            p.posix.dirname(CloudBackupService.attendanceObjectPath(account)));
+        expect(
+            body!['prefix'],
+            p.posix.dirname(Uri.decodeComponent(
+                CloudBackupService.attendanceObjectPath(account))));
         expect(rows, hasLength(1));
         expect(rows.single.createdAt, DateTime.utc(2026, 12, 26, 8));
         expect(rows.single.sizeBytes, 321);
@@ -158,6 +160,85 @@ void main() {
       }
     }, _RealHttp());
   });
+
+  for (final email in [account, 'worker+shift@example.test']) {
+    test('real HTTP upload then list preserves storage path for $email',
+        () async {
+      await HttpOverrides.runWithHttpOverrides(() async {
+        final objects = <String, List<int>>{};
+        String? queriedPrefix;
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        final listener = server.listen((request) async {
+          // Supabase's HTTP router decodes object URL components before storage.
+          final path = Uri.decodeComponent(request.uri.path);
+          if (path == '/storage/v1/object/list/qrscan-backups') {
+            final body =
+                jsonDecode(await utf8.decoder.bind(request).join()) as Map;
+            queriedPrefix = body['prefix'] as String;
+            final rows = objects.entries
+                .where((entry) => entry.key.startsWith('$queriedPrefix/'))
+                .map((entry) => {
+                      'name': p.posix.basename(entry.key),
+                      'updated_at': '2026-12-26T04:24:27Z',
+                      'metadata': {'size': entry.value.length}
+                    })
+                .toList();
+            request.response.headers.contentType = ContentType.json;
+            request.response.write(jsonEncode(rows));
+          } else if (request.method == 'POST') {
+            final key =
+                path.substring('/storage/v1/object/qrscan-backups/'.length);
+            final bytes = <int>[];
+            await for (final chunk in request) {
+              bytes.addAll(chunk);
+            }
+            objects[key] = bytes;
+            request.response.write('{}');
+          } else {
+            final key = path.substring(
+                '/storage/v1/object/authenticated/qrscan-backups/'.length);
+            final bytes = objects[key];
+            if (bytes == null) {
+              request.response.statusCode = 404;
+            } else {
+              request.response.add(bytes);
+            }
+          }
+          await request.response.close();
+        });
+        final client = HttpClient();
+        try {
+          final api = SupabaseCloudBackupApi(
+              projectUrl: 'http://127.0.0.1:${server.port}',
+              httpClient: client);
+          final logicalPath = CloudBackupService.attendanceObjectPath(email);
+          final file = File(p.join(root.path, 'http-upload-fixture'));
+          final payload = utf8.encode('existing-attendance-fixture');
+          await file.writeAsBytes(payload);
+          await api.uploadPackage(
+              session: session, packageFile: file, objectPath: logicalPath);
+          expect(objects.keys.single, Uri.decodeComponent(logicalPath));
+          final rows = await api.listAttendanceBackups(
+              session: session, accountKey: email);
+          // ignore: avoid_print
+          print(
+              'HTTP_STORAGE_PATH=${objects.keys.single}|LIST_PREFIX=$queriedPrefix|ROWS=${rows.length}');
+          expect(queriedPrefix, p.posix.dirname(objects.keys.single));
+          expect(rows, hasLength(1));
+          expect(rows.single.objectPath, logicalPath);
+          expect(rows.single.sizeBytes, payload.length);
+          expect(
+              await api.downloadPackage(
+                  session: session, objectPath: rows.single.objectPath),
+              payload);
+        } finally {
+          client.close(force: true);
+          await listener.cancel();
+          await server.close(force: true);
+        }
+      }, _RealHttp());
+    });
+  }
 
   for (final config in [(360.0, 1.0), (360.0, 1.5), (600.0, 1.0)]) {
     testWidgets(

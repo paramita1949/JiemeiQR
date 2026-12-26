@@ -337,7 +337,10 @@ class SupabaseCloudBackupApi implements CloudBackupApi {
     required String accountKey,
   }) async {
     final expectedPath = CloudBackupService.attendanceObjectPath(accountKey);
-    final prefix = p.posix.dirname(expectedPath);
+    // Object URLs are decoded by Storage's router, but the JSON list prefix
+    // is literal. Keep transport paths encoded and query the stored name.
+    final storedPath = Uri.decodeComponent(expectedPath);
+    final prefix = p.posix.dirname(storedPath);
     final response = await _sendJsonList(
       method: 'POST',
       path: '/storage/v1/object/list/$bucketName',
@@ -357,7 +360,13 @@ class SupabaseCloudBackupApi implements CloudBackupApi {
         .map((row) =>
             _remoteBackupFromJson(row, prefix: prefix, preferUpdatedAt: true))
         .whereType<CloudBackupRemoteBackup>()
-        .where((row) => row.objectPath == expectedPath)
+        .where((row) => row.objectPath == storedPath)
+        .map((row) => CloudBackupRemoteBackup(
+              objectPath: expectedPath,
+              fileName: row.fileName,
+              createdAt: row.createdAt,
+              sizeBytes: row.sizeBytes,
+            ))
         .toList();
   }
 
