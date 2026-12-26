@@ -112,10 +112,10 @@ void main() {
     }
     // ignore: avoid_print
     print(
-        'boardWithLoose=${find.text('2板 3箱').evaluate().isNotEmpty} oldWholeOnly=${find.text('2 板').evaluate().isNotEmpty}');
-    expect(find.text('2板 3箱'), findsOneWidget);
+        'boardWithLoose=${find.text('2板 · 3箱').evaluate().isNotEmpty} oldWholeOnly=${find.text('2 板').evaluate().isNotEmpty}');
+    expect(find.text('2板 · 3箱'), findsOneWidget);
     expect(find.text('2 板'), findsNothing);
-    expect(find.byTooltip('2板 3箱'), findsOneWidget);
+    expect(find.byTooltip('2板 · 3箱'), findsOneWidget);
     expect(find.text('83 箱'), findsNWidgets(2));
     await t.tap(find.text('PRODUCT-CODE'));
     await t.pump();

@@ -97,7 +97,7 @@ class _DesktopPickingSummaryState extends State<DesktopPickingSummary> {
     if (boards > 0 && remainder == 0) return '$boards板';
     final loose = BoardCalculator.formatLoose(
         boxes: remainder, boxesPerLayer: row.boxesPerLayer);
-    return boards == 0 ? loose : '$boards板 $loose';
+    return boards == 0 ? loose : '$boards板 · $loose';
   }
 
   Widget _table(BuildContext context, List<DesktopPickingRow> rows) =>
@@ -144,12 +144,12 @@ class _DesktopPickingSummaryState extends State<DesktopPickingSummary> {
                         ? Alignment.centerRight
                         : Alignment.centerLeft,
                     child: child)));
-        Widget text(String value) => Tooltip(
+        Widget text(String value, {Color? color}) => Tooltip(
             message: value,
             child: Text(value,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 16)));
+                style: TextStyle(fontSize: 16, color: color)));
         final tableWidth = widths.fold<double>(0, (n, w) => n + w);
         final sourceWidth =
             math.min(640.0, math.min(tableWidth, bounds.maxWidth));
@@ -226,7 +226,12 @@ class _DesktopPickingSummaryState extends State<DesktopPickingSummary> {
                                               cell(
                                                   4,
                                                   r.boxesPerBoard > 0
-                                                      ? text(_boardQuantity(r))
+                                                      ? text(_boardQuantity(r),
+                                                          color: r.boxes <
+                                                                  r
+                                                                      .boxesPerBoard
+                                                              ? c.primary
+                                                              : null)
                                                       : const Tooltip(
                                                           message: '板数换算未设置',
                                                           child: Text('—'))),

@@ -28,19 +28,40 @@ void main() {
               boxesPerBoard: 40,
               boxesPerLayer: 4,
               orderIds: [1]),
+          DesktopPickingRow(
+              productCode: '72068',
+              productName: '零箱产品',
+              batchId: 2,
+              actualBatch: 'B-2',
+              dateBatch: '2026.12.26',
+              boxes: 30,
+              pieces: 360,
+              boxesPerBoard: 40,
+              orderIds: [1]),
         ],
       ))));
       await t.pumpAndSettle();
       final row = find
           .byKey(const ValueKey('desktop-summary-row-72067|B-1|2026.12.26'));
       final boards =
-          find.descendant(of: row, matching: find.text('5板 5箱（1层+1箱）'));
+          find.descendant(of: row, matching: find.text('5板 · 5箱（1层+1箱）'));
       final boxes = find.descendant(of: row, matching: find.text('205 箱'));
+      final looseRow = find
+          .byKey(const ValueKey('desktop-summary-row-72068|B-2|2026.12.26'));
+      final loose = find.descendant(of: looseRow, matching: find.text('30箱'));
+      final total = find.descendant(of: looseRow, matching: find.text('30 箱'));
+      final primary = Theme.of(t.element(loose)).colorScheme.primary;
+      final blue = t.widget<Text>(loose).style?.color == primary;
+      // ignore: avoid_print
+      print(
+          'picked=$picked dot=${boards.evaluate().isNotEmpty} looseBlue=$blue');
+      expect(blue, isTrue);
+      expect(t.widget<Text>(total).style?.color, isNull);
       expect(boards, findsOneWidget);
       expect(boxes, findsOneWidget);
       expect(t.getTopRight(boards).dx, lessThan(t.getTopLeft(boxes).dx));
       // ignore: avoid_print
-      print('picked=$picked; 205 箱 -> 5板 5箱（1层+1箱）');
+      print('picked=$picked; 205 箱 -> 5板 · 5箱（1层+1箱）');
       expect(t.takeException(), isNull);
     }
   });
@@ -92,7 +113,8 @@ void main() {
               home: Scaffold(
                   body: DesktopPickingSummary(picked: false, rows: rows))));
           await t.pumpAndSettle();
-          final preparation = quantity == 56 ? '1板 16箱（2层）' : '1板 17箱（2层+1箱）';
+          final preparation =
+              quantity == 56 ? '1板 · 16箱（2层）' : '1板 · 17箱（2层+1箱）';
           expect(find.text(preparation), findsOneWidget);
           expect(find.text('$quantity 箱'), findsNWidgets(2));
           await t.ensureVisible(find.text(preparation));
