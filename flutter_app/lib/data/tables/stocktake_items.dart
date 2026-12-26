@@ -15,6 +15,7 @@ class StocktakeItems extends Table {
   TextColumn get dateBatch => text()();
   IntColumn get initialBoxes => integer().withDefault(const Constant(0))();
   IntColumn get boxesPerBoard => integer().withDefault(const Constant(1))();
+  IntColumn get boxesPerLayer => integer().nullable()();
   IntColumn get currentBoxes => integer()();
   IntColumn get status => integer().withDefault(const Constant(0))();
   TextColumn get note => text().nullable()();

@@ -72,15 +72,18 @@ class BackupService {
   final int sqliteSchemaVersion;
   static const int maxSnapshotCount = 90;
   static const String aiConfigFileName = 'ai_ocr_config.json';
-  static const String defaultAppVersion = '4.8.5';
-  static const int currentSqliteSchemaVersion = 28;
+  static const String defaultAppVersion = '4.9.0';
+  static const int currentSqliteSchemaVersion = 29;
   static const Duration dailyAutoBackupInterval = Duration(hours: 24);
   static const Duration weeklyAutoBackupInterval = Duration(days: 7);
 
   /// One-shot credential for callers that retain the original import API.
   /// Cleared BEFORE import starts; never persisted or substituted with local code.
-  Future<File> stageLegacyInputBytes(Uint8List bytes, String outputPath,
-      {int? expectedGeneration}) async {
+  Future<File> stageLegacyInputBytes(
+    Uint8List bytes,
+    String outputPath, {
+    int? expectedGeneration,
+  }) async {
     final session = _activeSession(expectedGeneration: expectedGeneration);
     if (session == null) throw StateError('旧包暂存需要已解锁的安全会话');
     if (bytes.length > PortableBackup.maximumBytes) throw StateError('旧包过大');
@@ -130,8 +133,10 @@ class BackupService {
       }
     }
     _requirePlainFixture(file);
-    return sqlite.sqlite3.open(file.path,
-        mode: readOnly ? sqlite.OpenMode.readOnly : sqlite.OpenMode.readWrite);
+    return sqlite.sqlite3.open(
+      file.path,
+      mode: readOnly ? sqlite.OpenMode.readOnly : sqlite.OpenMode.readWrite,
+    );
   }
 
   void _attachIncoming(sqlite.Database db, File incoming) {
@@ -141,12 +146,15 @@ class BackupService {
         _requirePlainFixture(incoming);
         db.execute('ATTACH DATABASE ? AS incoming;', [incoming.path]);
       } else {
-        session.withKey((key) => key.runUnlockedSync((bytes) {
-              final hex =
-                  bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
-              db.execute("ATTACH DATABASE ? AS incoming KEY \"x'$hex'\";",
-                  [incoming.path]);
-            }));
+        session.withKey(
+          (key) => key.runUnlockedSync((bytes) {
+            final hex =
+                bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+            db.execute("ATTACH DATABASE ? AS incoming KEY \"x'$hex'\";", [
+              incoming.path,
+            ]);
+          }),
+        );
       }
     } catch (_) {
       // SqliteException.causingStatement may contain KEY; never propagate it.
@@ -178,7 +186,8 @@ class BackupService {
     if (session == null) throw StateError('历史加密备份需要已解锁的安全会话');
     final generation = session.generation;
     final payload = await SecurityFiles.readBytes(
-        file); // JMF1 authenticated in memory, path-bound to local vault.
+      file,
+    ); // JMF1 authenticated in memory, path-bound to local vault.
     _guardSession(session, generation);
     if (payload.length > PortableBackup.maximumBytes + 16 * 1024 * 1024) {
       throw StateError('历史备份过大');
@@ -186,8 +195,12 @@ class BackupService {
     return payload;
   }
 
-  Future<void> _publishEncrypted(File target, Uint8List bytes,
-      VaultSession session, int generation) async {
+  Future<void> _publishEncrypted(
+    File target,
+    Uint8List bytes,
+    VaultSession session,
+    int generation,
+  ) async {
     if (!PortableBackup.isEnvelope(bytes)) throw StateError('拒绝导出非加密备份');
     _guardSession(session, generation);
     await target.parent.create(recursive: true);
@@ -216,7 +229,9 @@ class BackupService {
   }
 
   Future<Map<String, Uint8List>> _readPortableAttachments(
-      VaultSession session, int generation) async {
+    VaultSession session,
+    int generation,
+  ) async {
     final directory = Directory(p.join(session.root.path, 'attachments'));
     if (await FileSystemEntity.type(directory.path, followLinks: false) ==
         FileSystemEntityType.link) {
@@ -243,8 +258,11 @@ class BackupService {
   }
 
   Future<Uint8List> _encodePortable(
-      File source, VaultSession session, int generation,
-      {String? configOverride}) async {
+    File source,
+    VaultSession session,
+    int generation, {
+    String? configOverride,
+  }) async {
     _guardSession(session, generation);
     final configFile = await _aiConfigFile();
     if (await configFile.exists() &&
@@ -254,11 +272,13 @@ class BackupService {
     final config = configOverride ?? await session.readText(configFile);
     final attachments = await _readPortableAttachments(session, generation);
     _guardSession(session, generation);
-    final encoded =
-        await AppBackupCodec(session.crypto).encodePayload((snapshotKey) async {
+    final encoded = await AppBackupCodec(session.crypto).encodePayload((
+      snapshotKey,
+    ) async {
       _guardSession(session, generation);
-      final temporary =
-          await Directory.systemTemp.createTemp('jiemei-portable-');
+      final temporary = await Directory.systemTemp.createTemp(
+        'jiemei-portable-',
+      );
       try {
         _guardSession(session, generation);
         final snapshot = File(p.join(temporary.path, 'snapshot.sqlite'));
@@ -280,19 +300,21 @@ class BackupService {
             rethrow;
           }
           DebugEventLog.add(
-              'CLOUD_RESTORE', 'SQLCipher snapshot export complete');
+            'CLOUD_RESTORE',
+            'SQLCipher snapshot export complete',
+          );
         } finally {
           db.close();
         }
         final bytes = await _boundedBytes(snapshot);
         _guardSession(session, generation);
         return PortableBackup(
-                snapshot: bytes,
-                schemaVersion: schema,
-                appVersion: appVersion,
-                config: config,
-                attachments: attachments)
-            .encode();
+          snapshot: bytes,
+          schemaVersion: schema,
+          appVersion: appVersion,
+          config: config,
+          attachments: attachments,
+        ).encode();
       } finally {
         await temporary.delete(recursive: true);
       }
@@ -302,40 +324,48 @@ class BackupService {
   }
 
   Future<BackupResult> _createEncryptedLocalBackup(
-      VaultSession session, BackupReason reason) async {
+    VaultSession session,
+    BackupReason reason,
+  ) async {
     final generation = session.generation;
     final now = (nowProvider ?? DateTime.now)();
     final source = await _databaseFile();
     if (!await source.exists()) throw BackupSourceMissingException(source.path);
-    final directory =
-        Directory(p.join((await _documentsDirectory()).path, 'backups'));
+    final directory = Directory(
+      p.join((await _documentsDirectory()).path, 'backups'),
+    );
     await directory.create(recursive: true);
-    final unique =
-        await directory.createTemp('jiemei-backup-${_fileStamp(now)}-');
+    final unique = await directory.createTemp(
+      'jiemei-backup-${_fileStamp(now)}-',
+    );
     final name = 'jiemei-backup-${_fileStamp(now)}.jiemei';
     final file = File(p.join(unique.path, name));
     await _publishEncrypted(
-        file,
-        await _encodePortable(source, session, generation),
-        session,
-        generation);
+      file,
+      await _encodePortable(source, session, generation),
+      session,
+      generation,
+    );
     final info = File(p.setExtension(file.path, '.backup_info.json'));
     _guardSession(session, generation);
     await session.writeText(
-        info,
-        jsonEncode(
-            {'createdAt': now.toIso8601String(), 'reason': reason.value}));
+      info,
+      jsonEncode({'createdAt': now.toIso8601String(), 'reason': reason.value}),
+    );
     _guardSession(session, generation);
     await _pruneBackupsByCount(maxCount: maxSnapshotCount);
     return BackupResult(
-        fileName: name,
-        filePath: file.path,
-        infoPath: info.path,
-        note: '已生成加密备份；手机和电脑可直接导入。');
+      fileName: name,
+      filePath: file.path,
+      infoPath: info.path,
+      note: '已生成加密备份；手机和电脑可直接导入。',
+    );
   }
 
   Future<SharePackageResult> _createEncryptedShare(
-      VaultSession session, String? snapshotPath) async {
+    VaultSession session,
+    String? snapshotPath,
+  ) async {
     final generation = session.generation;
     final now = (nowProvider ?? DateTime.now)();
     final source =
@@ -351,103 +381,134 @@ class BackupService {
         bytes = input; // Preserve entire authenticated backup envelope.
       } else if (PortableBackup.isPlainSqlite(input) ||
           PortableBackup.isZip(input)) {
-        final temporary =
-            await Directory.systemTemp.createTemp('jiemei-history-share-');
+        final temporary = await Directory.systemTemp.createTemp(
+          'jiemei-history-share-',
+        );
         try {
           Uint8List database = input;
           String? config;
           if (PortableBackup.isZip(input)) {
             final archive = _decodeLegacyArchive(input);
-            final manifestFile =
-                archive.files.singleWhere((f) => f.name == 'manifest.json');
-            final manifest =
-                jsonDecode(utf8.decode(_archiveContentBytes(manifestFile)));
+            final manifestFile = archive.files.singleWhere(
+              (f) => f.name == 'manifest.json',
+            );
+            final manifest = jsonDecode(
+              utf8.decode(_archiveContentBytes(manifestFile)),
+            );
             if (manifest is! Map<String, dynamic> ||
                 manifest['type'] != 'jiemei-backup-share') {
               throw InvalidImportDatabaseException(source.path);
             }
             _checkManifestCompatibility(manifest);
-            database = Uint8List.fromList(_archiveContentBytes(archive.files
-                .singleWhere((f) => f.name == _packageDatabaseName)));
+            database = Uint8List.fromList(
+              _archiveContentBytes(
+                archive.files.singleWhere(
+                  (f) => f.name == _packageDatabaseName,
+                ),
+              ),
+            );
             for (final file in archive.files) {
               if (file.name == aiConfigFileName) {
                 config = PortableBackup.sanitizeConfig(
-                    utf8.decode(_archiveContentBytes(file)));
+                  utf8.decode(_archiveContentBytes(file)),
+                );
               }
             }
           } else {
-            final oldConfig = File(p.join(source.parent.path,
-                '${p.basenameWithoutExtension(source.path)}.$aiConfigFileName'));
+            final oldConfig = File(
+              p.join(
+                source.parent.path,
+                '${p.basenameWithoutExtension(source.path)}.$aiConfigFileName',
+              ),
+            );
             if (await oldConfig.exists()) {
               config = await SecurityFiles.readText(oldConfig);
             }
           }
           _guardSession(session, generation);
           final local = _reencryptLegacyBytes(
-              database, File(p.join(temporary.path, 'local.sqlite')), session);
-          bytes = await _encodePortable(local, session, generation,
-              configOverride: config);
+            database,
+            File(p.join(temporary.path, 'local.sqlite')),
+            session,
+          );
+          bytes = await _encodePortable(
+            local,
+            session,
+            generation,
+            configOverride: config,
+          );
         } finally {
           await temporary.delete(recursive: true);
         }
       } else {
-        bytes = await _encodePortable(source, session,
-            generation); // Verified local current-K SQLite alias only.
+        bytes = await _encodePortable(
+          source,
+          session,
+          generation,
+        ); // Verified local current-K SQLite alias only.
       }
     }
-    final directory =
-        Directory(p.join((await _documentsDirectory()).path, 'shares'));
+    final directory = Directory(
+      p.join((await _documentsDirectory()).path, 'shares'),
+    );
     await directory.create(recursive: true);
     final unique = await directory.createTemp('${_fileStamp(now)}-');
     final name = 'jiemei-backup-${_fileStamp(now)}.jiemei';
     final file = File(p.join(unique.path, name));
     await _publishEncrypted(file, bytes, session, generation);
     return SharePackageResult(
-        fileName: name, filePath: file.path, createdAt: now);
+      fileName: name,
+      filePath: file.path,
+      createdAt: now,
+    );
   }
 
   Future<SendPackageResult> _createEncryptedSend(VaultSession session) async {
     final generation = session.generation;
     final now = (nowProvider ?? DateTime.now)();
-    final directory =
-        Directory(p.join((await _documentsDirectory()).path, 'transfers'));
+    final directory = Directory(
+      p.join((await _documentsDirectory()).path, 'transfers'),
+    );
     await directory.create(recursive: true);
     final unique = await directory.createTemp('${_fileStamp(now)}-');
     final file = File(p.join(unique.path, 'backup.jiemei'));
     final source = await _databaseFile();
     if (!await source.exists()) throw BackupSourceMissingException(source.path);
     await _publishEncrypted(
-        file,
-        await _encodePortable(source, session, generation),
-        session,
-        generation);
+      file,
+      await _encodePortable(source, session, generation),
+      session,
+      generation,
+    );
     final pairingCode = _generatePairingCode();
     final manifest = File(p.join(unique.path, 'transfer_manifest.json'));
     _guardSession(session, generation);
     await manifest.writeAsString(
-        jsonEncode({
-          'type': 'jiemei-transfer',
-          'version': 2,
-          'databaseFileName': 'backup.jiemei',
-          'databasePath': 'backup.jiemei',
-          'aiConfigPath': null,
-          'pairingCode': pairingCode
-        }),
-        flush: true);
+      jsonEncode({
+        'type': 'jiemei-transfer',
+        'version': 2,
+        'databaseFileName': 'backup.jiemei',
+        'databasePath': 'backup.jiemei',
+        'aiConfigPath': null,
+        'pairingCode': pairingCode,
+      }),
+      flush: true,
+    );
     _guardSession(session, generation);
     return SendPackageResult(
-        packageDirectoryPath: unique.path,
-        databaseFilePath: file.path,
-        manifestPath: manifest.path,
-        pairingCode: pairingCode);
+      packageDirectoryPath: unique.path,
+      databaseFilePath: file.path,
+      manifestPath: manifest.path,
+      pairingCode: pairingCode,
+    );
   }
 
   Future<T> _readPortable<T>(
-      File incoming,
-      VaultSession session,
-      int generation,
-      Future<T> Function(File database, PortableBackup portable)
-          consume) async {
+    File incoming,
+    VaultSession session,
+    int generation,
+    Future<T> Function(File database, PortableBackup portable) consume,
+  ) async {
     final encoded = await _boundedBytes(incoming);
     _guardSession(session, generation);
     Future<T> consumePayload(Uint8List payload, SecureKey snapshotKey) async {
@@ -460,12 +521,15 @@ class BackupService {
           (payload.length < 16 || PortableBackup.isPlainSqlite(payload))) {
         throw InvalidImportDatabaseException(incoming.path);
       }
-      final temporary =
-          await Directory.systemTemp.createTemp('jiemei-portable-import-');
+      final temporary = await Directory.systemTemp.createTemp(
+        'jiemei-portable-import-',
+      );
       try {
         final snapshot = File(p.join(temporary.path, 'snapshot.sqlite'));
-        await snapshot.writeAsBytes(portable?.snapshot ?? payload,
-            flush: true); // SQLCipher ciphertext ONLY.
+        await snapshot.writeAsBytes(
+          portable?.snapshot ?? payload,
+          flush: true,
+        ); // SQLCipher ciphertext ONLY.
         _guardSession(session, generation);
         final db = CipherDatabase.open(snapshot.path, snapshotKey);
         final local = File(p.join(temporary.path, 'local.sqlite'));
@@ -477,11 +541,15 @@ class BackupService {
           }
           if (schema > sqliteSchemaVersion) {
             throw IncompatibleBackupVersionException(
-                backupSqliteSchemaVersion: schema,
-                currentSqliteSchemaVersion: sqliteSchemaVersion);
+              backupSqliteSchemaVersion: schema,
+              currentSqliteSchemaVersion: sqliteSchemaVersion,
+            );
           }
           portable ??= PortableBackup(
-              snapshot: payload, schemaVersion: schema, appVersion: appVersion);
+            snapshot: payload,
+            schemaVersion: schema,
+            appVersion: appVersion,
+          );
           if (schema != portable.schemaVersion ||
               db.select('PRAGMA integrity_check').first.values.first != 'ok') {
             throw InvalidImportDatabaseException(incoming.path);
@@ -499,7 +567,8 @@ class BackupService {
             );
             try {
               session.withKey(
-                  (key) => CipherDatabase.exportSnapshot(db, local.path, key));
+                (key) => CipherDatabase.exportSnapshot(db, local.path, key),
+              );
             } catch (error) {
               DebugEventLog.add(
                 'CLOUD_RESTORE',
@@ -509,7 +578,9 @@ class BackupService {
             }
           }
           DebugEventLog.add(
-              'CLOUD_RESTORE', 'decoded SQLCipher snapshot export complete');
+            'CLOUD_RESTORE',
+            'decoded SQLCipher snapshot export complete',
+          );
         } finally {
           db.close();
         }
@@ -532,12 +603,17 @@ class BackupService {
         : Directory(path);
     await directory.create(recursive: true);
     return File(
-            p.join(directory.path, _portableName(name ?? _packageDatabaseName)))
-        .absolute;
+      p.join(directory.path, _portableName(name ?? _packageDatabaseName)),
+    ).absolute;
   }
 
-  Future<File> _extractPortable(File incoming, VaultSession session,
-          int generation, String? directory, String? name) =>
+  Future<File> _extractPortable(
+    File incoming,
+    VaultSession session,
+    int generation,
+    String? directory,
+    String? name,
+  ) =>
       _readPortable(incoming, session, generation, (local, portable) async {
         final file = await _importOutput(directory, name);
         if (p.equals(file.path, incoming.absolute.path)) {
@@ -550,22 +626,31 @@ class BackupService {
 
   /// Plain legacy ZIP SQLite exists only in RAM, never in a disk temporary file.
   File _reencryptLegacyBytes(
-      Uint8List bytes, File destination, VaultSession session) {
+    Uint8List bytes,
+    File destination,
+    VaultSession session,
+  ) {
     if (!PortableBackup.isPlainSqlite(bytes)) {
       throw InvalidImportDatabaseException(destination.path);
     }
     final vfs = sqlite.InMemoryFileSystem(
-        name: 'jiemei-legacy-${DateTime.now().microsecondsSinceEpoch}');
+      name: 'jiemei-legacy-${DateTime.now().microsecondsSinceEpoch}',
+    );
     sqlite.sqlite3.registerVirtualFileSystem(vfs);
     sqlite.Database? source;
     sqlite.Database? memory;
     try {
-      final opened = vfs.xOpen(sqlite.Sqlite3Filename('/snapshot.sqlite'),
-          sqlite.SqlFlag.SQLITE_OPEN_CREATE);
+      final opened = vfs.xOpen(
+        sqlite.Sqlite3Filename('/snapshot.sqlite'),
+        sqlite.SqlFlag.SQLITE_OPEN_CREATE,
+      );
       opened.file.xWrite(bytes, 0);
       opened.file.xClose();
-      source = sqlite.sqlite3.open('/snapshot.sqlite',
-          vfs: vfs.name, mode: sqlite.OpenMode.readOnly);
+      source = sqlite.sqlite3.open(
+        '/snapshot.sqlite',
+        vfs: vfs.name,
+        mode: sqlite.OpenMode.readOnly,
+      );
       memory = sqlite.sqlite3.copyIntoMemory(source);
       source.close();
       source = null;
@@ -573,8 +658,13 @@ class BackupService {
       if (session is MobileBackupSession) {
         session.exportLocalSnapshot(memory, destination.absolute.path);
       } else {
-        session.withKey((key) => CipherDatabase.exportSnapshot(
-            memory!, destination.absolute.path, key));
+        session.withKey(
+          (key) => CipherDatabase.exportSnapshot(
+            memory!,
+            destination.absolute.path,
+            key,
+          ),
+        );
       }
       return destination;
     } catch (_) {
@@ -600,8 +690,13 @@ class BackupService {
   }
 
   Future<ImportResult> _importPrepared(
-      File incoming, String sourcePath, VaultSession? session, int? generation,
-      {String? config, PortableBackup? portable}) async {
+    File incoming,
+    String sourcePath,
+    VaultSession? session,
+    int? generation, {
+    String? config,
+    PortableBackup? portable,
+  }) async {
     _guardSession(session, generation);
     _checkDatabaseCompatibility(incoming, sourcePath);
     final target = await _databaseFile();
@@ -609,12 +704,13 @@ class BackupService {
     final sourcePathResolved = await incoming.resolveSymbolicLinks();
     final targetPathResolved = await target.resolveSymbolicLinks();
     if (p.equals(
-        Platform.isWindows
-            ? sourcePathResolved.toLowerCase()
-            : sourcePathResolved,
-        Platform.isWindows
-            ? targetPathResolved.toLowerCase()
-            : targetPathResolved)) {
+      Platform.isWindows
+          ? sourcePathResolved.toLowerCase()
+          : sourcePathResolved,
+      Platform.isWindows
+          ? targetPathResolved.toLowerCase()
+          : targetPathResolved,
+    )) {
       throw StateError('不能把当前资料库导入自身');
     }
     _guardSession(session, generation);
@@ -639,14 +735,17 @@ class BackupService {
         for (final e in portable.attachments.entries) {
           _guardSession(session, generation);
           await session.writeBytes(
-              File(p.join(session.root.path, e.key)), e.value);
+            File(p.join(session.root.path, e.key)),
+            e.value,
+          );
         }
       }
       _guardSession(session, generation);
       return ImportResult(
-          importedFromPath: sourcePath,
-          backupFilePath: backup.filePath,
-          backupFileName: backup.fileName);
+        importedFromPath: sourcePath,
+        backupFilePath: backup.filePath,
+        backupFileName: backup.fileName,
+      );
     } catch (_) {
       throw ImportDatabaseFailedException(StateError('业务数据导入失败'));
     }
@@ -728,8 +827,10 @@ class BackupService {
     }
 
     final snapshots = <BackupSnapshot>[];
-    await for (final entity
-        in backupDir.list(recursive: true, followLinks: false)) {
+    await for (final entity in backupDir.list(
+      recursive: true,
+      followLinks: false,
+    )) {
       if (entity is! File ||
           !{'.sqlite', '.zip', '.jiemei'}.contains(p.extension(entity.path))) {
         continue;
@@ -742,11 +843,13 @@ class BackupService {
       var reason = BackupReason.manual;
       if (await infoFile.exists()) {
         try {
-          final content =
-              jsonDecode(await SecurityFiles.readText(infoFile) ?? '{}');
+          final content = jsonDecode(
+            await SecurityFiles.readText(infoFile) ?? '{}',
+          );
           if (content is Map<String, dynamic>) {
-            final parsed =
-                DateTime.tryParse(content['createdAt'] as String? ?? '');
+            final parsed = DateTime.tryParse(
+              content['createdAt'] as String? ?? '',
+            );
             if (parsed != null) {
               createdAt = parsed;
             }
@@ -774,8 +877,10 @@ class BackupService {
     return snapshots;
   }
 
-  Future<ImportResult> restoreBackupSnapshot(String backupPath,
-      {int? expectedGeneration}) {
+  Future<ImportResult> restoreBackupSnapshot(
+    String backupPath, {
+    int? expectedGeneration,
+  }) {
     final aiConfigPath = p.join(
       p.dirname(backupPath),
       '${p.basenameWithoutExtension(backupPath)}.$aiConfigFileName',
@@ -809,7 +914,8 @@ class BackupService {
     }
     try {
       final content = jsonDecode(
-          await SecurityFiles.readText(file).then((text) => text ?? '{}'));
+        await SecurityFiles.readText(file).then((text) => text ?? '{}'),
+      );
       if (content is Map<String, dynamic>) {
         return BackupSchedule.fromValue(content['schedule'] as String?);
       }
@@ -826,10 +932,12 @@ class BackupService {
     if (await file.exists()) {
       try {
         final previous = jsonDecode(
-            await SecurityFiles.readText(file).then((text) => text ?? '{}'));
+          await SecurityFiles.readText(file).then((text) => text ?? '{}'),
+        );
         if (previous is Map<String, dynamic>) {
-          lastAutoBackupAt =
-              DateTime.tryParse(previous['lastAutoBackupAt'] as String? ?? '');
+          lastAutoBackupAt = DateTime.tryParse(
+            previous['lastAutoBackupAt'] as String? ?? '',
+          );
         }
       } catch (_) {}
     }
@@ -853,10 +961,12 @@ class BackupService {
     if (await file.exists()) {
       try {
         final content = jsonDecode(
-            await SecurityFiles.readText(file).then((text) => text ?? '{}'));
+          await SecurityFiles.readText(file).then((text) => text ?? '{}'),
+        );
         if (content is Map<String, dynamic>) {
-          lastAutoBackupAt =
-              DateTime.tryParse(content['lastAutoBackupAt'] as String? ?? '');
+          lastAutoBackupAt = DateTime.tryParse(
+            content['lastAutoBackupAt'] as String? ?? '',
+          );
         }
       } catch (_) {}
     }
@@ -914,8 +1024,9 @@ class BackupService {
     final aiConfig = await _aiConfigFile();
     if (await aiConfig.exists()) {
       await SecurityFiles.readText(aiConfig);
-      final aiConfigFile =
-          await aiConfig.copy(p.join(sendDir.path, aiConfigFileName));
+      final aiConfigFile = await aiConfig.copy(
+        p.join(sendDir.path, aiConfigFileName),
+      );
       aiConfigPackagePath = aiConfigFile.path;
     }
 
@@ -974,9 +1085,11 @@ class BackupService {
 
     final archive = Archive()
       ..addFile(
-          ArchiveFile('manifest.json', manifestBytes.length, manifestBytes))
-      ..addFile(ArchiveFile(
-          _packageDatabaseName, databaseBytes.length, databaseBytes));
+        ArchiveFile('manifest.json', manifestBytes.length, manifestBytes),
+      )
+      ..addFile(
+        ArchiveFile(_packageDatabaseName, databaseBytes.length, databaseBytes),
+      );
     final aiConfig = await _aiConfigFile();
     if (await aiConfig.exists()) {
       final aiConfigBytes = await SecurityFiles.readBytes(aiConfig);
@@ -1004,8 +1117,13 @@ class BackupService {
     final generation = session?.generation;
     if (await _isBuiltInPackage(incomingPath)) {
       if (session == null) throw StateError('加密备份需要已解锁的安全会话');
-      return _extractPortable(File(incomingPath), session, generation!,
-          outputDirectoryPath, outputFileName);
+      return _extractPortable(
+        File(incomingPath),
+        session,
+        generation!,
+        outputDirectoryPath,
+        outputFileName,
+      );
     }
     _guardSession(session, generation);
     if (p.extension(incomingPath).toLowerCase() == '.sqlite') {
@@ -1021,7 +1139,8 @@ class BackupService {
           final db = _openDatabase(incoming);
           try {
             session.withKey(
-                (key) => CipherDatabase.exportSnapshot(db, file.path, key));
+              (key) => CipherDatabase.exportSnapshot(db, file.path, key),
+            );
           } finally {
             db.close();
           }
@@ -1073,24 +1192,33 @@ class BackupService {
       throw InvalidImportDatabaseException(incomingPath);
     }
     final outputDir = outputDirectoryPath == null
-        ? Directory(p.join(
-            (await _documentsDirectory()).path,
-            'imports',
-            _fileStamp((nowProvider ?? DateTime.now)()),
-          ))
+        ? Directory(
+            p.join(
+              (await _documentsDirectory()).path,
+              'imports',
+              _fileStamp((nowProvider ?? DateTime.now)()),
+            ),
+          )
         : Directory(outputDirectoryPath);
     await outputDir.create(recursive: true);
-    final extractedDatabase = File(p.join(
-        outputDir.path, _portableName(outputFileName ?? _packageDatabaseName)));
+    final extractedDatabase = File(
+      p.join(
+        outputDir.path,
+        _portableName(outputFileName ?? _packageDatabaseName),
+      ),
+    );
     _guardSession(session, generation);
     if (session != null) {
       _reencryptLegacyBytes(
-          Uint8List.fromList(_archiveContentBytes(databaseFile)),
-          extractedDatabase,
-          session);
+        Uint8List.fromList(_archiveContentBytes(databaseFile)),
+        extractedDatabase,
+        session,
+      );
     } else {
-      await extractedDatabase.writeAsBytes(_archiveContentBytes(databaseFile),
-          flush: true);
+      await extractedDatabase.writeAsBytes(
+        _archiveContentBytes(databaseFile),
+        flush: true,
+      );
     }
     _checkDatabaseCompatibility(extractedDatabase, incomingPath);
     return extractedDatabase;
@@ -1108,20 +1236,28 @@ class BackupService {
     if (await _isBuiltInPackage(incomingPath)) {
       if (session == null) throw StateError('加密备份需要已解锁的安全会话');
       return _readPortable(
-          File(incomingPath),
+        File(incomingPath),
+        session,
+        generation!,
+        (local, portable) => _importPrepared(
+          local,
+          incomingPath,
           session,
-          generation!,
-          (local, portable) => _importPrepared(
-              local, incomingPath, session, generation,
-              config: portable.config, portable: portable));
+          generation,
+          config: portable.config,
+          portable: portable,
+        ),
+      );
     }
     _guardSession(session, generation);
     final input = await _boundedBytes(File(incomingPath));
     if (PortableBackup.isPlainSqlite(input) ||
         (!PortableBackup.isZip(input) &&
             p.extension(incomingPath).toLowerCase() == '.sqlite')) {
-      return importDatabaseFromPath(incomingPath,
-          expectedGeneration: generation);
+      return importDatabaseFromPath(
+        incomingPath,
+        expectedGeneration: generation,
+      );
     }
 
     final incoming = File(incomingPath);
@@ -1167,26 +1303,34 @@ class BackupService {
     }
     _checkManifestCompatibility(manifest);
 
-    final importsDirectory =
-        Directory(p.join((await _documentsDirectory()).path, 'imports'));
+    final importsDirectory = Directory(
+      p.join((await _documentsDirectory()).path, 'imports'),
+    );
     await importsDirectory.create(recursive: true);
     final tempDir = await importsDirectory.createTemp('cloud-restore-');
     try {
-      final extractedDatabase =
-          File(p.join(tempDir.path, _packageDatabaseName));
+      final extractedDatabase = File(
+        p.join(tempDir.path, _packageDatabaseName),
+      );
       _guardSession(session, generation);
       if (session != null) {
         _reencryptLegacyBytes(
-            Uint8List.fromList(_archiveContentBytes(databaseFile)),
-            extractedDatabase,
-            session);
+          Uint8List.fromList(_archiveContentBytes(databaseFile)),
+          extractedDatabase,
+          session,
+        );
         final config = aiConfigArchiveFile == null
             ? null
             : PortableBackup.sanitizeConfig(
-                utf8.decode(_archiveContentBytes(aiConfigArchiveFile)));
+                utf8.decode(_archiveContentBytes(aiConfigArchiveFile)),
+              );
         return await _importPrepared(
-            extractedDatabase, incomingPath, session, generation,
-            config: config);
+          extractedDatabase,
+          incomingPath,
+          session,
+          generation,
+          config: config,
+        );
       }
       await extractedDatabase.writeAsBytes(
         _archiveContentBytes(databaseFile),
@@ -1216,8 +1360,11 @@ class BackupService {
     }
   }
 
-  Future<ImportResult> importDatabaseFromPath(String incomingPath,
-      {String? incomingAiConfigPath, int? expectedGeneration}) async {
+  Future<ImportResult> importDatabaseFromPath(
+    String incomingPath, {
+    String? incomingAiConfigPath,
+    int? expectedGeneration,
+  }) async {
     final session = _activeSession(expectedGeneration: expectedGeneration);
     final generation = session?.generation;
     final incoming = await _resolveIncomingFile(incomingPath);
@@ -1225,17 +1372,25 @@ class BackupService {
     if (await _isBuiltInPackage(incoming.path)) {
       if (session == null) throw StateError('加密备份需要已解锁的安全会话');
       return _readPortable(
-          incoming,
+        incoming,
+        session,
+        generation!,
+        (local, portable) => _importPrepared(
+          local,
+          incomingPath,
           session,
-          generation!,
-          (local, portable) => _importPrepared(
-              local, incomingPath, session, generation,
-              config: portable.config, portable: portable));
+          generation,
+          config: portable.config,
+          portable: portable,
+        ),
+      );
     }
     final inputBytes = await _boundedBytes(incoming);
     if (PortableBackup.isZip(inputBytes)) {
-      return importEncryptedBackupPackage(incoming.path,
-          expectedGeneration: generation);
+      return importEncryptedBackupPackage(
+        incoming.path,
+        expectedGeneration: generation,
+      );
     }
     final plain = PortableBackup.isPlainSqlite(inputBytes);
     _guardSession(session, generation);
@@ -1250,15 +1405,24 @@ class BackupService {
       if (config != null) config = PortableBackup.sanitizeConfig(config);
     }
     if (session != null && plain) {
-      final directory =
-          await Directory.systemTemp.createTemp('jiemei-legacy-import-');
+      final directory = await Directory.systemTemp.createTemp(
+        'jiemei-legacy-import-',
+      );
       try {
         final bytes = inputBytes;
         _guardSession(session, generation);
         final local = _reencryptLegacyBytes(
-            bytes, File(p.join(directory.path, 'local.sqlite')), session);
-        return await _importPrepared(local, incomingPath, session, generation,
-            config: config);
+          bytes,
+          File(p.join(directory.path, 'local.sqlite')),
+          session,
+        );
+        return await _importPrepared(
+          local,
+          incomingPath,
+          session,
+          generation,
+          config: config,
+        );
       } finally {
         await directory.delete(recursive: true);
       }
@@ -1267,8 +1431,12 @@ class BackupService {
       throw InvalidImportDatabaseException(incomingPath);
     }
     final result = await _importPrepared(
-        incoming, incomingPath, session, generation,
-        config: config);
+      incoming,
+      incomingPath,
+      session,
+      generation,
+      config: config,
+    );
     if (session == null) await _restoreAiConfigFromPath(incomingAiConfigPath);
     return result;
   }
@@ -1297,10 +1465,7 @@ class BackupService {
       }
     }
 
-    return ResetDatabaseResult(
-      backupFileName: backup.fileName,
-      resetAt: now,
-    );
+    return ResetDatabaseResult(backupFileName: backup.fileName, resetAt: now);
   }
 
   void _clearBusinessTables(File target) {
@@ -1336,21 +1501,45 @@ class BackupService {
         for (final entry in _desktopHistoryTables.entries) {
           db.execute(entry.value);
         }
-        if (!_hasSqliteColumn(db,
-            schema: 'main',
-            table: 'qr_preview_histories',
-            column: 'generated_codes_json')) {
+        if (!_hasSqliteColumn(
+          db,
+          schema: 'main',
+          table: 'qr_preview_histories',
+          column: 'generated_codes_json',
+        )) {
           db.execute(
-              "ALTER TABLE qr_preview_histories ADD COLUMN generated_codes_json TEXT NOT NULL DEFAULT '[]';");
+            "ALTER TABLE qr_preview_histories ADD COLUMN generated_codes_json TEXT NOT NULL DEFAULT '[]';",
+          );
         }
-        if (!_hasSqliteColumn(db,
-            schema: 'main', table: 'batches', column: 'location_images')) {
+        if (!_hasSqliteColumn(
+          db,
+          schema: 'main',
+          table: 'batches',
+          column: 'location_images',
+        )) {
           db.execute(
-              "ALTER TABLE batches ADD COLUMN location_images TEXT NOT NULL DEFAULT '[]';");
+            "ALTER TABLE batches ADD COLUMN location_images TEXT NOT NULL DEFAULT '[]';",
+          );
         }
-        if (!_hasSqliteColumn(db,
-            schema: 'main', table: 'batches', column: 'received_at')) {
+        if (!_hasSqliteColumn(
+          db,
+          schema: 'main',
+          table: 'batches',
+          column: 'received_at',
+        )) {
           db.execute('ALTER TABLE batches ADD COLUMN received_at INTEGER;');
+        }
+        for (final table in ['products', 'batches', 'stocktake_items']) {
+          if (!_hasSqliteColumn(
+            db,
+            schema: 'main',
+            table: table,
+            column: 'boxes_per_layer',
+          )) {
+            db.execute(
+              'ALTER TABLE $table ADD COLUMN boxes_per_layer INTEGER;',
+            );
+          }
         }
         _deleteBusinessRows(db, schema: 'main');
         _copyBusinessRows(db);
@@ -1427,7 +1616,8 @@ class BackupService {
       if (columns.isEmpty) continue;
       final names = columns.join(',');
       db.execute(
-          'INSERT INTO main.$table ($names) SELECT $names FROM incoming.$table;');
+        'INSERT INTO main.$table ($names) SELECT $names FROM incoming.$table;',
+      );
     }
   }
 
@@ -1436,9 +1626,17 @@ class BackupService {
     String table,
     String column,
   ) {
-    if (_hasSqliteColumn(db,
-        schema: 'incoming', table: table, column: column)) {
+    if (_hasSqliteColumn(
+      db,
+      schema: 'incoming',
+      table: table,
+      column: column,
+    )) {
       return column;
+    }
+    if (column == 'boxes_per_layer' &&
+        ['products', 'batches', 'stocktake_items'].contains(table)) {
+      return 'NULL AS boxes_per_layer';
     }
     if (table == 'batches' && column == 'received_at') {
       return 'NULL AS received_at';
@@ -1589,7 +1787,8 @@ class BackupService {
     final target = await _aiConfigFile();
     await target.parent.create(recursive: true);
     final text = PortableBackup.sanitizeConfig(
-        await SecurityFiles.readText(incoming) ?? '{}');
+      await SecurityFiles.readText(incoming) ?? '{}',
+    );
     await SecurityFiles.writeText(target, text);
   }
 
@@ -1617,8 +1816,9 @@ class BackupService {
         if (content is Map<String, dynamic>) {
           final dbPath = content['databasePath'] as String?;
           if (dbPath != null && dbPath.isNotEmpty) {
-            final dbFile =
-                File(p.join(incomingFile.parent.path, _portableName(dbPath)));
+            final dbFile = File(
+              p.join(incomingFile.parent.path, _portableName(dbPath)),
+            );
             if (await dbFile.exists()) {
               return dbFile;
             }
@@ -1633,8 +1833,9 @@ class BackupService {
     if (!await incomingDir.exists()) {
       return null;
     }
-    final manifestFile =
-        File(p.join(incomingDir.path, 'transfer_manifest.json'));
+    final manifestFile = File(
+      p.join(incomingDir.path, 'transfer_manifest.json'),
+    );
     if (await manifestFile.exists()) {
       final content = jsonDecode(await manifestFile.readAsString());
       if (content is Map<String, dynamic>) {
@@ -1686,6 +1887,7 @@ const _businessTableColumns = <String, List<String>>{
     'code',
     'name',
     'boxes_per_board',
+    'boxes_per_layer',
     'pieces_per_box',
     'created_at',
     'updated_at',
@@ -1698,6 +1900,7 @@ const _businessTableColumns = <String, List<String>>{
     'initial_boxes',
     'frozen_boxes',
     'boxes_per_board',
+    'boxes_per_layer',
     'stacking_pattern',
     'location',
     'received_at',
@@ -1742,11 +1945,7 @@ const _businessTableColumns = <String, List<String>>{
     'remark',
     'created_at',
   ],
-  'scanner_guns': [
-    'id',
-    'label',
-    'created_at',
-  ],
+  'scanner_guns': ['id', 'label', 'created_at'],
 };
 
 class BackupDraft {

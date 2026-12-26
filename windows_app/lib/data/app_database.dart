@@ -54,7 +54,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.executor);
 
   @override
-  int get schemaVersion => 28;
+  int get schemaVersion => 29;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -242,6 +242,17 @@ class AppDatabase extends _$AppDatabase {
               await _hasTable('batches') &&
               !await _hasColumn('batches', 'location_images')) {
             await m.addColumn(batches, batches.locationImages);
+          }
+          if (from < 29) {
+            if (!await _hasColumn('products', 'boxes_per_layer')) {
+              await m.addColumn(products, products.boxesPerLayer);
+            }
+            if (!await _hasColumn('batches', 'boxes_per_layer')) {
+              await m.addColumn(batches, batches.boxesPerLayer);
+            }
+            if (!await _hasColumn('stocktake_items', 'boxes_per_layer')) {
+              await m.addColumn(stocktakeItems, stocktakeItems.boxesPerLayer);
+            }
           }
         },
         beforeOpen: (details) async {

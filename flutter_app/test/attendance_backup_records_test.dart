@@ -280,9 +280,13 @@ void main() {
       await tester.ensureVisible(find.text('云端备份记录'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('云端备份记录'));
-      await tester.runAsync(() async {
-        await Future<void>.delayed(const Duration(milliseconds: 40));
-      });
+      for (var attempt = 0; attempt < 100; attempt++) {
+        await tester.runAsync(() async {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        });
+        await tester.pump(const Duration(milliseconds: 16));
+        if (find.text('请先在数据备份里登录云账号').evaluate().isNotEmpty) break;
+      }
       await tester.pumpAndSettle();
       expect(find.text('请先在数据备份里登录云账号'), findsOneWidget);
       expect(tester.takeException(), isNull);

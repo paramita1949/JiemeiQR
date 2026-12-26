@@ -48,6 +48,8 @@ class StocktakeDao {
                 dateBatch: row.batch.dateBatch,
                 initialBoxes: Value(row.batch.initialBoxes),
                 boxesPerBoard: Value(row.batch.boxesPerBoard),
+                boxesPerLayer:
+                    Value(row.batch.boxesPerLayer ?? row.product.boxesPerLayer),
                 currentBoxes: row.currentBoxes,
                 status: Value(StocktakeItemStatus.pending.index),
               ),
@@ -266,6 +268,7 @@ class StocktakeDao {
           batchCode: row.batch.actualBatch,
           dateBatch: row.batch.dateBatch,
           boxesPerBoard: row.batch.boxesPerBoard,
+          boxesPerLayer: row.batch.boxesPerLayer ?? row.product.boxesPerLayer,
           initialBoxes: row.batch.initialBoxes,
           currentBoxes: row.currentBoxes,
         ),
@@ -315,6 +318,7 @@ class StocktakeDao {
             dateBatch: candidate.dateBatch,
             initialBoxes: Value(candidate.initialBoxes),
             boxesPerBoard: Value(candidate.boxesPerBoard),
+            boxesPerLayer: Value(candidate.boxesPerLayer),
             currentBoxes: candidate.currentBoxes,
             status: Value(StocktakeItemStatus.pending.index),
           ),
@@ -360,6 +364,7 @@ class StocktakeCandidateBatch {
     required this.batchCode,
     required this.dateBatch,
     required this.boxesPerBoard,
+    this.boxesPerLayer,
     required this.initialBoxes,
     required this.currentBoxes,
   });
@@ -371,6 +376,7 @@ class StocktakeCandidateBatch {
   final String batchCode;
   final String dateBatch;
   final int boxesPerBoard;
+  final int? boxesPerLayer;
   final int initialBoxes;
   final int currentBoxes;
 }

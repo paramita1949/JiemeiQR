@@ -98,10 +98,15 @@ class _DesktopPickingSummaryState extends State<DesktopPickingSummary> {
           rows.map((r) => r.dateBatch),
           rows.map((r) =>
               r.boxesPerBoard > 0 ? '${r.boxes ~/ r.boxesPerBoard} 板' : '—'),
-          rows.map((r) => '${r.boxes} 箱'),
+          rows.map((r) => r.boxesPerLayer == null
+              ? '${r.boxes} 箱'
+              : BoardCalculator.formatQuantity(
+                  boxes: r.boxes,
+                  boxesPerBoard: r.boxesPerBoard,
+                  boxesPerLayer: r.boxesPerLayer)),
           rows.expand((r) => [
-                '实际余量 ${r.boxesPerBoard > 0 && r.actualInventoryBoxes >= 0 ? BoardCalculator.format(boxes: r.actualInventoryBoxes, boxesPerBoard: r.boxesPerBoard) : '${r.actualInventoryBoxes}箱'}',
-                '扣预占后 ${r.boxesPerBoard > 0 && r.availableAfterReserveBoxes >= 0 ? BoardCalculator.format(boxes: r.availableAfterReserveBoxes, boxesPerBoard: r.boxesPerBoard) : '${r.availableAfterReserveBoxes}箱'}',
+                '实际余量 ${r.boxesPerBoard > 0 && r.actualInventoryBoxes >= 0 ? BoardCalculator.format(boxes: r.actualInventoryBoxes, boxesPerBoard: r.boxesPerBoard, boxesPerLayer: r.boxesPerLayer) : '${r.actualInventoryBoxes}箱'}',
+                '扣预占后 ${r.boxesPerBoard > 0 && r.availableAfterReserveBoxes >= 0 ? BoardCalculator.format(boxes: r.availableAfterReserveBoxes, boxesPerBoard: r.boxesPerBoard, boxesPerLayer: r.boxesPerLayer) : '${r.availableAfterReserveBoxes}箱'}',
                 if (r.availableAfterReserveBoxes < 0) '库存不足'
               ]),
           rows.map((r) => '${r.orderIds.length} 单'),
@@ -187,13 +192,25 @@ class _DesktopPickingSummaryState extends State<DesktopPickingSummary> {
                                                       ? BoardCalculator.format(
                                                           boxes: r.boxes,
                                                           boxesPerBoard:
-                                                              r.boxesPerBoard)
+                                                              r.boxesPerBoard,
+                                                          boxesPerLayer:
+                                                              r.boxesPerLayer)
                                                       : '板数换算未设置',
                                                   child: Text(r.boxesPerBoard >
                                                           0
                                                       ? '${r.boxes ~/ r.boxesPerBoard} 板'
                                                       : '—'))),
-                                          cell(5, text('${r.boxes} 箱')),
+                                          cell(
+                                              5,
+                                              text(r.boxesPerLayer == null
+                                                  ? '${r.boxes} 箱'
+                                                  : BoardCalculator
+                                                      .formatQuantity(
+                                                          boxes: r.boxes,
+                                                          boxesPerBoard:
+                                                              r.boxesPerBoard,
+                                                          boxesPerLayer: r
+                                                              .boxesPerLayer))),
                                           cell(
                                               6,
                                               Tooltip(
@@ -205,7 +222,9 @@ class _DesktopPickingSummaryState extends State<DesktopPickingSummary> {
                                                       reserved: r
                                                           .availableAfterReserveBoxes,
                                                       boxesPerBoard:
-                                                          r.boxesPerBoard))),
+                                                          r.boxesPerBoard,
+                                                      boxesPerLayer:
+                                                          r.boxesPerLayer))),
                                           cell(
                                               7,
                                               TextButton(

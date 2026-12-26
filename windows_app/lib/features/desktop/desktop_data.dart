@@ -88,6 +88,7 @@ class DesktopPickingRow {
       required this.orderIds,
       this.location,
       this.boxesPerBoard = 1,
+      this.boxesPerLayer,
       this.batchCodeVariants = const [],
       this.availableAfterReserveBoxes = 0,
       this.actualInventoryBoxes = 0,
@@ -99,6 +100,7 @@ class DesktopPickingRow {
       boxesPerBoard,
       availableAfterReserveBoxes,
       actualInventoryBoxes;
+  final int? boxesPerLayer;
   final String? location;
   final List<int> orderIds;
   final List<String> batchCodeVariants, merchantNames;
@@ -434,6 +436,7 @@ class DesktopData {
                 r.read<String>('order_ids').split(',').map(int.parse).toList(),
             location: m?.location,
             boxesPerBoard: m?.boxesPerBoard ?? 1,
+            boxesPerLayer: m?.boxesPerLayer,
             batchCodeVariants: m?.batchCodeVariants ?? const [],
             availableAfterReserveBoxes: m?.availableAfterReserveBoxes ?? 0,
             actualInventoryBoxes: m?.actualInventoryBoxes ?? 0,

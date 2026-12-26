@@ -13,20 +13,27 @@ class ProductDao {
     required String name,
     required int boxesPerBoard,
     required int piecesPerBox,
+    Value<int?> boxesPerLayer = const Value.absent(),
   }) async {
     _validatePositive(boxesPerBoard, 'boxesPerBoard');
     _validatePositive(piecesPerBox, 'piecesPerBox');
-    final existing = await (_database.select(_database.products)
-          ..where((table) => table.code.equals(code)))
+    if (boxesPerLayer.present) {
+      _validateLayer(boxesPerLayer.value, boxesPerBoard);
+    }
+    final existing = await (_database.select(
+      _database.products,
+    )..where((table) => table.code.equals(code)))
         .getSingleOrNull();
     if (existing != null) {
-      await (_database.update(_database.products)
-            ..where((table) => table.id.equals(existing.id)))
+      await (_database.update(
+        _database.products,
+      )..where((table) => table.id.equals(existing.id)))
           .write(
         ProductsCompanion(
           name: Value(name),
           boxesPerBoard: Value(boxesPerBoard),
           piecesPerBox: Value(piecesPerBox),
+          boxesPerLayer: boxesPerLayer,
           updatedAt: Value(DateTime.now()),
         ),
       );
@@ -38,6 +45,7 @@ class ProductDao {
             name: name,
             boxesPerBoard: boxesPerBoard,
             piecesPerBox: piecesPerBox,
+            boxesPerLayer: boxesPerLayer,
           ),
         );
     return id;
@@ -51,6 +59,7 @@ class ProductDao {
     DateTime? receivedAt,
     int frozenBoxes = 0,
     int? boxesPerBoard,
+    Value<int?> boxesPerLayer = const Value.absent(),
     bool tsRequired = false,
     String? location,
     List<String>? locationImages,
@@ -58,11 +67,15 @@ class ProductDao {
   }) async {
     _validatePositive(initialBoxes, 'initialBoxes');
     _validateNonNegative(frozenBoxes, 'frozenBoxes');
-    final product = await (_database.select(_database.products)
-          ..where((table) => table.id.equals(productId)))
+    final product = await (_database.select(
+      _database.products,
+    )..where((table) => table.id.equals(productId)))
         .getSingle();
     final batchBoxesPerBoard = boxesPerBoard ?? product.boxesPerBoard;
     _validatePositive(batchBoxesPerBoard, 'boxesPerBoard');
+    final batchBoxesPerLayer =
+        boxesPerLayer.present ? boxesPerLayer.value : product.boxesPerLayer;
+    _validateLayer(batchBoxesPerLayer, batchBoxesPerBoard);
     final batchId = await _database.into(_database.batches).insert(
           BatchesCompanion.insert(
             productId: productId,
@@ -72,6 +85,7 @@ class ProductDao {
             receivedAt: Value(receivedAt ?? DateTime.now()),
             frozenBoxes: Value(frozenBoxes),
             boxesPerBoard: batchBoxesPerBoard,
+            boxesPerLayer: Value(batchBoxesPerLayer),
             tsRequired: Value(tsRequired),
             location: Value.absentIfNull(location),
             locationImages: locationImages == null
@@ -87,10 +101,9 @@ class ProductDao {
   }
 
   Future<List<Product>> allProducts() {
-    return (_database.select(_database.products)
-          ..orderBy([
-            (table) => OrderingTerm.asc(table.code),
-          ]))
+    return (_database.select(
+      _database.products,
+    )..orderBy([(table) => OrderingTerm.asc(table.code)]))
         .get();
   }
 
@@ -124,8 +137,9 @@ class ProductDao {
     if (orderedIds.isEmpty) {
       return const <Product>[];
     }
-    final products = await (_database.select(_database.products)
-          ..where((table) => table.id.isIn(orderedIds)))
+    final products = await (_database.select(
+      _database.products,
+    )..where((table) => table.id.isIn(orderedIds)))
         .get();
     final productsById = {for (final product in products) product.id: product};
     return [
@@ -137,16 +151,13 @@ class ProductDao {
   Future<List<Product>> tsRequiredProducts() async {
     final rows = await _database.customSelect(
       '''
-      SELECT DISTINCT p.id, p.code, p.name, p.boxes_per_board, p.pieces_per_box, p.created_at, p.updated_at
+      SELECT DISTINCT p.id, p.code, p.name, p.boxes_per_board, p.boxes_per_layer, p.pieces_per_box, p.created_at, p.updated_at
       FROM products p
       INNER JOIN batches b ON b.product_id = p.id
       WHERE b.ts_required = 1
       ORDER BY p.code ASC
       ''',
-      readsFrom: {
-        _database.products,
-        _database.batches,
-      },
+      readsFrom: {_database.products, _database.batches},
     ).get();
     return rows
         .map(
@@ -155,6 +166,7 @@ class ProductDao {
             code: row.read<String>('code'),
             name: row.read<String>('name'),
             boxesPerBoard: row.read<int>('boxes_per_board'),
+            boxesPerLayer: row.read<int?>('boxes_per_layer'),
             piecesPerBox: row.read<int>('pieces_per_box'),
             createdAt: row.read<DateTime>('created_at'),
             updatedAt: row.read<DateTime>('updated_at'),
@@ -193,8 +205,9 @@ class ProductDao {
   }
 
   Future<Product?> productByCode(String code) {
-    return (_database.select(_database.products)
-          ..where((table) => table.code.equals(code)))
+    return (_database.select(
+      _database.products,
+    )..where((table) => table.code.equals(code)))
         .getSingleOrNull();
   }
 
@@ -209,10 +222,7 @@ class ProductDao {
       INNER JOIN products p ON p.id = b.product_id
       ORDER BY p.code ASC, b.date_batch ASC, b.actual_batch ASC
       ''',
-      readsFrom: {
-        _database.products,
-        _database.batches,
-      },
+      readsFrom: {_database.products, _database.batches},
     ).get();
     final result = <String, List<String>>{};
     for (final row in rows) {
@@ -258,10 +268,7 @@ class ProductDao {
       LIMIT 1
       ''',
       variables: [Variable.withString(actualBatch)],
-      readsFrom: {
-        _database.products,
-        _database.batches,
-      },
+      readsFrom: {_database.products, _database.batches},
     ).getSingleOrNull();
     if (rows == null) {
       return null;
@@ -278,9 +285,7 @@ class ProductDao {
   Future<List<BatchRecord>> batchesForProduct(int productId) {
     return (_database.select(_database.batches)
           ..where((table) => table.productId.equals(productId))
-          ..orderBy([
-            (table) => OrderingTerm.desc(table.createdAt),
-          ]))
+          ..orderBy([(table) => OrderingTerm.desc(table.createdAt)]))
         .get();
   }
 
@@ -295,7 +300,8 @@ class ProductDao {
     }
     final movements = await (_database.select(_database.stockMovements)
           ..where(
-              (table) => table.batchId.isIn(batches.map((e) => e.id).toList())))
+            (table) => table.batchId.isIn(batches.map((e) => e.id).toList()),
+          ))
         .get();
     final deltasByBatch = <int, int>{};
     for (final movement in movements) {
@@ -369,25 +375,25 @@ class ProductDao {
   }
 
   Future<void> deleteBatch(int batchId) async {
-    await (_database.delete(_database.batches)
-          ..where((table) => table.id.equals(batchId)))
+    await (_database.delete(
+      _database.batches,
+    )..where((table) => table.id.equals(batchId)))
         .go();
   }
 
   Future<void> deleteProduct(int productId) async {
-    await (_database.delete(_database.products)
-          ..where((table) => table.id.equals(productId)))
+    await (_database.delete(
+      _database.products,
+    )..where((table) => table.id.equals(productId)))
         .go();
   }
 
   Future<void> updateBatchRemark(int batchId, String? remark) async {
-    await (_database.update(_database.batches)
-          ..where((table) => table.id.equals(batchId)))
+    await (_database.update(
+      _database.batches,
+    )..where((table) => table.id.equals(batchId)))
         .write(
-      BatchesCompanion(
-        remark: Value(remark),
-        updatedAt: Value(DateTime.now()),
-      ),
+      BatchesCompanion(remark: Value(remark), updatedAt: Value(DateTime.now())),
     );
   }
 
@@ -409,9 +415,7 @@ class ProductDao {
     int? excludeBatchId,
   }) async {
     final query = _database.select(_database.batches)
-      ..where(
-        (table) => table.actualBatch.equals(actualBatch),
-      );
+      ..where((table) => table.actualBatch.equals(actualBatch));
     if (excludeBatchId != null) {
       query.where((table) => table.id.isNotValue(excludeBatchId));
     }
@@ -420,17 +424,20 @@ class ProductDao {
   }
 
   Future<BaseInfoEntry?> getBaseInfoEntry(int batchId) async {
-    final batch = await (_database.select(_database.batches)
-          ..where((table) => table.id.equals(batchId)))
+    final batch = await (_database.select(
+      _database.batches,
+    )..where((table) => table.id.equals(batchId)))
         .getSingleOrNull();
     if (batch == null) {
       return null;
     }
-    final product = await (_database.select(_database.products)
-          ..where((table) => table.id.equals(batch.productId)))
+    final product = await (_database.select(
+      _database.products,
+    )..where((table) => table.id.equals(batch.productId)))
         .getSingle();
-    final movements = await (_database.select(_database.stockMovements)
-          ..where((table) => table.batchId.equals(batch.id)))
+    final movements = await (_database.select(
+      _database.stockMovements,
+    )..where((table) => table.batchId.equals(batch.id)))
         .get();
     final currentBoxes = movements.fold<int>(
       batch.initialBoxes,
@@ -445,8 +452,9 @@ class ProductDao {
 
   Future<DeleteBatchResult> deleteBatchWithRelations(int batchId) async {
     return _database.transaction(() async {
-      final batch = await (_database.select(_database.batches)
-            ..where((table) => table.id.equals(batchId)))
+      final batch = await (_database.select(
+        _database.batches,
+      )..where((table) => table.id.equals(batchId)))
           .getSingleOrNull();
       if (batch == null) {
         throw StateError('Batch $batchId does not exist.');
@@ -472,8 +480,9 @@ class ProductDao {
         throw const BatchDeleteBlockedException('该批号已有库存流水，无法删除');
       }
 
-      await (_database.delete(_database.batches)
-            ..where((table) => table.id.equals(batchId)))
+      await (_database.delete(
+        _database.batches,
+      )..where((table) => table.id.equals(batchId)))
           .go();
       final remainingBatch = await (_database.select(_database.batches)
             ..where((table) => table.productId.equals(batch.productId))
@@ -481,8 +490,9 @@ class ProductDao {
           .getSingleOrNull();
       var deletedProduct = false;
       if (remainingBatch == null) {
-        await (_database.delete(_database.products)
-              ..where((table) => table.id.equals(batch.productId)))
+        await (_database.delete(
+          _database.products,
+        )..where((table) => table.id.equals(batch.productId)))
             .go();
         deletedProduct = true;
       }
@@ -504,6 +514,7 @@ class ProductDao {
     int? frozenBoxes,
     required int boxesPerBoard,
     required int piecesPerBox,
+    Value<int?> boxesPerLayer = const Value.absent(),
     required bool tsRequired,
     String? location,
     List<String>? locationImages,
@@ -512,6 +523,9 @@ class ProductDao {
     _validatePositive(currentBoxes, 'currentBoxes');
     _validatePositive(boxesPerBoard, 'boxesPerBoard');
     _validatePositive(piecesPerBox, 'piecesPerBox');
+    if (boxesPerLayer.present) {
+      _validateLayer(boxesPerLayer.value, boxesPerBoard);
+    }
 
     await _database.transaction(() async {
       final entry = await getBaseInfoEntry(batchId);
@@ -524,15 +538,18 @@ class ProductDao {
       final oldDateBatch = entry.batch.dateBatch;
       final oldActualBatch = entry.batch.actualBatch;
       final duplicateCode = await (_database.select(_database.products)
-            ..where((table) =>
-                table.code.equals(code) &
-                table.id.isNotValue(entry.product.id)))
+            ..where(
+              (table) =>
+                  table.code.equals(code) &
+                  table.id.isNotValue(entry.product.id),
+            ))
           .getSingleOrNull();
       if (duplicateCode != null) {
         throw ProductCodeAlreadyExistsException(code);
       }
-      final movements = await (_database.select(_database.stockMovements)
-            ..where((table) => table.batchId.equals(batchId)))
+      final movements = await (_database.select(
+        _database.stockMovements,
+      )..where((table) => table.batchId.equals(batchId)))
           .get();
       final movementDelta = movements.fold<int>(
         0,
@@ -541,19 +558,22 @@ class ProductDao {
       final initialBoxes = currentBoxes - movementDelta;
       _validatePositive(initialBoxes, 'initialBoxes');
 
-      await (_database.update(_database.products)
-            ..where((table) => table.id.equals(entry.product.id)))
+      await (_database.update(
+        _database.products,
+      )..where((table) => table.id.equals(entry.product.id)))
           .write(
         ProductsCompanion(
           code: Value(code),
           name: Value(name),
           boxesPerBoard: Value(boxesPerBoard),
           piecesPerBox: Value(piecesPerBox),
+          boxesPerLayer: boxesPerLayer,
           updatedAt: Value(DateTime.now()),
         ),
       );
-      await (_database.update(_database.batches)
-            ..where((table) => table.id.equals(batchId)))
+      await (_database.update(
+        _database.batches,
+      )..where((table) => table.id.equals(batchId)))
           .write(
         BatchesCompanion(
           actualBatch: Value(actualBatch),
@@ -562,6 +582,7 @@ class ProductDao {
           receivedAt: receivedAt,
           frozenBoxes: Value(effectiveFrozenBoxes),
           boxesPerBoard: Value(boxesPerBoard),
+          boxesPerLayer: boxesPerLayer,
           tsRequired: Value(tsRequired),
           location: Value(location),
           locationImages: locationImages == null
@@ -595,8 +616,9 @@ class ProductDao {
     required String dateBatch,
   }) async {
     final dateKey = _dateBatchKey(dateBatch);
-    final productBatches = await (_database.select(_database.batches)
-          ..where((table) => table.productId.equals(productId)))
+    final productBatches = await (_database.select(
+      _database.batches,
+    )..where((table) => table.productId.equals(productId)))
         .get();
     final candidates = productBatches
         .where((batch) => _dateBatchKey(batch.dateBatch) == dateKey)
@@ -617,8 +639,9 @@ class ProductDao {
         .toUpperCase()
         .replaceAll(RegExp(r'\s+'), '')
         .replaceAll('。', '.');
-    final match = RegExp(r'(\d{4})[.\-/年](\d{1,2})[.\-/月](\d{1,2})日?')
-        .firstMatch(normalized);
+    final match = RegExp(
+      r'(\d{4})[.\-/年](\d{1,2})[.\-/月](\d{1,2})日?',
+    ).firstMatch(normalized);
     if (match == null) {
       return normalized;
     }
@@ -638,6 +661,15 @@ class ProductDao {
     };
   }
 
+  void _validateLayer(int? value, int boxesPerBoard) {
+    if (value != null && (value <= 0 || value > boxesPerBoard)) {
+      throw InvalidProductQuantityException(
+        fieldName: 'boxesPerLayer',
+        value: value,
+      );
+    }
+  }
+
   void _validatePositive(int value, String fieldName) {
     if (value <= 0 || value > 1000000000) {
       throw InvalidProductQuantityException(fieldName: fieldName, value: value);
@@ -654,8 +686,9 @@ class ProductDao {
     required int productId,
     required bool tsRequired,
   }) async {
-    await (_database.update(_database.batches)
-          ..where((table) => table.productId.equals(productId)))
+    await (_database.update(
+      _database.batches,
+    )..where((table) => table.productId.equals(productId)))
         .write(
       BatchesCompanion(
         tsRequired: Value(tsRequired),

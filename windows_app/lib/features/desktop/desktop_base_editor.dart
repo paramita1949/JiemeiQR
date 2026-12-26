@@ -1,3 +1,4 @@
+import 'package:qrscan_windows/shared/utils/board_calculator.dart';
 import 'package:qrscan_windows/data/location_photos.dart';
 import 'package:qrscan_windows/shared/widgets/location_photos.dart';
 import 'package:flutter/material.dart';
@@ -58,6 +59,8 @@ class _DesktopBaseEditorState extends State<DesktopBaseEditor> {
           e == null ? '' : (e.currentBoxes * e.product.piecesPerBox).toString(),
       'boxesPerBoard':
           (e?.batch.boxesPerBoard ?? p?.boxesPerBoard ?? 40).toString(),
+      'boxesPerLayer':
+          (e?.batch.boxesPerLayer ?? p?.boxesPerLayer)?.toString() ?? '',
       'piecesPerBox': (p?.piecesPerBox ?? 12).toString(),
       'location': e?.batch.location ?? '',
       'frozen': (e?.batch.frozenBoxes ?? 0).toString(),
@@ -134,6 +137,12 @@ class _DesktopBaseEditorState extends State<DesktopBaseEditor> {
       setState(() => _error = '填写产品、批号与日期批号；数量须为整箱正数，规格为正整数，冻结非负');
       return;
     }
+    final layer = int.tryParse(_text('boxesPerLayer'));
+    if (_text('boxesPerLayer').isNotEmpty &&
+        (layer == null || layer <= 0 || layer > board)) {
+      setState(() => _error = '每层箱数须为正整数，且不大于每板箱数');
+      return;
+    }
     widget.task.businessSaving = true;
     setState(() {
       _saving = true;
@@ -162,6 +171,7 @@ class _DesktopBaseEditorState extends State<DesktopBaseEditor> {
               receivedAt: Value(_receivedAt),
               frozenBoxes: frozen,
               boxesPerBoard: board,
+              boxesPerLayer: Value(layer),
               piecesPerBox: unit,
               tsRequired: _ts,
               location: _text('location').isEmpty ? null : _text('location'),
@@ -173,6 +183,7 @@ class _DesktopBaseEditorState extends State<DesktopBaseEditor> {
             code: _text('code'),
             name: _text('name'),
             boxesPerBoard: board,
+            boxesPerLayer: Value(layer),
             piecesPerBox: unit);
         return dao.createBatch(
             productId: product,
@@ -182,6 +193,7 @@ class _DesktopBaseEditorState extends State<DesktopBaseEditor> {
             receivedAt: _receivedAt,
             frozenBoxes: frozen,
             boxesPerBoard: board,
+            boxesPerLayer: Value(layer),
             tsRequired: _ts,
             location: _text('location').isEmpty ? null : _text('location'),
             locationImages: _locationImages,
@@ -203,7 +215,8 @@ class _DesktopBaseEditorState extends State<DesktopBaseEditor> {
       listenable: Listenable.merge([
         _fields['pieces']!,
         _fields['piecesPerBox']!,
-        _fields['boxesPerBoard']!
+        _fields['boxesPerBoard']!,
+        _fields['boxesPerLayer']!
       ]),
       builder: (context, _) {
         final pieces = int.tryParse(_text('pieces')) ?? 0,
@@ -214,7 +227,7 @@ class _DesktopBaseEditorState extends State<DesktopBaseEditor> {
             padding: const EdgeInsets.all(12),
             color: Theme.of(context).colorScheme.surfaceContainerLow,
             child: Text(unit > 0 && board > 0
-                ? '数量换算：$boxes 箱 = ${boxes ~/ board} 板 + ${boxes % board} 箱 · ${pieces % unit} 件余数'
+                ? '数量换算：${BoardCalculator.formatQuantity(boxes: boxes, boxesPerBoard: board, boxesPerLayer: int.tryParse(_text('boxesPerLayer')))} · ${pieces % unit} 件余数'
                 : '填写规格后自动换算板箱'));
       });
   Widget _input(String field, String label, {bool number = false}) => TextField(
@@ -296,6 +309,8 @@ class _DesktopBaseEditorState extends State<DesktopBaseEditor> {
                           _input('frozen', '冻结箱数', number: true)),
                       _pair(_input('boxesPerBoard', '每板箱数', number: true),
                           _input('piecesPerBox', '每箱件数', number: true)),
+                      _input('boxesPerLayer', '每层箱数（可留空）', number: true),
+                      const SizedBox(height: 12),
                       _summary(),
                       const SizedBox(height: 12),
                       _input('location', '库位'),

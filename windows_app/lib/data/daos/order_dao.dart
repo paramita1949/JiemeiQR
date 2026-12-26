@@ -942,6 +942,7 @@ class OrderDao {
         b.date_batch AS date_batch,
         b.location AS location,
         SUM(oi.boxes) AS total_boxes,
+        MAX(COALESCE(b.boxes_per_layer, p.boxes_per_layer)) AS boxes_per_layer,
         MAX(b.boxes_per_board) AS boxes_per_board
       FROM order_items oi
       INNER JOIN orders o ON o.id = oi.order_id
@@ -988,6 +989,7 @@ class OrderDao {
           location: row.data['location'] as String?,
           totalBoxes: (row.data['total_boxes'] as int?) ?? 0,
           boxesPerBoard: (row.data['boxes_per_board'] as int?) ?? 1,
+          boxesPerLayer: row.data['boxes_per_layer'] as int?,
           batchCodeVariants:
               variants['$productCode|$dateBatch'] ?? const <String>[],
           availableAfterReserveBoxes: availableAfterReserveBoxes,
@@ -1070,6 +1072,7 @@ class OrderDao {
           WHERE all_oi.order_id = o.id
         ) AS batch_count,
         SUM(oi.boxes) AS total_boxes,
+        MAX(COALESCE(b.boxes_per_layer, p.boxes_per_layer)) AS boxes_per_layer,
         MAX(b.boxes_per_board) AS boxes_per_board,
         SUM(CASE WHEN oi.is_picked = 1 THEN 1 ELSE 0 END) AS picked_line_count,
         COUNT(*) AS line_count
@@ -1102,6 +1105,7 @@ class OrderDao {
             batchCount: (row.data['batch_count'] as int?) ?? 0,
             totalBoxes: (row.data['total_boxes'] as int?) ?? 0,
             boxesPerBoard: (row.data['boxes_per_board'] as int?) ?? 1,
+            boxesPerLayer: row.data['boxes_per_layer'] as int?,
             pickedLineCount: (row.data['picked_line_count'] as int?) ?? 0,
             lineCount: (row.data['line_count'] as int?) ?? 0,
           ),
@@ -1559,6 +1563,7 @@ class OrderDao {
         ifAbsent: () => _RestockBoxesAccumulator(
           totalBoxes: item.boxes,
           boxesPerBoard: item.boxesPerBoard,
+          boxesPerLayer: batch.boxesPerLayer ?? product.boxesPerLayer,
         ),
       );
     }
@@ -1574,6 +1579,7 @@ class OrderDao {
       final text = BoardCalculator.format(
         boxes: entry.value.totalBoxes,
         boxesPerBoard: entry.value.boxesPerBoard,
+        boxesPerLayer: entry.value.boxesPerLayer,
       );
       return '$code $dateBatch 需$text';
     }).join(' / ');
@@ -1712,6 +1718,7 @@ class OrderRestockAggregate {
     required this.location,
     required this.totalBoxes,
     required this.boxesPerBoard,
+    this.boxesPerLayer,
     required this.batchCodeVariants,
     required this.availableAfterReserveBoxes,
     required this.actualInventoryBoxes,
@@ -1724,6 +1731,7 @@ class OrderRestockAggregate {
   final String? location;
   final int totalBoxes;
   final int boxesPerBoard;
+  final int? boxesPerLayer;
   final List<String> batchCodeVariants;
   final int availableAfterReserveBoxes;
   final int actualInventoryBoxes;
@@ -1740,6 +1748,7 @@ class OrderRestockWaybillLine {
     required this.batchCount,
     required this.totalBoxes,
     required this.boxesPerBoard,
+    this.boxesPerLayer,
     required this.pickedLineCount,
     required this.lineCount,
   });
@@ -1753,6 +1762,7 @@ class OrderRestockWaybillLine {
   final int batchCount;
   final int totalBoxes;
   final int boxesPerBoard;
+  final int? boxesPerLayer;
   final int pickedLineCount;
   final int lineCount;
 
@@ -1777,15 +1787,18 @@ class _RestockBoxesAccumulator {
   const _RestockBoxesAccumulator({
     required this.totalBoxes,
     required this.boxesPerBoard,
+    this.boxesPerLayer,
   });
 
   final int totalBoxes;
   final int boxesPerBoard;
+  final int? boxesPerLayer;
 
   _RestockBoxesAccumulator add({required int boxes}) {
     return _RestockBoxesAccumulator(
       totalBoxes: totalBoxes + boxes,
       boxesPerBoard: boxesPerBoard,
+      boxesPerLayer: boxesPerLayer,
     );
   }
 }

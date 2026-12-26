@@ -57,7 +57,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.executor);
 
   @override
-  int get schemaVersion => 28;
+  int get schemaVersion => 29;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -128,8 +128,10 @@ class AppDatabase extends _$AppDatabase {
             ''');
           }
           if (from < 13) {
-            final hasInitialBoxes =
-                await _hasColumn('stocktake_items', 'initial_boxes');
+            final hasInitialBoxes = await _hasColumn(
+              'stocktake_items',
+              'initial_boxes',
+            );
             if (!hasInitialBoxes) {
               await m.addColumn(stocktakeItems, stocktakeItems.initialBoxes);
             }
@@ -205,9 +207,7 @@ class AppDatabase extends _$AppDatabase {
             if (await _hasTable('attendance_records') &&
                 !await _hasColumn('attendance_records', 'worked_minutes')) {
               await m.addColumn(
-                attendanceRecords,
-                attendanceRecords.workedMinutes,
-              );
+                  attendanceRecords, attendanceRecords.workedMinutes);
             }
             if (await _hasTable('attendance_records') &&
                 !await _hasColumn('attendance_records', 'payable_minutes')) {
@@ -219,9 +219,7 @@ class AppDatabase extends _$AppDatabase {
             if (await _hasTable('attendance_records') &&
                 !await _hasColumn('attendance_records', 'payable_amount')) {
               await m.addColumn(
-                attendanceRecords,
-                attendanceRecords.payableAmount,
-              );
+                  attendanceRecords, attendanceRecords.payableAmount);
             }
           }
           if (from < 25) {
@@ -245,6 +243,17 @@ class AppDatabase extends _$AppDatabase {
               await _hasTable('batches') &&
               !await _hasColumn('batches', 'location_images')) {
             await m.addColumn(batches, batches.locationImages);
+          }
+          if (from < 29) {
+            if (!await _hasColumn('products', 'boxes_per_layer')) {
+              await m.addColumn(products, products.boxesPerLayer);
+            }
+            if (!await _hasColumn('batches', 'boxes_per_layer')) {
+              await m.addColumn(batches, batches.boxesPerLayer);
+            }
+            if (!await _hasColumn('stocktake_items', 'boxes_per_layer')) {
+              await m.addColumn(stocktakeItems, stocktakeItems.boxesPerLayer);
+            }
           }
         },
         beforeOpen: (details) async {
@@ -270,10 +279,7 @@ class AppDatabase extends _$AppDatabase {
   Future<bool> _hasTable(String table) async {
     final rows = await customSelect(
       'SELECT name FROM sqlite_master WHERE type = ? AND name = ?;',
-      variables: [
-        Variable.withString('table'),
-        Variable.withString(table),
-      ],
+      variables: [Variable.withString('table'), Variable.withString(table)],
     ).get();
     return rows.isNotEmpty;
   }
@@ -342,10 +348,13 @@ class AppDatabase extends _$AppDatabase {
       await m.createTable(geofenceDailyStates);
       return;
     }
-    final hasAccountKey =
-        await _hasColumn('geofence_daily_states', 'account_key');
+    final hasAccountKey = await _hasColumn(
+      'geofence_daily_states',
+      'account_key',
+    );
     await m.database.customStatement(
-        'ALTER TABLE geofence_daily_states RENAME TO geofence_daily_states_old;');
+      'ALTER TABLE geofence_daily_states RENAME TO geofence_daily_states_old;',
+    );
     await m.createTable(geofenceDailyStates);
     final accountKeyExpression =
         hasAccountKey ? "COALESCE(account_key, 'local')" : "'local'";
@@ -402,24 +411,24 @@ LazyDatabase _openConnection({
   if (session != null) {
     return LazyDatabase(() async {
       session.requireUnlocked();
-      return NativeDatabase.opened(session.openDatabase(session.databasePath))
-          .interceptWith(SecurityQueryInterceptor(session));
+      return NativeDatabase.opened(
+        session.openDatabase(session.databasePath),
+      ).interceptWith(SecurityQueryInterceptor(session));
     });
   }
   if (Platform.isAndroid || Platform.isIOS) {
-    return LazyDatabase(
-      () async {
-        final directory = await appDocumentsDirectory();
-        if (await File(p.join(directory.path, 'security', 'vault.json'))
-            .exists()) {
-          throw StateError('资料已加密，请先进入软件解锁');
-        }
-        return SqfliteQueryExecutor.inDatabaseFolder(
-          path: 'jiemei.sqlite',
-          singleInstance: singleInstance,
-        );
-      },
-    );
+    return LazyDatabase(() async {
+      final directory = await appDocumentsDirectory();
+      if (await File(
+        p.join(directory.path, 'security', 'vault.json'),
+      ).exists()) {
+        throw StateError('资料已加密，请先进入软件解锁');
+      }
+      return SqfliteQueryExecutor.inDatabaseFolder(
+        path: 'jiemei.sqlite',
+        singleInstance: singleInstance,
+      );
+    });
   }
   return LazyDatabase(() async {
     final directory = await appDocumentsDirectory();

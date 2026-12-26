@@ -149,13 +149,18 @@ void main() {
     final file = File('${root.path}/jiemei.sqlite');
     final db = AppDatabase.forTesting(NativeDatabase(file));
     final product = await db.into(db.products).insert(ProductsCompanion.insert(
-        code: name, name: '加密库位照片', boxesPerBoard: 40, piecesPerBox: 12));
+        code: name,
+        name: '加密库位照片',
+        boxesPerBoard: 40,
+        piecesPerBox: 12,
+        boxesPerLayer: const Value(8)));
     await db.into(db.batches).insert(BatchesCompanion.insert(
         productId: product,
         actualBatch: 'AB',
         dateBatch: 'D',
         initialBoxes: stock,
         boxesPerBoard: 40,
+        boxesPerLayer: const Value(8),
         receivedAt: Value(DateTime(2026, 2, 3))));
     await db.customStatement('UPDATE batches SET location_images=?', [
       jsonEncode(['aW1hZ2U='])
@@ -201,9 +206,15 @@ void main() {
     try {
       final row = db
           .select(
-              'SELECT initial_boxes,location_images,received_at FROM batches')
+              'SELECT initial_boxes,location_images,received_at,boxes_per_layer FROM batches')
           .single;
       expect(row['initial_boxes'], 580);
+      expect(row['boxes_per_layer'], 8);
+      expect(
+          db
+              .select('SELECT boxes_per_layer FROM products')
+              .single['boxes_per_layer'],
+          8);
       expect(jsonDecode(row['location_images'] as String), ['aW1hZ2U=']);
       expect(row['received_at'],
           DateTime(2026, 2, 3).millisecondsSinceEpoch ~/ 1000);

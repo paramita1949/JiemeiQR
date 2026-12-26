@@ -175,9 +175,11 @@ class DesktopBoxQuantity extends StatelessWidget {
       {super.key,
       required this.boxes,
       required this.boxesPerBoard,
+      this.boxesPerLayer,
       this.pieces,
       this.large = false});
   final int boxes, boxesPerBoard;
+  final int? boxesPerLayer;
   final int? pieces;
   final bool large;
   @override
@@ -188,7 +190,9 @@ class DesktopBoxQuantity extends StatelessWidget {
             if (boxesPerBoard > 0)
               Text(
                   BoardCalculator.format(
-                      boxes: boxes, boxesPerBoard: boxesPerBoard),
+                      boxes: boxes,
+                      boxesPerBoard: boxesPerBoard,
+                      boxesPerLayer: boxesPerLayer),
                   style: TextStyle(
                       fontSize: large ? 24 : 20,
                       height: 1.1,
@@ -210,12 +214,17 @@ class DesktopStockRemainder extends StatelessWidget {
       {super.key,
       required this.actual,
       required this.reserved,
-      required this.boxesPerBoard});
+      required this.boxesPerBoard,
+      this.boxesPerLayer});
   final int actual, reserved, boxesPerBoard;
+  final int? boxesPerLayer;
   @override
   Widget build(BuildContext context) {
     String fmt(int n) => boxesPerBoard > 0 && n >= 0
-        ? BoardCalculator.format(boxes: n, boxesPerBoard: boxesPerBoard)
+        ? BoardCalculator.format(
+            boxes: n,
+            boxesPerBoard: boxesPerBoard,
+            boxesPerLayer: boxesPerLayer)
         : '$n箱';
     final c = Theme.of(context).colorScheme;
     return Column(

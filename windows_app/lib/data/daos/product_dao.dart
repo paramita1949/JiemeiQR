@@ -13,9 +13,13 @@ class ProductDao {
     required String name,
     required int boxesPerBoard,
     required int piecesPerBox,
+    Value<int?> boxesPerLayer = const Value.absent(),
   }) async {
     _validatePositive(boxesPerBoard, 'boxesPerBoard');
     _validatePositive(piecesPerBox, 'piecesPerBox');
+    if (boxesPerLayer.present) {
+      _validateLayer(boxesPerLayer.value, boxesPerBoard);
+    }
     final existing = await (_database.select(_database.products)
           ..where((table) => table.code.equals(code)))
         .getSingleOrNull();
@@ -27,6 +31,7 @@ class ProductDao {
           name: Value(name),
           boxesPerBoard: Value(boxesPerBoard),
           piecesPerBox: Value(piecesPerBox),
+          boxesPerLayer: boxesPerLayer,
           updatedAt: Value(DateTime.now()),
         ),
       );
@@ -38,6 +43,7 @@ class ProductDao {
             name: name,
             boxesPerBoard: boxesPerBoard,
             piecesPerBox: piecesPerBox,
+            boxesPerLayer: boxesPerLayer,
           ),
         );
     return id;
@@ -51,6 +57,7 @@ class ProductDao {
     DateTime? receivedAt,
     int frozenBoxes = 0,
     int? boxesPerBoard,
+    Value<int?> boxesPerLayer = const Value.absent(),
     bool tsRequired = false,
     String? location,
     List<String>? locationImages,
@@ -63,6 +70,9 @@ class ProductDao {
         .getSingle();
     final batchBoxesPerBoard = boxesPerBoard ?? product.boxesPerBoard;
     _validatePositive(batchBoxesPerBoard, 'boxesPerBoard');
+    final batchBoxesPerLayer =
+        boxesPerLayer.present ? boxesPerLayer.value : product.boxesPerLayer;
+    _validateLayer(batchBoxesPerLayer, batchBoxesPerBoard);
     final batchId = await _database.into(_database.batches).insert(
           BatchesCompanion.insert(
             productId: productId,
@@ -72,6 +82,7 @@ class ProductDao {
             receivedAt: Value(receivedAt ?? DateTime.now()),
             frozenBoxes: Value(frozenBoxes),
             boxesPerBoard: batchBoxesPerBoard,
+            boxesPerLayer: Value(batchBoxesPerLayer),
             tsRequired: Value(tsRequired),
             location: Value.absentIfNull(location),
             locationImages: locationImages == null
@@ -137,7 +148,7 @@ class ProductDao {
   Future<List<Product>> tsRequiredProducts() async {
     final rows = await _database.customSelect(
       '''
-      SELECT DISTINCT p.id, p.code, p.name, p.boxes_per_board, p.pieces_per_box, p.created_at, p.updated_at
+      SELECT DISTINCT p.id, p.code, p.name, p.boxes_per_board, p.boxes_per_layer, p.pieces_per_box, p.created_at, p.updated_at
       FROM products p
       INNER JOIN batches b ON b.product_id = p.id
       WHERE b.ts_required = 1
@@ -155,6 +166,7 @@ class ProductDao {
             code: row.read<String>('code'),
             name: row.read<String>('name'),
             boxesPerBoard: row.read<int>('boxes_per_board'),
+            boxesPerLayer: row.read<int?>('boxes_per_layer'),
             piecesPerBox: row.read<int>('pieces_per_box'),
             createdAt: row.read<DateTime>('created_at'),
             updatedAt: row.read<DateTime>('updated_at'),
@@ -504,6 +516,7 @@ class ProductDao {
     int? frozenBoxes,
     required int boxesPerBoard,
     required int piecesPerBox,
+    Value<int?> boxesPerLayer = const Value.absent(),
     required bool tsRequired,
     String? location,
     List<String>? locationImages,
@@ -512,6 +525,9 @@ class ProductDao {
     _validatePositive(currentBoxes, 'currentBoxes');
     _validatePositive(boxesPerBoard, 'boxesPerBoard');
     _validatePositive(piecesPerBox, 'piecesPerBox');
+    if (boxesPerLayer.present) {
+      _validateLayer(boxesPerLayer.value, boxesPerBoard);
+    }
 
     await _database.transaction(() async {
       final entry = await getBaseInfoEntry(batchId);
@@ -549,6 +565,7 @@ class ProductDao {
           name: Value(name),
           boxesPerBoard: Value(boxesPerBoard),
           piecesPerBox: Value(piecesPerBox),
+          boxesPerLayer: boxesPerLayer,
           updatedAt: Value(DateTime.now()),
         ),
       );
@@ -562,6 +579,7 @@ class ProductDao {
           receivedAt: receivedAt,
           frozenBoxes: Value(effectiveFrozenBoxes),
           boxesPerBoard: Value(boxesPerBoard),
+          boxesPerLayer: boxesPerLayer,
           tsRequired: Value(tsRequired),
           location: Value(location),
           locationImages: locationImages == null
@@ -636,6 +654,13 @@ class ProductDao {
       StockMovementType.lossOut =>
         -movement.boxes,
     };
+  }
+
+  void _validateLayer(int? value, int boxesPerBoard) {
+    if (value != null && (value <= 0 || value > boxesPerBoard)) {
+      throw InvalidProductQuantityException(
+          fieldName: 'boxesPerLayer', value: value);
+    }
   }
 
   void _validatePositive(int value, String fieldName) {

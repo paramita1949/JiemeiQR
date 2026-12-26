@@ -19,6 +19,7 @@ class PageTitle extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
             Container(
               width: 34,
@@ -30,9 +31,11 @@ class PageTitle extends StatelessWidget {
               child: Icon(icon, color: Colors.white, size: 21),
             ),
             const SizedBox(width: 8),
-            Text(
-              title,
-              style: Theme.of(context).textTheme.headlineMedium,
+            Flexible(
+              child: Text(
+                title,
+                style: Theme.of(context).textTheme.headlineMedium,
+              ),
             ),
           ],
         ),

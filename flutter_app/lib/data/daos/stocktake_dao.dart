@@ -17,24 +17,24 @@ class StocktakeDao {
           ..orderBy([(t) => OrderingTerm.desc(t.createdAt)])
           ..limit(1))
         .getSingleOrNull();
-    if (existing != null && existing.status == StocktakeSessionStatus.draft.index) {
+    if (existing != null &&
+        existing.status == StocktakeSessionStatus.draft.index) {
       return loadSession(existing.id);
     }
 
     return _database.transaction(() async {
-      final sessionId = await _database.into(_database.stocktakeSessions).insert(
-            StocktakeSessionsCompanion.insert(
-              monthKey: monthKey,
-              status: Value(StocktakeSessionStatus.draft.index),
-            ),
-          );
+      final sessionId =
+          await _database.into(_database.stocktakeSessions).insert(
+                StocktakeSessionsCompanion.insert(
+                  monthKey: monthKey,
+                  status: Value(StocktakeSessionStatus.draft.index),
+                ),
+              );
 
       final stockDao = StockDao(_database);
       final rows = await stockDao.inventoryDetailRows();
       final candidates = rows
-          .where((row) =>
-              row.batch.hasShipped &&
-              row.currentBoxes > 0)
+          .where((row) => row.batch.hasShipped && row.currentBoxes > 0)
           .toList();
 
       for (final row in candidates) {
@@ -48,6 +48,9 @@ class StocktakeDao {
                 dateBatch: row.batch.dateBatch,
                 initialBoxes: Value(row.batch.initialBoxes),
                 boxesPerBoard: Value(row.batch.boxesPerBoard),
+                boxesPerLayer: Value(
+                  row.batch.boxesPerLayer ?? row.product.boxesPerLayer,
+                ),
                 currentBoxes: row.currentBoxes,
                 status: Value(StocktakeItemStatus.pending.index),
               ),
@@ -58,8 +61,9 @@ class StocktakeDao {
   }
 
   Future<StocktakeSessionBundle> loadSession(int sessionId) async {
-    final session = await (_database.select(_database.stocktakeSessions)
-          ..where((t) => t.id.equals(sessionId)))
+    final session = await (_database.select(
+      _database.stocktakeSessions,
+    )..where((t) => t.id.equals(sessionId)))
         .getSingle();
     final items = await (_database.select(_database.stocktakeItems)
           ..where((t) => t.sessionId.equals(sessionId))
@@ -84,8 +88,9 @@ class StocktakeDao {
     required StocktakeItemStatus status,
     String? note,
   }) async {
-    await (_database.update(_database.stocktakeItems)
-          ..where((t) => t.id.equals(itemId)))
+    await (_database.update(
+      _database.stocktakeItems,
+    )..where((t) => t.id.equals(itemId)))
         .write(
       StocktakeItemsCompanion(
         status: Value(status.index),
@@ -95,12 +100,10 @@ class StocktakeDao {
     );
   }
 
-  Future<void> completeSession({
-    required int sessionId,
-    String? note,
-  }) async {
-    await (_database.update(_database.stocktakeSessions)
-          ..where((t) => t.id.equals(sessionId)))
+  Future<void> completeSession({required int sessionId, String? note}) async {
+    await (_database.update(
+      _database.stocktakeSessions,
+    )..where((t) => t.id.equals(sessionId)))
         .write(
       StocktakeSessionsCompanion(
         status: Value(StocktakeSessionStatus.completed.index),
@@ -110,11 +113,10 @@ class StocktakeDao {
     );
   }
 
-  Future<void> reopenSession({
-    required int sessionId,
-  }) async {
-    await (_database.update(_database.stocktakeSessions)
-          ..where((t) => t.id.equals(sessionId)))
+  Future<void> reopenSession({required int sessionId}) async {
+    await (_database.update(
+      _database.stocktakeSessions,
+    )..where((t) => t.id.equals(sessionId)))
         .write(
       StocktakeSessionsCompanion(
         status: Value(StocktakeSessionStatus.draft.index),
@@ -127,8 +129,9 @@ class StocktakeDao {
     required int sessionId,
     required DateTime date,
   }) async {
-    final session = await (_database.select(_database.stocktakeSessions)
-          ..where((t) => t.id.equals(sessionId)))
+    final session = await (_database.select(
+      _database.stocktakeSessions,
+    )..where((t) => t.id.equals(sessionId)))
         .getSingle();
     final nextCreatedAt = DateTime(
       date.year,
@@ -152,8 +155,9 @@ class StocktakeDao {
             session.completedAt!.millisecond,
             session.completedAt!.microsecond,
           );
-    await (_database.update(_database.stocktakeSessions)
-          ..where((t) => t.id.equals(sessionId)))
+    await (_database.update(
+      _database.stocktakeSessions,
+    )..where((t) => t.id.equals(sessionId)))
         .write(
       StocktakeSessionsCompanion(
         createdAt: Value(nextCreatedAt),
@@ -173,11 +177,13 @@ class StocktakeDao {
         ''',
         [sessionId],
       );
-      await (_database.delete(_database.stocktakeItems)
-            ..where((t) => t.sessionId.equals(sessionId)))
+      await (_database.delete(
+        _database.stocktakeItems,
+      )..where((t) => t.sessionId.equals(sessionId)))
           .go();
-      await (_database.delete(_database.stocktakeSessions)
-            ..where((t) => t.id.equals(sessionId)))
+      await (_database.delete(
+        _database.stocktakeSessions,
+      )..where((t) => t.id.equals(sessionId)))
           .go();
     });
   }
@@ -187,8 +193,9 @@ class StocktakeDao {
       'DELETE FROM stocktake_item_floor_stats WHERE item_id = ?;',
       [itemId],
     );
-    await (_database.delete(_database.stocktakeItems)
-          ..where((t) => t.id.equals(itemId)))
+    await (_database.delete(
+      _database.stocktakeItems,
+    )..where((t) => t.id.equals(itemId)))
         .go();
   }
 
@@ -266,6 +273,7 @@ class StocktakeDao {
           batchCode: row.batch.actualBatch,
           dateBatch: row.batch.dateBatch,
           boxesPerBoard: row.batch.boxesPerBoard,
+          boxesPerLayer: row.batch.boxesPerLayer ?? row.product.boxesPerLayer,
           initialBoxes: row.batch.initialBoxes,
           currentBoxes: row.currentBoxes,
         ),
@@ -286,7 +294,9 @@ class StocktakeDao {
     required int batchId,
   }) async {
     final existing = await (_database.select(_database.stocktakeItems)
-          ..where((t) => t.sessionId.equals(sessionId) & t.batchId.equals(batchId))
+          ..where(
+            (t) => t.sessionId.equals(sessionId) & t.batchId.equals(batchId),
+          )
           ..limit(1))
         .getSingleOrNull();
     if (existing != null) {
@@ -314,6 +324,7 @@ class StocktakeDao {
             dateBatch: candidate.dateBatch,
             initialBoxes: Value(candidate.initialBoxes),
             boxesPerBoard: Value(candidate.boxesPerBoard),
+            boxesPerLayer: Value(candidate.boxesPerLayer),
             currentBoxes: candidate.currentBoxes,
             status: Value(StocktakeItemStatus.pending.index),
           ),
@@ -359,6 +370,7 @@ class StocktakeCandidateBatch {
     required this.batchCode,
     required this.dateBatch,
     required this.boxesPerBoard,
+    this.boxesPerLayer,
     required this.initialBoxes,
     required this.currentBoxes,
   });
@@ -370,15 +382,13 @@ class StocktakeCandidateBatch {
   final String batchCode;
   final String dateBatch;
   final int boxesPerBoard;
+  final int? boxesPerLayer;
   final int initialBoxes;
   final int currentBoxes;
 }
 
 class StocktakeSessionBundle {
-  const StocktakeSessionBundle({
-    required this.session,
-    required this.items,
-  });
+  const StocktakeSessionBundle({required this.session, required this.items});
 
   final StocktakeSessionRecord session;
   final List<StocktakeItemRecord> items;

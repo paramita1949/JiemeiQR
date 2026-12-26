@@ -1,3 +1,4 @@
+import 'package:qrscan_flutter/shared/utils/board_calculator.dart';
 import 'package:qrscan_flutter/data/location_photos.dart';
 import 'package:qrscan_flutter/shared/widgets/location_photos.dart';
 import 'package:flutter/material.dart';
@@ -31,6 +32,7 @@ class _BaseInfoEditScreenState extends State<BaseInfoEditScreen> {
   final _dateBatchController = TextEditingController();
   final _stockPiecesController = TextEditingController();
   final _boxesPerBoardController = TextEditingController();
+  final _boxesPerLayerController = TextEditingController();
   final _piecesPerBoxController = TextEditingController();
   final _locationController = TextEditingController();
   final _frozenBoxesController = TextEditingController();
@@ -77,6 +79,7 @@ class _BaseInfoEditScreenState extends State<BaseInfoEditScreen> {
     _dateBatchController.dispose();
     _stockPiecesController.dispose();
     _boxesPerBoardController.dispose();
+    _boxesPerLayerController.dispose();
     _piecesPerBoxController.dispose();
     _locationController.dispose();
     _frozenBoxesController.dispose();
@@ -199,7 +202,10 @@ class _BaseInfoEditScreenState extends State<BaseInfoEditScreen> {
                   ),
                   if (summary != null) ...[
                     const SizedBox(height: 10),
-                    _SummaryStrip(summary: summary),
+                    _SummaryStrip(
+                        summary: summary,
+                        boxesPerLayer:
+                            int.tryParse(_boxesPerLayerController.text.trim())),
                   ],
                   const SizedBox(height: 10),
                   _SectionCard(
@@ -234,6 +240,17 @@ class _BaseInfoEditScreenState extends State<BaseInfoEditScreen> {
                           ),
                         ],
                       ),
+                      const SizedBox(height: 10),
+                      _TextField(
+                        key: const Key('boxesPerLayerField'),
+                        controller: _boxesPerLayerController,
+                        label: '每层箱数（可留空）',
+                        keyboardType: TextInputType.number,
+                        requiredField: false,
+                        validator: _validateLayer,
+                        onChanged: (_) => setState(() {}),
+                      ),
+                      if (_layerPreview != null) Text(_layerPreview!),
                       const SizedBox(height: 10),
                       _TextField(
                         key: const Key('locationField'),
@@ -462,6 +479,8 @@ class _BaseInfoEditScreenState extends State<BaseInfoEditScreen> {
           receivedAt: Value(_receivedAt),
           frozenBoxes: frozenBoxes,
           boxesPerBoard: int.parse(_boxesPerBoardController.text),
+          boxesPerLayer:
+              Value(int.tryParse(_boxesPerLayerController.text.trim())),
           piecesPerBox: piecesPerBox,
           tsRequired: _tsRequired,
           location: _emptyAsNull(_locationController.text),
@@ -473,6 +492,8 @@ class _BaseInfoEditScreenState extends State<BaseInfoEditScreen> {
           code: code,
           name: _productNameController.text.trim(),
           boxesPerBoard: int.parse(_boxesPerBoardController.text),
+          boxesPerLayer:
+              Value(int.tryParse(_boxesPerLayerController.text.trim())),
           piecesPerBox: piecesPerBox,
         );
         await _productDao.createBatch(
@@ -483,6 +504,8 @@ class _BaseInfoEditScreenState extends State<BaseInfoEditScreen> {
           receivedAt: _receivedAt,
           frozenBoxes: frozenBoxes,
           boxesPerBoard: int.parse(_boxesPerBoardController.text),
+          boxesPerLayer:
+              Value(int.tryParse(_boxesPerLayerController.text.trim())),
           tsRequired: _tsRequired,
           location: _emptyAsNull(_locationController.text),
           locationImages: _locationImages,
@@ -568,6 +591,13 @@ class _BaseInfoEditScreenState extends State<BaseInfoEditScreen> {
           batches.isEmpty ? product.boxesPerBoard : batches.first.boxesPerBoard;
       _boxesPerBoardController.text = boxesPerBoard.toString();
     }
+    if (force || _boxesPerLayerController.text.trim().isEmpty) {
+      _boxesPerLayerController.text = (batches.isEmpty
+                  ? product.boxesPerLayer
+                  : (batches.first.boxesPerLayer ?? product.boxesPerLayer))
+              ?.toString() ??
+          '';
+    }
     if (shouldFillPiecesPerBox) {
       _piecesPerBoxController.text = product.piecesPerBox.toString();
     }
@@ -638,6 +668,10 @@ class _BaseInfoEditScreenState extends State<BaseInfoEditScreen> {
     _stockPiecesController.text =
         (entry.currentBoxes * entry.product.piecesPerBox).toString();
     _boxesPerBoardController.text = entry.batch.boxesPerBoard.toString();
+    _boxesPerLayerController.text =
+        (entry.batch.boxesPerLayer ?? entry.product.boxesPerLayer)
+                ?.toString() ??
+            '';
     _piecesPerBoxController.text = entry.product.piecesPerBox.toString();
     _locationController.text = entry.batch.location ?? '';
     _locationImages = decodeLocationPhotos(entry.batch.locationImages);
@@ -761,6 +795,25 @@ class _BaseInfoEditScreenState extends State<BaseInfoEditScreen> {
     _actualBatchController.text = scanResult.batch;
   }
 
+  String? _validateLayer(String? value) {
+    if (value == null || value.trim().isEmpty) return null;
+    final layer = int.tryParse(value.trim());
+    final board = int.tryParse(_boxesPerBoardController.text.trim());
+    if (layer == null || layer <= 0 || board == null || layer > board) {
+      return '每层箱数须为正整数，且不大于每板箱数';
+    }
+    return null;
+  }
+
+  String? get _layerPreview {
+    final layer = int.tryParse(_boxesPerLayerController.text.trim());
+    final board = int.tryParse(_boxesPerBoardController.text.trim());
+    if (layer == null || board == null || layer <= 0 || layer > board) {
+      return null;
+    }
+    return '满板规格：${BoardCalculator.formatLoose(boxes: board, boxesPerLayer: layer)}';
+  }
+
   String? _emptyAsNull(String value) {
     final trimmed = value.trim();
     return trimmed.isEmpty ? null : trimmed;
@@ -782,6 +835,9 @@ class _BaseInfoEditScreenState extends State<BaseInfoEditScreen> {
     _frozenBoxesController.clear();
     _remarkController.clear();
     _boxesPerBoardController.clear();
+    if (!continueSameProduct) {
+      _boxesPerLayerController.clear();
+    }
     if (!continueSameProduct) {
       _tsRequired = false;
     }
@@ -953,9 +1009,10 @@ class _SectionCard extends StatelessWidget {
 }
 
 class _SummaryStrip extends StatelessWidget {
-  const _SummaryStrip({required this.summary});
+  const _SummaryStrip({required this.summary, this.boxesPerLayer});
 
   final _CalculatedSummary summary;
+  final int? boxesPerLayer;
 
   @override
   Widget build(BuildContext context) {
@@ -965,7 +1022,10 @@ class _SummaryStrip extends StatelessWidget {
         color: const Color(0xFFEFF6FF),
         borderRadius: BorderRadius.circular(14),
       ),
-      child: Row(
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           const Text(
             '箱数',
@@ -993,15 +1053,17 @@ class _SummaryStrip extends StatelessWidget {
               fontWeight: FontWeight.w800,
             ),
           ),
-          const Spacer(),
-          Text(
-            '${summary.fullBoards}板+${summary.remainingBoxes}箱',
-            style: const TextStyle(
-              color: Color(0xFF1D4ED8),
-              fontSize: 14,
-              fontWeight: FontWeight.w900,
+          if (summary.fullBoards > 0) Text('${summary.fullBoards}板'),
+          if (summary.remainingBoxes > 0)
+            Text(
+              BoardCalculator.formatLoose(
+                  boxes: summary.remainingBoxes, boxesPerLayer: boxesPerLayer),
+              style: const TextStyle(
+                color: Color(0xFF1D4ED8),
+                fontSize: 14,
+                fontWeight: FontWeight.w900,
+              ),
             ),
-          ),
         ],
       ),
     );

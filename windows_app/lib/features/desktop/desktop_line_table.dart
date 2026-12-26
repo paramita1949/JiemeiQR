@@ -1,3 +1,4 @@
+import 'package:qrscan_windows/shared/utils/board_calculator.dart';
 import 'package:flutter/gestures.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
@@ -16,7 +17,12 @@ List<double> desktopLineWidths(BuildContext context, OrderDetail detail) {
     lines.map((l) => l.batch.actualBatch),
     lines.map((l) => l.batch.dateBatch),
     lines.map((l) => '${l.item.boxes * l.item.piecesPerBox}'),
-    lines.map((l) => '${l.item.boxes}'),
+    lines.map((l) => (l.batch.boxesPerLayer ?? l.product.boxesPerLayer) == null
+        ? '${l.item.boxes}'
+        : BoardCalculator.formatQuantity(
+            boxes: l.item.boxes,
+            boxesPerBoard: l.item.boxesPerBoard,
+            boxesPerLayer: l.batch.boxesPerLayer ?? l.product.boxesPerLayer)),
     ['TS'],
     ['拣货'],
     ['操作']
@@ -172,7 +178,25 @@ class DesktopLineTable extends StatelessWidget {
                                                           '${l.item.boxes * l.item.piecesPerBox}')),
                                                   rowCell(
                                                       5,
-                                                      text('${l.item.boxes}',
+                                                      text(
+                                                          (l.batch
+                                                                          .boxesPerLayer ??
+                                                                      l
+                                                                          .product
+                                                                          .boxesPerLayer) ==
+                                                                  null
+                                                              ? '${l.item.boxes}'
+                                                              : BoardCalculator.formatQuantity(
+                                                                  boxes: l.item
+                                                                      .boxes,
+                                                                  boxesPerBoard: l
+                                                                      .item
+                                                                      .boxesPerBoard,
+                                                                  boxesPerLayer: l
+                                                                          .batch
+                                                                          .boxesPerLayer ??
+                                                                      l.product
+                                                                          .boxesPerLayer),
                                                           strong: true)),
                                                   // TS is the persisted requirement, never a completion indicator.
                                                   rowCell(

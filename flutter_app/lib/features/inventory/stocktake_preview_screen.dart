@@ -1,3 +1,4 @@
+import 'package:qrscan_flutter/shared/utils/board_calculator.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -30,7 +31,8 @@ class _StocktakePreviewScreenState extends State<StocktakePreviewScreen> {
   _LatestSessionSummary? _latestSummary;
   bool _loading = false;
   final Map<int, bool> _statsExpanded = <int, bool>{};
-  final Map<int, List<_FloorCountEntry>> _floorEntries = <int, List<_FloorCountEntry>>{};
+  final Map<int, List<_FloorCountEntry>> _floorEntries =
+      <int, List<_FloorCountEntry>>{};
   final Map<int, int> _issueShortageBoxes = <int, int>{};
   final Map<int, String?> _itemLocations = <int, String?>{};
 
@@ -57,9 +59,14 @@ class _StocktakePreviewScreenState extends State<StocktakePreviewScreen> {
     final items = bundle?.items ?? const <StocktakeItemRecord>[];
     final isCompleted =
         bundle?.session.status == StocktakeSessionStatus.completed.index;
-    final pending = items.where((e) => e.status == StocktakeItemStatus.pending.index).length;
-    final checked = items.where((e) => e.status == StocktakeItemStatus.checked.index).length;
-    final issue = items.where((e) => e.status == StocktakeItemStatus.issue.index).length;
+    final pending = items
+        .where((e) => e.status == StocktakeItemStatus.pending.index)
+        .length;
+    final checked = items
+        .where((e) => e.status == StocktakeItemStatus.checked.index)
+        .length;
+    final issue =
+        items.where((e) => e.status == StocktakeItemStatus.issue.index).length;
     final diffIndexMap = _buildBatchDiffIndexMap(items);
     final showEditingArea = bundle != null;
 
@@ -95,7 +102,9 @@ class _StocktakePreviewScreenState extends State<StocktakePreviewScreen> {
                     ),
                     child: IconButton(
                       tooltip: '继续修改',
-                      onPressed: _loading ? null : () => _reopenSession(bundle.session.id),
+                      onPressed: _loading
+                          ? null
+                          : () => _reopenSession(bundle.session.id),
                       icon: const Icon(Icons.edit_outlined),
                       color: AppTheme.primary,
                     ),
@@ -104,7 +113,11 @@ class _StocktakePreviewScreenState extends State<StocktakePreviewScreen> {
             ),
             const SizedBox(height: 12),
             if (showEditingArea) ...[
-              _statsCard(total: items.length, pending: pending, checked: checked, issue: issue),
+              _statsCard(
+                  total: items.length,
+                  pending: pending,
+                  checked: checked,
+                  issue: issue),
               const SizedBox(height: 10),
               if (items.isEmpty)
                 _emptyResultCard()
@@ -273,12 +286,15 @@ class _StocktakePreviewScreenState extends State<StocktakePreviewScreen> {
     final accentColor = isIssue
         ? const Color(0xFFB91C1C)
         : (isChecked ? const Color(0xFF15803D) : AppTheme.textPrimary);
-    final boardText = _formatBoard(item.currentBoxes, item.boxesPerBoard);
+    final boardText =
+        _formatBoard(item.currentBoxes, item.boxesPerBoard, item.boxesPerLayer);
     final countedBoxes = _countedBoxes(item);
     final remainingBoxes = item.currentBoxes - countedBoxes;
     final entries = _floorEntries[item.id] ?? const <_FloorCountEntry>[];
-    final countedText = _formatBoard(countedBoxes, item.boxesPerBoard);
-    final remainText = _formatBoardSigned(remainingBoxes, item.boxesPerBoard);
+    final countedText =
+        _formatBoard(countedBoxes, item.boxesPerBoard, item.boxesPerLayer);
+    final remainText = _formatBoardSigned(
+        remainingBoxes, item.boxesPerBoard, item.boxesPerLayer);
     final isExpanded = _statsExpanded[item.id] ?? false;
     final showRedStat = countedBoxes > 0;
     return Container(
@@ -358,11 +374,14 @@ class _StocktakePreviewScreenState extends State<StocktakePreviewScreen> {
           Text(
             '已统计 $countedText  ·  ${_remainingLabel(remainingBoxes)} $remainText',
             style: TextStyle(
-              color: showRedStat ? const Color(0xFFB91C1C) : AppTheme.textSecondary,
+              color: showRedStat
+                  ? const Color(0xFFB91C1C)
+                  : AppTheme.textSecondary,
               fontWeight: FontWeight.w800,
             ),
           ),
-          if (status == StocktakeItemStatus.issue && (_issueShortageBoxes[item.id] ?? 0) > 0) ...[
+          if (status == StocktakeItemStatus.issue &&
+              (_issueShortageBoxes[item.id] ?? 0) > 0) ...[
             const SizedBox(height: 2),
             Text(
               '异常缺 ${_issueShortageBoxes[item.id]}箱',
@@ -437,7 +456,9 @@ class _StocktakePreviewScreenState extends State<StocktakePreviewScreen> {
     required List<_FloorCountEntry> entries,
     required bool readOnly,
   }) {
-    final localEntries = entries.isEmpty ? <_FloorCountEntry>[const _FloorCountEntry()] : entries;
+    final localEntries = entries.isEmpty
+        ? <_FloorCountEntry>[const _FloorCountEntry()]
+        : entries;
     if (entries.isEmpty) {
       _floorEntries[item.id] = localEntries;
     }
@@ -451,11 +472,15 @@ class _StocktakePreviewScreenState extends State<StocktakePreviewScreen> {
       child: Column(
         children: [
           ...localEntries.asMap().entries.map(
-            (entry) => Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: _statsRow(item: item, index: entry.key, entry: entry.value, readOnly: readOnly),
-            ),
-          ),
+                (entry) => Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: _statsRow(
+                      item: item,
+                      index: entry.key,
+                      entry: entry.value,
+                      readOnly: readOnly),
+                ),
+              ),
           Row(
             children: [
               TextButton.icon(
@@ -465,7 +490,7 @@ class _StocktakePreviewScreenState extends State<StocktakePreviewScreen> {
               ),
               const Spacer(),
               Text(
-                '累计 ${_formatBoard(totalBoxes, item.boxesPerBoard)}',
+                '累计 ${_formatBoard(totalBoxes, item.boxesPerBoard, item.boxesPerLayer)}',
                 style: const TextStyle(
                   color: AppTheme.textSecondary,
                   fontWeight: FontWeight.w800,
@@ -503,7 +528,9 @@ class _StocktakePreviewScreenState extends State<StocktakePreviewScreen> {
                   ),
                 )
                 .toList(),
-            onChanged: readOnly ? null : (value) => _updateFloor(item.id, index, value ?? 1),
+            onChanged: readOnly
+                ? null
+                : (value) => _updateFloor(item.id, index, value ?? 1),
           ),
         ),
         const SizedBox(width: 8),
@@ -517,7 +544,8 @@ class _StocktakePreviewScreenState extends State<StocktakePreviewScreen> {
               isDense: true,
               border: OutlineInputBorder(),
             ),
-            onChanged: (value) => _updateBoards(item.id, index, int.tryParse(value) ?? 0),
+            onChanged: (value) =>
+                _updateBoards(item.id, index, int.tryParse(value) ?? 0),
           ),
         ),
         const SizedBox(width: 8),
@@ -531,7 +559,8 @@ class _StocktakePreviewScreenState extends State<StocktakePreviewScreen> {
               isDense: true,
               border: OutlineInputBorder(),
             ),
-            onChanged: (value) => _updateBoxes(item.id, index, int.tryParse(value) ?? 0),
+            onChanged: (value) =>
+                _updateBoxes(item.id, index, int.tryParse(value) ?? 0),
           ),
         ),
         IconButton(
@@ -675,14 +704,16 @@ class _StocktakePreviewScreenState extends State<StocktakePreviewScreen> {
       helpText: '选择盘库月份',
     );
     if (selected == null) return;
-    setState(() => _selectedMonth = DateTime(selected.year, selected.month, selected.day));
+    setState(() =>
+        _selectedMonth = DateTime(selected.year, selected.month, selected.day));
   }
 
   Future<void> _createSession() async {
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _loading = true);
     try {
-      final bundle = await _stocktakeDao.createOrLoadSession(month: _selectedMonth);
+      final bundle =
+          await _stocktakeDao.createOrLoadSession(month: _selectedMonth);
       if (!mounted) return;
       setState(() {
         _bundle = bundle;
@@ -763,7 +794,8 @@ class _StocktakePreviewScreenState extends State<StocktakePreviewScreen> {
     );
     if (value == null) return;
     final status = StocktakeItemStatus.values[item.status];
-    await _stocktakeDao.updateItem(itemId: item.id, status: status, note: value);
+    await _stocktakeDao.updateItem(
+        itemId: item.id, status: status, note: value);
     await _reloadBundle();
   }
 
@@ -774,11 +806,18 @@ class _StocktakePreviewScreenState extends State<StocktakePreviewScreen> {
     if (recent.isNotEmpty) {
       for (final session in recent) {
         final bundle = await _stocktakeDao.loadSession(session.id);
-        final statsMap = await _stocktakeDao.loadFloorStatsForSession(session.id);
+        final statsMap =
+            await _stocktakeDao.loadFloorStatsForSession(session.id);
         final total = bundle.items.length;
-        final pending = bundle.items.where((e) => e.status == StocktakeItemStatus.pending.index).length;
-        final checked = bundle.items.where((e) => e.status == StocktakeItemStatus.checked.index).length;
-        final issue = bundle.items.where((e) => e.status == StocktakeItemStatus.issue.index).length;
+        final pending = bundle.items
+            .where((e) => e.status == StocktakeItemStatus.pending.index)
+            .length;
+        final checked = bundle.items
+            .where((e) => e.status == StocktakeItemStatus.checked.index)
+            .length;
+        final issue = bundle.items
+            .where((e) => e.status == StocktakeItemStatus.issue.index)
+            .length;
         final date = session.completedAt ?? session.createdAt;
         final summary = _StocktakeHistorySummary(
           session: session,
@@ -1088,7 +1127,9 @@ class _StocktakePreviewScreenState extends State<StocktakePreviewScreen> {
     final products = <_ProductOption>[];
     final byProduct = <int, List<StocktakeCandidateBatch>>{};
     for (final row in candidates) {
-      byProduct.putIfAbsent(row.productId, () => <StocktakeCandidateBatch>[]).add(row);
+      byProduct
+          .putIfAbsent(row.productId, () => <StocktakeCandidateBatch>[])
+          .add(row);
     }
     byProduct.forEach((productId, rows) {
       rows.sort((a, b) {
@@ -1112,8 +1153,10 @@ class _StocktakePreviewScreenState extends State<StocktakePreviewScreen> {
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setLocalState) {
-          final batchOptions = byProduct[selectedProductId] ?? const <StocktakeCandidateBatch>[];
-          if (batchOptions.where((e) => e.batchId == selectedBatchId).isEmpty && batchOptions.isNotEmpty) {
+          final batchOptions =
+              byProduct[selectedProductId] ?? const <StocktakeCandidateBatch>[];
+          if (batchOptions.where((e) => e.batchId == selectedBatchId).isEmpty &&
+              batchOptions.isNotEmpty) {
             selectedBatchId = batchOptions.first.batchId;
           }
           return AlertDialog(
@@ -1141,7 +1184,8 @@ class _StocktakePreviewScreenState extends State<StocktakePreviewScreen> {
                     if (value == null) return;
                     setLocalState(() {
                       selectedProductId = value;
-                      final nextBatches = byProduct[selectedProductId] ?? const <StocktakeCandidateBatch>[];
+                      final nextBatches = byProduct[selectedProductId] ??
+                          const <StocktakeCandidateBatch>[];
                       if (nextBatches.isNotEmpty) {
                         selectedBatchId = nextBatches.first.batchId;
                       }
@@ -1194,13 +1238,15 @@ class _StocktakePreviewScreenState extends State<StocktakePreviewScreen> {
   void _toggleStats(int itemId) {
     setState(() {
       _statsExpanded[itemId] = !(_statsExpanded[itemId] ?? false);
-      _floorEntries.putIfAbsent(itemId, () => <_FloorCountEntry>[const _FloorCountEntry()]);
+      _floorEntries.putIfAbsent(
+          itemId, () => <_FloorCountEntry>[const _FloorCountEntry()]);
     });
   }
 
   void _addStatsEntry(int itemId) {
     setState(() {
-      final current = List<_FloorCountEntry>.from(_floorEntries[itemId] ?? const <_FloorCountEntry>[]);
+      final current = List<_FloorCountEntry>.from(
+          _floorEntries[itemId] ?? const <_FloorCountEntry>[]);
       current.add(const _FloorCountEntry());
       _floorEntries[itemId] = current;
     });
@@ -1209,7 +1255,8 @@ class _StocktakePreviewScreenState extends State<StocktakePreviewScreen> {
 
   void _removeStatsEntry(int itemId, int index) {
     setState(() {
-      final current = List<_FloorCountEntry>.from(_floorEntries[itemId] ?? const <_FloorCountEntry>[]);
+      final current = List<_FloorCountEntry>.from(
+          _floorEntries[itemId] ?? const <_FloorCountEntry>[]);
       if (index < 0 || index >= current.length) return;
       current.removeAt(index);
       if (current.isEmpty) {
@@ -1229,20 +1276,24 @@ class _StocktakePreviewScreenState extends State<StocktakePreviewScreen> {
 
   void _updateBoards(int itemId, int index, int boards) {
     setState(() {
-      _updateEntry(itemId, index, (old) => old.copyWith(boards: boards < 0 ? 0 : boards));
+      _updateEntry(itemId, index,
+          (old) => old.copyWith(boards: boards < 0 ? 0 : boards));
     });
     _persistFloorEntries(itemId);
   }
 
   void _updateBoxes(int itemId, int index, int boxes) {
     setState(() {
-      _updateEntry(itemId, index, (old) => old.copyWith(boxes: boxes < 0 ? 0 : boxes));
+      _updateEntry(
+          itemId, index, (old) => old.copyWith(boxes: boxes < 0 ? 0 : boxes));
     });
     _persistFloorEntries(itemId);
   }
 
-  void _updateEntry(int itemId, int index, _FloorCountEntry Function(_FloorCountEntry) updater) {
-    final current = List<_FloorCountEntry>.from(_floorEntries[itemId] ?? const <_FloorCountEntry>[]);
+  void _updateEntry(int itemId, int index,
+      _FloorCountEntry Function(_FloorCountEntry) updater) {
+    final current = List<_FloorCountEntry>.from(
+        _floorEntries[itemId] ?? const <_FloorCountEntry>[]);
     if (index < 0 || index >= current.length) return;
     current[index] = updater(current[index]);
     _floorEntries[itemId] = current;
@@ -1354,7 +1405,8 @@ class _StocktakePreviewScreenState extends State<StocktakePreviewScreen> {
   }
 
   Future<void> _hydrateFloorEntries(StocktakeSessionBundle bundle) async {
-    final statsMap = await _stocktakeDao.loadFloorStatsForSession(bundle.session.id);
+    final statsMap =
+        await _stocktakeDao.loadFloorStatsForSession(bundle.session.id);
     if (!mounted) return;
     final next = <int, List<_FloorCountEntry>>{};
     final shortage = <int, int>{};
@@ -1382,7 +1434,8 @@ class _StocktakePreviewScreenState extends State<StocktakePreviewScreen> {
   }
 
   Future<void> _hydrateItemLocations(StocktakeSessionBundle bundle) async {
-    final locations = await _stocktakeDao.loadItemLocationsForSession(bundle.session.id);
+    final locations =
+        await _stocktakeDao.loadItemLocationsForSession(bundle.session.id);
     if (!mounted) return;
     setState(() {
       _itemLocations
@@ -1399,17 +1452,21 @@ class _StocktakePreviewScreenState extends State<StocktakePreviewScreen> {
         return _PersistedStats(entries: entries, issueShortageBoxes: 0);
       }
       if (decoded is! Map) {
-        return const _PersistedStats(entries: <_FloorCountEntry>[], issueShortageBoxes: 0);
+        return const _PersistedStats(
+            entries: <_FloorCountEntry>[], issueShortageBoxes: 0);
       }
       final entriesRaw = decoded['entries'];
-      final entries = entriesRaw is List ? _decodeEntriesFromList(entriesRaw) : const <_FloorCountEntry>[];
+      final entries = entriesRaw is List
+          ? _decodeEntriesFromList(entriesRaw)
+          : const <_FloorCountEntry>[];
       final shortage = _toInt(decoded['issueShortageBoxes']) ?? 0;
       return _PersistedStats(
         entries: entries,
         issueShortageBoxes: shortage < 0 ? 0 : shortage,
       );
     } catch (_) {
-      return const _PersistedStats(entries: <_FloorCountEntry>[], issueShortageBoxes: 0);
+      return const _PersistedStats(
+          entries: <_FloorCountEntry>[], issueShortageBoxes: 0);
     }
   }
 
@@ -1430,6 +1487,7 @@ class _StocktakePreviewScreenState extends State<StocktakePreviewScreen> {
     }
     return result;
   }
+
   int? _toInt(Object? value) {
     if (value is int) return value;
     if (value is num) return value.toInt();
@@ -1463,20 +1521,24 @@ class _StocktakePreviewScreenState extends State<StocktakePreviewScreen> {
     );
   }
 
-  Future<void> _onStatusSelected(StocktakeItemRecord item, StocktakeItemStatus target) async {
+  Future<void> _onStatusSelected(
+      StocktakeItemRecord item, StocktakeItemStatus target) async {
     if (target == StocktakeItemStatus.issue) {
       final shortage = await _askIssueShortage(item.id);
       if (shortage == null) return;
       _issueShortageBoxes[item.id] = shortage;
       _persistFloorEntries(item.id);
     }
-    await _stocktakeDao.updateItem(itemId: item.id, status: target, note: item.note);
+    await _stocktakeDao.updateItem(
+        itemId: item.id, status: target, note: item.note);
     await _reloadBundle();
   }
 
   Future<int?> _askIssueShortage(int itemId) async {
     final controller = TextEditingController(
-      text: (_issueShortageBoxes[itemId] ?? 0) > 0 ? '${_issueShortageBoxes[itemId]}' : '',
+      text: (_issueShortageBoxes[itemId] ?? 0) > 0
+          ? '${_issueShortageBoxes[itemId]}'
+          : '',
     );
     final value = await showDialog<int>(
       context: context,
@@ -1641,27 +1703,18 @@ String _formatShortDate(DateTime date) {
 
 DateTime _defaultMonth() => DateTime.now();
 
-String _formatBoard(int boxes, int boxesPerBoard) {
-  if (boxesPerBoard <= 0) {
-    return '$boxes箱';
-  }
-  final board = boxes ~/ boxesPerBoard;
-  final remain = boxes % boxesPerBoard;
-  if (board <= 0) {
-    return '$boxes箱';
-  }
-  if (remain == 0) {
-    return '$board板';
-  }
-  return '$board板+$remain箱';
+String _formatBoard(int boxes, int boxesPerBoard, [int? boxesPerLayer]) {
+  if (boxesPerBoard <= 0) return '$boxes箱';
+  return BoardCalculator.format(
+      boxes: boxes, boxesPerBoard: boxesPerBoard, boxesPerLayer: boxesPerLayer);
 }
 
-String _formatBoardSigned(int boxes, int boxesPerBoard) {
+String _formatBoardSigned(int boxes, int boxesPerBoard, [int? boxesPerLayer]) {
   if (boxes == 0) {
     return '0箱';
   }
   final isNegative = boxes < 0;
-  final content = _formatBoard(boxes.abs(), boxesPerBoard);
+  final content = _formatBoard(boxes.abs(), boxesPerBoard, boxesPerLayer);
   return isNegative ? '-$content' : content;
 }
 

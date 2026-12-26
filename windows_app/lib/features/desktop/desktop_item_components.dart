@@ -1,3 +1,4 @@
+import 'package:qrscan_windows/shared/utils/board_calculator.dart';
 import 'package:qrscan_windows/data/location_photos.dart';
 import 'package:qrscan_windows/shared/widgets/location_photos.dart';
 import 'dart:math' as math;
@@ -33,6 +34,8 @@ class DesktopItemStockComponent extends StatelessWidget {
                   const SizedBox(height: 16),
                   Text('${row.currentBoxes} 箱',
                       style: Theme.of(context).textTheme.headlineMedium),
+                  Text(
+                      '库存点数：${BoardCalculator.format(boxes: row.currentBoxes, boxesPerBoard: row.batch.boxesPerBoard, boxesPerLayer: row.batch.boxesPerLayer ?? row.product.boxesPerLayer)}'),
                   Text('实物总数 ${row.totalPieces} 件 · 包含占用与冻结',
                       style: Theme.of(context).textTheme.bodySmall),
                   const SizedBox(height: 16),
@@ -122,7 +125,7 @@ class DesktopItemChangeComponent extends StatelessWidget {
                   if (next != null) ...[
                     Text('差额 ${delta! >= 0 ? '+' : ''}$delta 箱 · $input 件'),
                     Text(
-                        '板箱换算 ${next ~/ math.max(board, 1)} 板 + ${next % math.max(board, 1)} 箱')
+                        '拣货准备：${BoardCalculator.formatQuantity(boxes: next, boxesPerBoard: math.max(board, 1), boxesPerLayer: row.batch.boxesPerLayer ?? row.product.boxesPerLayer)}')
                   ],
                   if (!isDone && next != null)
                     Text(

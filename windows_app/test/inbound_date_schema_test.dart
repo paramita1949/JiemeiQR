@@ -10,9 +10,9 @@ void main() {
     try {
       final columns = await db.customSelect('PRAGMA table_info(batches)').get();
       expect(columns.map((r) => r.data['name']), contains('received_at'));
-      expect(db.schemaVersion, 28);
+      expect(db.schemaVersion, 29);
       print(
-          'INBOUND_SCHEMA separateReceivedAt=true legacyNullable=true schema=28');
+          'INBOUND_SCHEMA separateReceivedAt=true legacyNullable=true schema=29');
     } finally {
       await db.close();
     }

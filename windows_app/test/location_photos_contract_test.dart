@@ -17,7 +17,7 @@ void main() {
     final has = columns.any((r) => r.data['name'] == 'location_images');
     print('LOCATION_SCHEMA=${db.schemaVersion};HAS_IMAGES=$has');
     expect(has, true);
-    expect(db.schemaVersion, 28);
+    expect(db.schemaVersion, 29);
   }
 
   Future<int> seed(AppDatabase db) async {
@@ -116,13 +116,14 @@ void main() {
     await db.close();
     final oldTarget = sqlite.sqlite3.open(target.path);
     oldTarget.execute('ALTER TABLE batches DROP COLUMN location_images');
-    oldTarget.execute('PRAGMA user_version=26'); oldTarget.close();
+    oldTarget.execute('PRAGMA user_version=26');
+    oldTarget.close();
     final service = BackupService(
         // 导入之前接收端尚未打开升级，验证26版目标库也能接收多图。
         databaseFileName: target.path,
         documentsDirectoryProvider: () async => dir,
         databaseDirectoryProvider: () async => dir);
-    expect(BackupService.currentSqliteSchemaVersion, 28);
+    expect(BackupService.currentSqliteSchemaVersion, 29);
     await service.importDatabaseFromPath(incoming.path);
     db = AppDatabase.forTesting(NativeDatabase(target));
     try {

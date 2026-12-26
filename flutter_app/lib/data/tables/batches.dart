@@ -14,6 +14,7 @@ class Batches extends Table {
   IntColumn get initialBoxes => integer()();
   IntColumn get frozenBoxes => integer().withDefault(const Constant(0))();
   IntColumn get boxesPerBoard => integer()();
+  IntColumn get boxesPerLayer => integer().nullable()();
   TextColumn get stackingPattern => text().nullable()();
   TextColumn get location => text().nullable()();
 

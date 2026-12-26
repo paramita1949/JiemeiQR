@@ -23,7 +23,7 @@ Future<Map<String, Object?>> contents(AppDatabase db) async => {
             .toList(),
     };
 
-BackupService backup(File dbFile, {int schema = 28}) => BackupService(
+BackupService backup(File dbFile, {int schema = 29}) => BackupService(
     databaseFileName: 'jiemei.sqlite',
     sqliteSchemaVersion: schema,
     documentsDirectoryProvider: () async => dbFile.parent,
@@ -69,7 +69,7 @@ void main() {
     }
   });
   test(
-      'export actual schema28 and old27 fixtures with JSON and SQLite payloads',
+      'export actual schema29 and old27 fixtures with JSON and SQLite payloads',
       () async {
     await fixtures.create(recursive: true);
     final folder =
@@ -92,7 +92,7 @@ void main() {
       final expected = await contents(db);
       await File('${fixtures.path}/$platform-batches.json')
           .writeAsString(jsonEncode(jsonRows));
-      await File('${fixtures.path}/$platform-expected28.json')
+      await File('${fixtures.path}/$platform-expected29.json')
           .writeAsString(jsonEncode(expected));
       await db.close();
       final snapshot = await backup(source).createLocalBackup();
@@ -102,7 +102,7 @@ void main() {
       final package = await backup(source)
           .createSharePackage(snapshotPath: snapshot.filePath);
       await File(package.filePath)
-          .copy('${fixtures.path}/$platform-schema28.jiemei');
+          .copy('${fixtures.path}/$platform-schema29.jiemei');
       final legacyDir = await Directory('${folder.path}/legacy').create();
       final legacy = await source.copy('${legacyDir.path}/jiemei.sqlite');
       final raw = sqlite.sqlite3.open(legacy.path);
@@ -131,7 +131,7 @@ void main() {
   });
 
   test(
-      'real migration from SQLite user_version27 to28 keeps unknown dates null',
+      'real migration from SQLite user_version27 to29 keeps unknown dates null',
       () async {
     final folder =
         await Directory.systemTemp.createTemp('unified-$platform-migration-');
@@ -158,9 +158,9 @@ void main() {
       expect(
           (await db.customSelect('PRAGMA user_version').getSingle())
               .data['user_version'],
-          28);
+          29);
       print(
-          'MIGRATION platform=$platform actualSQLite27to28=true receivedAt=null dateBatchUnchanged=true allFixtureRowsEqual=true');
+          'MIGRATION platform=$platform actualSQLite27to29=true receivedAt=null dateBatchUnchanged=true allFixtureRowsEqual=true');
     } finally {
       await db.close();
       await folder.delete(recursive: true);
@@ -188,7 +188,7 @@ void main() {
       }
       final observed = (await contents(db))['batches'];
       final expected = jsonDecode(
-          await File('${fixtures.path}/$peer-expected28.json')
+          await File('${fixtures.path}/$peer-expected29.json')
               .readAsString()) as Map;
       expect(jsonDecode(jsonEncode(observed)), expected['batches']);
       print(

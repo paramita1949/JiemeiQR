@@ -35,6 +35,12 @@ class $ProductsTable extends Products with TableInfo<$ProductsTable, Product> {
   late final GeneratedColumn<int> boxesPerBoard = GeneratedColumn<int>(
       'boxes_per_board', aliasedName, false,
       type: DriftSqlType.int, requiredDuringInsert: true);
+  static const VerificationMeta _boxesPerLayerMeta =
+      const VerificationMeta('boxesPerLayer');
+  @override
+  late final GeneratedColumn<int> boxesPerLayer = GeneratedColumn<int>(
+      'boxes_per_layer', aliasedName, true,
+      type: DriftSqlType.int, requiredDuringInsert: false);
   static const VerificationMeta _piecesPerBoxMeta =
       const VerificationMeta('piecesPerBox');
   @override
@@ -56,8 +62,16 @@ class $ProductsTable extends Products with TableInfo<$ProductsTable, Product> {
       'updated_at', aliasedName, true,
       type: DriftSqlType.dateTime, requiredDuringInsert: false);
   @override
-  List<GeneratedColumn> get $columns =>
-      [id, code, name, boxesPerBoard, piecesPerBox, createdAt, updatedAt];
+  List<GeneratedColumn> get $columns => [
+        id,
+        code,
+        name,
+        boxesPerBoard,
+        boxesPerLayer,
+        piecesPerBox,
+        createdAt,
+        updatedAt
+      ];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -90,6 +104,12 @@ class $ProductsTable extends Products with TableInfo<$ProductsTable, Product> {
               data['boxes_per_board']!, _boxesPerBoardMeta));
     } else if (isInserting) {
       context.missing(_boxesPerBoardMeta);
+    }
+    if (data.containsKey('boxes_per_layer')) {
+      context.handle(
+          _boxesPerLayerMeta,
+          boxesPerLayer.isAcceptableOrUnknown(
+              data['boxes_per_layer']!, _boxesPerLayerMeta));
     }
     if (data.containsKey('pieces_per_box')) {
       context.handle(
@@ -124,6 +144,8 @@ class $ProductsTable extends Products with TableInfo<$ProductsTable, Product> {
           .read(DriftSqlType.string, data['${effectivePrefix}name'])!,
       boxesPerBoard: attachedDatabase.typeMapping
           .read(DriftSqlType.int, data['${effectivePrefix}boxes_per_board'])!,
+      boxesPerLayer: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}boxes_per_layer']),
       piecesPerBox: attachedDatabase.typeMapping
           .read(DriftSqlType.int, data['${effectivePrefix}pieces_per_box'])!,
       createdAt: attachedDatabase.typeMapping
@@ -144,6 +166,7 @@ class Product extends DataClass implements Insertable<Product> {
   final String code;
   final String name;
   final int boxesPerBoard;
+  final int? boxesPerLayer;
   final int piecesPerBox;
   final DateTime createdAt;
   final DateTime? updatedAt;
@@ -152,6 +175,7 @@ class Product extends DataClass implements Insertable<Product> {
       required this.code,
       required this.name,
       required this.boxesPerBoard,
+      this.boxesPerLayer,
       required this.piecesPerBox,
       required this.createdAt,
       this.updatedAt});
@@ -162,6 +186,9 @@ class Product extends DataClass implements Insertable<Product> {
     map['code'] = Variable<String>(code);
     map['name'] = Variable<String>(name);
     map['boxes_per_board'] = Variable<int>(boxesPerBoard);
+    if (!nullToAbsent || boxesPerLayer != null) {
+      map['boxes_per_layer'] = Variable<int>(boxesPerLayer);
+    }
     map['pieces_per_box'] = Variable<int>(piecesPerBox);
     map['created_at'] = Variable<DateTime>(createdAt);
     if (!nullToAbsent || updatedAt != null) {
@@ -176,6 +203,9 @@ class Product extends DataClass implements Insertable<Product> {
       code: Value(code),
       name: Value(name),
       boxesPerBoard: Value(boxesPerBoard),
+      boxesPerLayer: boxesPerLayer == null && nullToAbsent
+          ? const Value.absent()
+          : Value(boxesPerLayer),
       piecesPerBox: Value(piecesPerBox),
       createdAt: Value(createdAt),
       updatedAt: updatedAt == null && nullToAbsent
@@ -192,6 +222,7 @@ class Product extends DataClass implements Insertable<Product> {
       code: serializer.fromJson<String>(json['code']),
       name: serializer.fromJson<String>(json['name']),
       boxesPerBoard: serializer.fromJson<int>(json['boxesPerBoard']),
+      boxesPerLayer: serializer.fromJson<int?>(json['boxesPerLayer']),
       piecesPerBox: serializer.fromJson<int>(json['piecesPerBox']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
       updatedAt: serializer.fromJson<DateTime?>(json['updatedAt']),
@@ -205,6 +236,7 @@ class Product extends DataClass implements Insertable<Product> {
       'code': serializer.toJson<String>(code),
       'name': serializer.toJson<String>(name),
       'boxesPerBoard': serializer.toJson<int>(boxesPerBoard),
+      'boxesPerLayer': serializer.toJson<int?>(boxesPerLayer),
       'piecesPerBox': serializer.toJson<int>(piecesPerBox),
       'createdAt': serializer.toJson<DateTime>(createdAt),
       'updatedAt': serializer.toJson<DateTime?>(updatedAt),
@@ -216,6 +248,7 @@ class Product extends DataClass implements Insertable<Product> {
           String? code,
           String? name,
           int? boxesPerBoard,
+          Value<int?> boxesPerLayer = const Value.absent(),
           int? piecesPerBox,
           DateTime? createdAt,
           Value<DateTime?> updatedAt = const Value.absent()}) =>
@@ -224,6 +257,8 @@ class Product extends DataClass implements Insertable<Product> {
         code: code ?? this.code,
         name: name ?? this.name,
         boxesPerBoard: boxesPerBoard ?? this.boxesPerBoard,
+        boxesPerLayer:
+            boxesPerLayer.present ? boxesPerLayer.value : this.boxesPerLayer,
         piecesPerBox: piecesPerBox ?? this.piecesPerBox,
         createdAt: createdAt ?? this.createdAt,
         updatedAt: updatedAt.present ? updatedAt.value : this.updatedAt,
@@ -236,6 +271,9 @@ class Product extends DataClass implements Insertable<Product> {
       boxesPerBoard: data.boxesPerBoard.present
           ? data.boxesPerBoard.value
           : this.boxesPerBoard,
+      boxesPerLayer: data.boxesPerLayer.present
+          ? data.boxesPerLayer.value
+          : this.boxesPerLayer,
       piecesPerBox: data.piecesPerBox.present
           ? data.piecesPerBox.value
           : this.piecesPerBox,
@@ -251,6 +289,7 @@ class Product extends DataClass implements Insertable<Product> {
           ..write('code: $code, ')
           ..write('name: $name, ')
           ..write('boxesPerBoard: $boxesPerBoard, ')
+          ..write('boxesPerLayer: $boxesPerLayer, ')
           ..write('piecesPerBox: $piecesPerBox, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt')
@@ -259,8 +298,8 @@ class Product extends DataClass implements Insertable<Product> {
   }
 
   @override
-  int get hashCode => Object.hash(
-      id, code, name, boxesPerBoard, piecesPerBox, createdAt, updatedAt);
+  int get hashCode => Object.hash(id, code, name, boxesPerBoard, boxesPerLayer,
+      piecesPerBox, createdAt, updatedAt);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -269,6 +308,7 @@ class Product extends DataClass implements Insertable<Product> {
           other.code == this.code &&
           other.name == this.name &&
           other.boxesPerBoard == this.boxesPerBoard &&
+          other.boxesPerLayer == this.boxesPerLayer &&
           other.piecesPerBox == this.piecesPerBox &&
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt);
@@ -279,6 +319,7 @@ class ProductsCompanion extends UpdateCompanion<Product> {
   final Value<String> code;
   final Value<String> name;
   final Value<int> boxesPerBoard;
+  final Value<int?> boxesPerLayer;
   final Value<int> piecesPerBox;
   final Value<DateTime> createdAt;
   final Value<DateTime?> updatedAt;
@@ -287,6 +328,7 @@ class ProductsCompanion extends UpdateCompanion<Product> {
     this.code = const Value.absent(),
     this.name = const Value.absent(),
     this.boxesPerBoard = const Value.absent(),
+    this.boxesPerLayer = const Value.absent(),
     this.piecesPerBox = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
@@ -296,6 +338,7 @@ class ProductsCompanion extends UpdateCompanion<Product> {
     required String code,
     required String name,
     required int boxesPerBoard,
+    this.boxesPerLayer = const Value.absent(),
     required int piecesPerBox,
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
@@ -308,6 +351,7 @@ class ProductsCompanion extends UpdateCompanion<Product> {
     Expression<String>? code,
     Expression<String>? name,
     Expression<int>? boxesPerBoard,
+    Expression<int>? boxesPerLayer,
     Expression<int>? piecesPerBox,
     Expression<DateTime>? createdAt,
     Expression<DateTime>? updatedAt,
@@ -317,6 +361,7 @@ class ProductsCompanion extends UpdateCompanion<Product> {
       if (code != null) 'code': code,
       if (name != null) 'name': name,
       if (boxesPerBoard != null) 'boxes_per_board': boxesPerBoard,
+      if (boxesPerLayer != null) 'boxes_per_layer': boxesPerLayer,
       if (piecesPerBox != null) 'pieces_per_box': piecesPerBox,
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
@@ -328,6 +373,7 @@ class ProductsCompanion extends UpdateCompanion<Product> {
       Value<String>? code,
       Value<String>? name,
       Value<int>? boxesPerBoard,
+      Value<int?>? boxesPerLayer,
       Value<int>? piecesPerBox,
       Value<DateTime>? createdAt,
       Value<DateTime?>? updatedAt}) {
@@ -336,6 +382,7 @@ class ProductsCompanion extends UpdateCompanion<Product> {
       code: code ?? this.code,
       name: name ?? this.name,
       boxesPerBoard: boxesPerBoard ?? this.boxesPerBoard,
+      boxesPerLayer: boxesPerLayer ?? this.boxesPerLayer,
       piecesPerBox: piecesPerBox ?? this.piecesPerBox,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
@@ -357,6 +404,9 @@ class ProductsCompanion extends UpdateCompanion<Product> {
     if (boxesPerBoard.present) {
       map['boxes_per_board'] = Variable<int>(boxesPerBoard.value);
     }
+    if (boxesPerLayer.present) {
+      map['boxes_per_layer'] = Variable<int>(boxesPerLayer.value);
+    }
     if (piecesPerBox.present) {
       map['pieces_per_box'] = Variable<int>(piecesPerBox.value);
     }
@@ -376,6 +426,7 @@ class ProductsCompanion extends UpdateCompanion<Product> {
           ..write('code: $code, ')
           ..write('name: $name, ')
           ..write('boxesPerBoard: $boxesPerBoard, ')
+          ..write('boxesPerLayer: $boxesPerLayer, ')
           ..write('piecesPerBox: $piecesPerBox, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt')
@@ -445,6 +496,12 @@ class $BatchesTable extends Batches with TableInfo<$BatchesTable, BatchRecord> {
   late final GeneratedColumn<int> boxesPerBoard = GeneratedColumn<int>(
       'boxes_per_board', aliasedName, false,
       type: DriftSqlType.int, requiredDuringInsert: true);
+  static const VerificationMeta _boxesPerLayerMeta =
+      const VerificationMeta('boxesPerLayer');
+  @override
+  late final GeneratedColumn<int> boxesPerLayer = GeneratedColumn<int>(
+      'boxes_per_layer', aliasedName, true,
+      type: DriftSqlType.int, requiredDuringInsert: false);
   static const VerificationMeta _stackingPatternMeta =
       const VerificationMeta('stackingPattern');
   @override
@@ -514,6 +571,7 @@ class $BatchesTable extends Batches with TableInfo<$BatchesTable, BatchRecord> {
         initialBoxes,
         frozenBoxes,
         boxesPerBoard,
+        boxesPerLayer,
         stackingPattern,
         location,
         locationImages,
@@ -584,6 +642,12 @@ class $BatchesTable extends Batches with TableInfo<$BatchesTable, BatchRecord> {
     } else if (isInserting) {
       context.missing(_boxesPerBoardMeta);
     }
+    if (data.containsKey('boxes_per_layer')) {
+      context.handle(
+          _boxesPerLayerMeta,
+          boxesPerLayer.isAcceptableOrUnknown(
+              data['boxes_per_layer']!, _boxesPerLayerMeta));
+    }
     if (data.containsKey('stacking_pattern')) {
       context.handle(
           _stackingPatternMeta,
@@ -649,6 +713,8 @@ class $BatchesTable extends Batches with TableInfo<$BatchesTable, BatchRecord> {
           .read(DriftSqlType.int, data['${effectivePrefix}frozen_boxes'])!,
       boxesPerBoard: attachedDatabase.typeMapping
           .read(DriftSqlType.int, data['${effectivePrefix}boxes_per_board'])!,
+      boxesPerLayer: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}boxes_per_layer']),
       stackingPattern: attachedDatabase.typeMapping.read(
           DriftSqlType.string, data['${effectivePrefix}stacking_pattern']),
       location: attachedDatabase.typeMapping
@@ -685,6 +751,7 @@ class BatchRecord extends DataClass implements Insertable<BatchRecord> {
   final int initialBoxes;
   final int frozenBoxes;
   final int boxesPerBoard;
+  final int? boxesPerLayer;
   final String? stackingPattern;
   final String? location;
 
@@ -704,6 +771,7 @@ class BatchRecord extends DataClass implements Insertable<BatchRecord> {
       required this.initialBoxes,
       required this.frozenBoxes,
       required this.boxesPerBoard,
+      this.boxesPerLayer,
       this.stackingPattern,
       this.location,
       required this.locationImages,
@@ -725,6 +793,9 @@ class BatchRecord extends DataClass implements Insertable<BatchRecord> {
     map['initial_boxes'] = Variable<int>(initialBoxes);
     map['frozen_boxes'] = Variable<int>(frozenBoxes);
     map['boxes_per_board'] = Variable<int>(boxesPerBoard);
+    if (!nullToAbsent || boxesPerLayer != null) {
+      map['boxes_per_layer'] = Variable<int>(boxesPerLayer);
+    }
     if (!nullToAbsent || stackingPattern != null) {
       map['stacking_pattern'] = Variable<String>(stackingPattern);
     }
@@ -756,6 +827,9 @@ class BatchRecord extends DataClass implements Insertable<BatchRecord> {
       initialBoxes: Value(initialBoxes),
       frozenBoxes: Value(frozenBoxes),
       boxesPerBoard: Value(boxesPerBoard),
+      boxesPerLayer: boxesPerLayer == null && nullToAbsent
+          ? const Value.absent()
+          : Value(boxesPerLayer),
       stackingPattern: stackingPattern == null && nullToAbsent
           ? const Value.absent()
           : Value(stackingPattern),
@@ -786,6 +860,7 @@ class BatchRecord extends DataClass implements Insertable<BatchRecord> {
       initialBoxes: serializer.fromJson<int>(json['initialBoxes']),
       frozenBoxes: serializer.fromJson<int>(json['frozenBoxes']),
       boxesPerBoard: serializer.fromJson<int>(json['boxesPerBoard']),
+      boxesPerLayer: serializer.fromJson<int?>(json['boxesPerLayer']),
       stackingPattern: serializer.fromJson<String?>(json['stackingPattern']),
       location: serializer.fromJson<String?>(json['location']),
       locationImages: serializer.fromJson<String>(json['locationImages']),
@@ -808,6 +883,7 @@ class BatchRecord extends DataClass implements Insertable<BatchRecord> {
       'initialBoxes': serializer.toJson<int>(initialBoxes),
       'frozenBoxes': serializer.toJson<int>(frozenBoxes),
       'boxesPerBoard': serializer.toJson<int>(boxesPerBoard),
+      'boxesPerLayer': serializer.toJson<int?>(boxesPerLayer),
       'stackingPattern': serializer.toJson<String?>(stackingPattern),
       'location': serializer.toJson<String?>(location),
       'locationImages': serializer.toJson<String>(locationImages),
@@ -828,6 +904,7 @@ class BatchRecord extends DataClass implements Insertable<BatchRecord> {
           int? initialBoxes,
           int? frozenBoxes,
           int? boxesPerBoard,
+          Value<int?> boxesPerLayer = const Value.absent(),
           Value<String?> stackingPattern = const Value.absent(),
           Value<String?> location = const Value.absent(),
           String? locationImages,
@@ -845,6 +922,8 @@ class BatchRecord extends DataClass implements Insertable<BatchRecord> {
         initialBoxes: initialBoxes ?? this.initialBoxes,
         frozenBoxes: frozenBoxes ?? this.frozenBoxes,
         boxesPerBoard: boxesPerBoard ?? this.boxesPerBoard,
+        boxesPerLayer:
+            boxesPerLayer.present ? boxesPerLayer.value : this.boxesPerLayer,
         stackingPattern: stackingPattern.present
             ? stackingPattern.value
             : this.stackingPattern,
@@ -873,6 +952,9 @@ class BatchRecord extends DataClass implements Insertable<BatchRecord> {
       boxesPerBoard: data.boxesPerBoard.present
           ? data.boxesPerBoard.value
           : this.boxesPerBoard,
+      boxesPerLayer: data.boxesPerLayer.present
+          ? data.boxesPerLayer.value
+          : this.boxesPerLayer,
       stackingPattern: data.stackingPattern.present
           ? data.stackingPattern.value
           : this.stackingPattern,
@@ -901,6 +983,7 @@ class BatchRecord extends DataClass implements Insertable<BatchRecord> {
           ..write('initialBoxes: $initialBoxes, ')
           ..write('frozenBoxes: $frozenBoxes, ')
           ..write('boxesPerBoard: $boxesPerBoard, ')
+          ..write('boxesPerLayer: $boxesPerLayer, ')
           ..write('stackingPattern: $stackingPattern, ')
           ..write('location: $location, ')
           ..write('locationImages: $locationImages, ')
@@ -923,6 +1006,7 @@ class BatchRecord extends DataClass implements Insertable<BatchRecord> {
       initialBoxes,
       frozenBoxes,
       boxesPerBoard,
+      boxesPerLayer,
       stackingPattern,
       location,
       locationImages,
@@ -943,6 +1027,7 @@ class BatchRecord extends DataClass implements Insertable<BatchRecord> {
           other.initialBoxes == this.initialBoxes &&
           other.frozenBoxes == this.frozenBoxes &&
           other.boxesPerBoard == this.boxesPerBoard &&
+          other.boxesPerLayer == this.boxesPerLayer &&
           other.stackingPattern == this.stackingPattern &&
           other.location == this.location &&
           other.locationImages == this.locationImages &&
@@ -962,6 +1047,7 @@ class BatchesCompanion extends UpdateCompanion<BatchRecord> {
   final Value<int> initialBoxes;
   final Value<int> frozenBoxes;
   final Value<int> boxesPerBoard;
+  final Value<int?> boxesPerLayer;
   final Value<String?> stackingPattern;
   final Value<String?> location;
   final Value<String> locationImages;
@@ -979,6 +1065,7 @@ class BatchesCompanion extends UpdateCompanion<BatchRecord> {
     this.initialBoxes = const Value.absent(),
     this.frozenBoxes = const Value.absent(),
     this.boxesPerBoard = const Value.absent(),
+    this.boxesPerLayer = const Value.absent(),
     this.stackingPattern = const Value.absent(),
     this.location = const Value.absent(),
     this.locationImages = const Value.absent(),
@@ -997,6 +1084,7 @@ class BatchesCompanion extends UpdateCompanion<BatchRecord> {
     required int initialBoxes,
     this.frozenBoxes = const Value.absent(),
     required int boxesPerBoard,
+    this.boxesPerLayer = const Value.absent(),
     this.stackingPattern = const Value.absent(),
     this.location = const Value.absent(),
     this.locationImages = const Value.absent(),
@@ -1019,6 +1107,7 @@ class BatchesCompanion extends UpdateCompanion<BatchRecord> {
     Expression<int>? initialBoxes,
     Expression<int>? frozenBoxes,
     Expression<int>? boxesPerBoard,
+    Expression<int>? boxesPerLayer,
     Expression<String>? stackingPattern,
     Expression<String>? location,
     Expression<String>? locationImages,
@@ -1037,6 +1126,7 @@ class BatchesCompanion extends UpdateCompanion<BatchRecord> {
       if (initialBoxes != null) 'initial_boxes': initialBoxes,
       if (frozenBoxes != null) 'frozen_boxes': frozenBoxes,
       if (boxesPerBoard != null) 'boxes_per_board': boxesPerBoard,
+      if (boxesPerLayer != null) 'boxes_per_layer': boxesPerLayer,
       if (stackingPattern != null) 'stacking_pattern': stackingPattern,
       if (location != null) 'location': location,
       if (locationImages != null) 'location_images': locationImages,
@@ -1057,6 +1147,7 @@ class BatchesCompanion extends UpdateCompanion<BatchRecord> {
       Value<int>? initialBoxes,
       Value<int>? frozenBoxes,
       Value<int>? boxesPerBoard,
+      Value<int?>? boxesPerLayer,
       Value<String?>? stackingPattern,
       Value<String?>? location,
       Value<String>? locationImages,
@@ -1074,6 +1165,7 @@ class BatchesCompanion extends UpdateCompanion<BatchRecord> {
       initialBoxes: initialBoxes ?? this.initialBoxes,
       frozenBoxes: frozenBoxes ?? this.frozenBoxes,
       boxesPerBoard: boxesPerBoard ?? this.boxesPerBoard,
+      boxesPerLayer: boxesPerLayer ?? this.boxesPerLayer,
       stackingPattern: stackingPattern ?? this.stackingPattern,
       location: location ?? this.location,
       locationImages: locationImages ?? this.locationImages,
@@ -1111,6 +1203,9 @@ class BatchesCompanion extends UpdateCompanion<BatchRecord> {
     }
     if (boxesPerBoard.present) {
       map['boxes_per_board'] = Variable<int>(boxesPerBoard.value);
+    }
+    if (boxesPerLayer.present) {
+      map['boxes_per_layer'] = Variable<int>(boxesPerLayer.value);
     }
     if (stackingPattern.present) {
       map['stacking_pattern'] = Variable<String>(stackingPattern.value);
@@ -1150,6 +1245,7 @@ class BatchesCompanion extends UpdateCompanion<BatchRecord> {
           ..write('initialBoxes: $initialBoxes, ')
           ..write('frozenBoxes: $frozenBoxes, ')
           ..write('boxesPerBoard: $boxesPerBoard, ')
+          ..write('boxesPerLayer: $boxesPerLayer, ')
           ..write('stackingPattern: $stackingPattern, ')
           ..write('location: $location, ')
           ..write('locationImages: $locationImages, ')
@@ -5974,6 +6070,12 @@ class $StocktakeItemsTable extends StocktakeItems
       type: DriftSqlType.int,
       requiredDuringInsert: false,
       defaultValue: const Constant(1));
+  static const VerificationMeta _boxesPerLayerMeta =
+      const VerificationMeta('boxesPerLayer');
+  @override
+  late final GeneratedColumn<int> boxesPerLayer = GeneratedColumn<int>(
+      'boxes_per_layer', aliasedName, true,
+      type: DriftSqlType.int, requiredDuringInsert: false);
   static const VerificationMeta _currentBoxesMeta =
       const VerificationMeta('currentBoxes');
   @override
@@ -6009,6 +6111,7 @@ class $StocktakeItemsTable extends StocktakeItems
         dateBatch,
         initialBoxes,
         boxesPerBoard,
+        boxesPerLayer,
         currentBoxes,
         status,
         note,
@@ -6078,6 +6181,12 @@ class $StocktakeItemsTable extends StocktakeItems
           boxesPerBoard.isAcceptableOrUnknown(
               data['boxes_per_board']!, _boxesPerBoardMeta));
     }
+    if (data.containsKey('boxes_per_layer')) {
+      context.handle(
+          _boxesPerLayerMeta,
+          boxesPerLayer.isAcceptableOrUnknown(
+              data['boxes_per_layer']!, _boxesPerLayerMeta));
+    }
     if (data.containsKey('current_boxes')) {
       context.handle(
           _currentBoxesMeta,
@@ -6125,6 +6234,8 @@ class $StocktakeItemsTable extends StocktakeItems
           .read(DriftSqlType.int, data['${effectivePrefix}initial_boxes'])!,
       boxesPerBoard: attachedDatabase.typeMapping
           .read(DriftSqlType.int, data['${effectivePrefix}boxes_per_board'])!,
+      boxesPerLayer: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}boxes_per_layer']),
       currentBoxes: attachedDatabase.typeMapping
           .read(DriftSqlType.int, data['${effectivePrefix}current_boxes'])!,
       status: attachedDatabase.typeMapping
@@ -6153,6 +6264,7 @@ class StocktakeItemRecord extends DataClass
   final String dateBatch;
   final int initialBoxes;
   final int boxesPerBoard;
+  final int? boxesPerLayer;
   final int currentBoxes;
   final int status;
   final String? note;
@@ -6167,6 +6279,7 @@ class StocktakeItemRecord extends DataClass
       required this.dateBatch,
       required this.initialBoxes,
       required this.boxesPerBoard,
+      this.boxesPerLayer,
       required this.currentBoxes,
       required this.status,
       this.note,
@@ -6183,6 +6296,9 @@ class StocktakeItemRecord extends DataClass
     map['date_batch'] = Variable<String>(dateBatch);
     map['initial_boxes'] = Variable<int>(initialBoxes);
     map['boxes_per_board'] = Variable<int>(boxesPerBoard);
+    if (!nullToAbsent || boxesPerLayer != null) {
+      map['boxes_per_layer'] = Variable<int>(boxesPerLayer);
+    }
     map['current_boxes'] = Variable<int>(currentBoxes);
     map['status'] = Variable<int>(status);
     if (!nullToAbsent || note != null) {
@@ -6205,6 +6321,9 @@ class StocktakeItemRecord extends DataClass
       dateBatch: Value(dateBatch),
       initialBoxes: Value(initialBoxes),
       boxesPerBoard: Value(boxesPerBoard),
+      boxesPerLayer: boxesPerLayer == null && nullToAbsent
+          ? const Value.absent()
+          : Value(boxesPerLayer),
       currentBoxes: Value(currentBoxes),
       status: Value(status),
       note: note == null && nullToAbsent ? const Value.absent() : Value(note),
@@ -6227,6 +6346,7 @@ class StocktakeItemRecord extends DataClass
       dateBatch: serializer.fromJson<String>(json['dateBatch']),
       initialBoxes: serializer.fromJson<int>(json['initialBoxes']),
       boxesPerBoard: serializer.fromJson<int>(json['boxesPerBoard']),
+      boxesPerLayer: serializer.fromJson<int?>(json['boxesPerLayer']),
       currentBoxes: serializer.fromJson<int>(json['currentBoxes']),
       status: serializer.fromJson<int>(json['status']),
       note: serializer.fromJson<String?>(json['note']),
@@ -6246,6 +6366,7 @@ class StocktakeItemRecord extends DataClass
       'dateBatch': serializer.toJson<String>(dateBatch),
       'initialBoxes': serializer.toJson<int>(initialBoxes),
       'boxesPerBoard': serializer.toJson<int>(boxesPerBoard),
+      'boxesPerLayer': serializer.toJson<int?>(boxesPerLayer),
       'currentBoxes': serializer.toJson<int>(currentBoxes),
       'status': serializer.toJson<int>(status),
       'note': serializer.toJson<String?>(note),
@@ -6263,6 +6384,7 @@ class StocktakeItemRecord extends DataClass
           String? dateBatch,
           int? initialBoxes,
           int? boxesPerBoard,
+          Value<int?> boxesPerLayer = const Value.absent(),
           int? currentBoxes,
           int? status,
           Value<String?> note = const Value.absent(),
@@ -6277,6 +6399,8 @@ class StocktakeItemRecord extends DataClass
         dateBatch: dateBatch ?? this.dateBatch,
         initialBoxes: initialBoxes ?? this.initialBoxes,
         boxesPerBoard: boxesPerBoard ?? this.boxesPerBoard,
+        boxesPerLayer:
+            boxesPerLayer.present ? boxesPerLayer.value : this.boxesPerLayer,
         currentBoxes: currentBoxes ?? this.currentBoxes,
         status: status ?? this.status,
         note: note.present ? note.value : this.note,
@@ -6298,6 +6422,9 @@ class StocktakeItemRecord extends DataClass
       boxesPerBoard: data.boxesPerBoard.present
           ? data.boxesPerBoard.value
           : this.boxesPerBoard,
+      boxesPerLayer: data.boxesPerLayer.present
+          ? data.boxesPerLayer.value
+          : this.boxesPerLayer,
       currentBoxes: data.currentBoxes.present
           ? data.currentBoxes.value
           : this.currentBoxes,
@@ -6319,6 +6446,7 @@ class StocktakeItemRecord extends DataClass
           ..write('dateBatch: $dateBatch, ')
           ..write('initialBoxes: $initialBoxes, ')
           ..write('boxesPerBoard: $boxesPerBoard, ')
+          ..write('boxesPerLayer: $boxesPerLayer, ')
           ..write('currentBoxes: $currentBoxes, ')
           ..write('status: $status, ')
           ..write('note: $note, ')
@@ -6338,6 +6466,7 @@ class StocktakeItemRecord extends DataClass
       dateBatch,
       initialBoxes,
       boxesPerBoard,
+      boxesPerLayer,
       currentBoxes,
       status,
       note,
@@ -6355,6 +6484,7 @@ class StocktakeItemRecord extends DataClass
           other.dateBatch == this.dateBatch &&
           other.initialBoxes == this.initialBoxes &&
           other.boxesPerBoard == this.boxesPerBoard &&
+          other.boxesPerLayer == this.boxesPerLayer &&
           other.currentBoxes == this.currentBoxes &&
           other.status == this.status &&
           other.note == this.note &&
@@ -6371,6 +6501,7 @@ class StocktakeItemsCompanion extends UpdateCompanion<StocktakeItemRecord> {
   final Value<String> dateBatch;
   final Value<int> initialBoxes;
   final Value<int> boxesPerBoard;
+  final Value<int?> boxesPerLayer;
   final Value<int> currentBoxes;
   final Value<int> status;
   final Value<String?> note;
@@ -6385,6 +6516,7 @@ class StocktakeItemsCompanion extends UpdateCompanion<StocktakeItemRecord> {
     this.dateBatch = const Value.absent(),
     this.initialBoxes = const Value.absent(),
     this.boxesPerBoard = const Value.absent(),
+    this.boxesPerLayer = const Value.absent(),
     this.currentBoxes = const Value.absent(),
     this.status = const Value.absent(),
     this.note = const Value.absent(),
@@ -6400,6 +6532,7 @@ class StocktakeItemsCompanion extends UpdateCompanion<StocktakeItemRecord> {
     required String dateBatch,
     this.initialBoxes = const Value.absent(),
     this.boxesPerBoard = const Value.absent(),
+    this.boxesPerLayer = const Value.absent(),
     required int currentBoxes,
     this.status = const Value.absent(),
     this.note = const Value.absent(),
@@ -6421,6 +6554,7 @@ class StocktakeItemsCompanion extends UpdateCompanion<StocktakeItemRecord> {
     Expression<String>? dateBatch,
     Expression<int>? initialBoxes,
     Expression<int>? boxesPerBoard,
+    Expression<int>? boxesPerLayer,
     Expression<int>? currentBoxes,
     Expression<int>? status,
     Expression<String>? note,
@@ -6436,6 +6570,7 @@ class StocktakeItemsCompanion extends UpdateCompanion<StocktakeItemRecord> {
       if (dateBatch != null) 'date_batch': dateBatch,
       if (initialBoxes != null) 'initial_boxes': initialBoxes,
       if (boxesPerBoard != null) 'boxes_per_board': boxesPerBoard,
+      if (boxesPerLayer != null) 'boxes_per_layer': boxesPerLayer,
       if (currentBoxes != null) 'current_boxes': currentBoxes,
       if (status != null) 'status': status,
       if (note != null) 'note': note,
@@ -6453,6 +6588,7 @@ class StocktakeItemsCompanion extends UpdateCompanion<StocktakeItemRecord> {
       Value<String>? dateBatch,
       Value<int>? initialBoxes,
       Value<int>? boxesPerBoard,
+      Value<int?>? boxesPerLayer,
       Value<int>? currentBoxes,
       Value<int>? status,
       Value<String?>? note,
@@ -6467,6 +6603,7 @@ class StocktakeItemsCompanion extends UpdateCompanion<StocktakeItemRecord> {
       dateBatch: dateBatch ?? this.dateBatch,
       initialBoxes: initialBoxes ?? this.initialBoxes,
       boxesPerBoard: boxesPerBoard ?? this.boxesPerBoard,
+      boxesPerLayer: boxesPerLayer ?? this.boxesPerLayer,
       currentBoxes: currentBoxes ?? this.currentBoxes,
       status: status ?? this.status,
       note: note ?? this.note,
@@ -6504,6 +6641,9 @@ class StocktakeItemsCompanion extends UpdateCompanion<StocktakeItemRecord> {
     if (boxesPerBoard.present) {
       map['boxes_per_board'] = Variable<int>(boxesPerBoard.value);
     }
+    if (boxesPerLayer.present) {
+      map['boxes_per_layer'] = Variable<int>(boxesPerLayer.value);
+    }
     if (currentBoxes.present) {
       map['current_boxes'] = Variable<int>(currentBoxes.value);
     }
@@ -6531,6 +6671,7 @@ class StocktakeItemsCompanion extends UpdateCompanion<StocktakeItemRecord> {
           ..write('dateBatch: $dateBatch, ')
           ..write('initialBoxes: $initialBoxes, ')
           ..write('boxesPerBoard: $boxesPerBoard, ')
+          ..write('boxesPerLayer: $boxesPerLayer, ')
           ..write('currentBoxes: $currentBoxes, ')
           ..write('status: $status, ')
           ..write('note: $note, ')
@@ -7807,6 +7948,7 @@ typedef $$ProductsTableCreateCompanionBuilder = ProductsCompanion Function({
   required String code,
   required String name,
   required int boxesPerBoard,
+  Value<int?> boxesPerLayer,
   required int piecesPerBox,
   Value<DateTime> createdAt,
   Value<DateTime?> updatedAt,
@@ -7816,6 +7958,7 @@ typedef $$ProductsTableUpdateCompanionBuilder = ProductsCompanion Function({
   Value<String> code,
   Value<String> name,
   Value<int> boxesPerBoard,
+  Value<int?> boxesPerLayer,
   Value<int> piecesPerBox,
   Value<DateTime> createdAt,
   Value<DateTime?> updatedAt,
@@ -7828,8 +7971,7 @@ final class $$ProductsTableReferences
   static MultiTypedResultKey<$BatchesTable, List<BatchRecord>>
       _batchesRefsTable(_$AppDatabase db) =>
           MultiTypedResultKey.fromTable(db.batches,
-              aliasName:
-                  $_aliasNameGenerator(db.products.id, db.batches.productId));
+              aliasName: 'products__id__batches__product_id');
 
   $$BatchesTableProcessedTableManager get batchesRefs {
     final manager = $$BatchesTableTableManager($_db, $_db.batches)
@@ -7841,10 +7983,9 @@ final class $$ProductsTableReferences
   }
 
   static MultiTypedResultKey<$OrderItemsTable, List<OrderItem>>
-      _orderItemsRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
-          db.orderItems,
-          aliasName:
-              $_aliasNameGenerator(db.products.id, db.orderItems.productId));
+      _orderItemsRefsTable(_$AppDatabase db) =>
+          MultiTypedResultKey.fromTable(db.orderItems,
+              aliasName: 'products__id__order_items__product_id');
 
   $$OrderItemsTableProcessedTableManager get orderItemsRefs {
     final manager = $$OrderItemsTableTableManager($_db, $_db.orderItems)
@@ -7858,8 +7999,7 @@ final class $$ProductsTableReferences
   static MultiTypedResultKey<$StocktakeItemsTable, List<StocktakeItemRecord>>
       _stocktakeItemsRefsTable(_$AppDatabase db) =>
           MultiTypedResultKey.fromTable(db.stocktakeItems,
-              aliasName: $_aliasNameGenerator(
-                  db.products.id, db.stocktakeItems.productId));
+              aliasName: 'products__id__stocktake_items__product_id');
 
   $$StocktakeItemsTableProcessedTableManager get stocktakeItemsRefs {
     final manager = $$StocktakeItemsTableTableManager($_db, $_db.stocktakeItems)
@@ -7891,6 +8031,9 @@ class $$ProductsTableFilterComposer
 
   ColumnFilters<int> get boxesPerBoard => $composableBuilder(
       column: $table.boxesPerBoard, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get boxesPerLayer => $composableBuilder(
+      column: $table.boxesPerLayer, builder: (column) => ColumnFilters(column));
 
   ColumnFilters<int> get piecesPerBox => $composableBuilder(
       column: $table.piecesPerBox, builder: (column) => ColumnFilters(column));
@@ -7987,6 +8130,10 @@ class $$ProductsTableOrderingComposer
       column: $table.boxesPerBoard,
       builder: (column) => ColumnOrderings(column));
 
+  ColumnOrderings<int> get boxesPerLayer => $composableBuilder(
+      column: $table.boxesPerLayer,
+      builder: (column) => ColumnOrderings(column));
+
   ColumnOrderings<int> get piecesPerBox => $composableBuilder(
       column: $table.piecesPerBox,
       builder: (column) => ColumnOrderings(column));
@@ -8018,6 +8165,9 @@ class $$ProductsTableAnnotationComposer
 
   GeneratedColumn<int> get boxesPerBoard => $composableBuilder(
       column: $table.boxesPerBoard, builder: (column) => column);
+
+  GeneratedColumn<int> get boxesPerLayer => $composableBuilder(
+      column: $table.boxesPerLayer, builder: (column) => column);
 
   GeneratedColumn<int> get piecesPerBox => $composableBuilder(
       column: $table.piecesPerBox, builder: (column) => column);
@@ -8120,6 +8270,7 @@ class $$ProductsTableTableManager extends RootTableManager<
             Value<String> code = const Value.absent(),
             Value<String> name = const Value.absent(),
             Value<int> boxesPerBoard = const Value.absent(),
+            Value<int?> boxesPerLayer = const Value.absent(),
             Value<int> piecesPerBox = const Value.absent(),
             Value<DateTime> createdAt = const Value.absent(),
             Value<DateTime?> updatedAt = const Value.absent(),
@@ -8129,6 +8280,7 @@ class $$ProductsTableTableManager extends RootTableManager<
             code: code,
             name: name,
             boxesPerBoard: boxesPerBoard,
+            boxesPerLayer: boxesPerLayer,
             piecesPerBox: piecesPerBox,
             createdAt: createdAt,
             updatedAt: updatedAt,
@@ -8138,6 +8290,7 @@ class $$ProductsTableTableManager extends RootTableManager<
             required String code,
             required String name,
             required int boxesPerBoard,
+            Value<int?> boxesPerLayer = const Value.absent(),
             required int piecesPerBox,
             Value<DateTime> createdAt = const Value.absent(),
             Value<DateTime?> updatedAt = const Value.absent(),
@@ -8147,6 +8300,7 @@ class $$ProductsTableTableManager extends RootTableManager<
             code: code,
             name: name,
             boxesPerBoard: boxesPerBoard,
+            boxesPerLayer: boxesPerLayer,
             piecesPerBox: piecesPerBox,
             createdAt: createdAt,
             updatedAt: updatedAt,
@@ -8237,6 +8391,7 @@ typedef $$BatchesTableCreateCompanionBuilder = BatchesCompanion Function({
   required int initialBoxes,
   Value<int> frozenBoxes,
   required int boxesPerBoard,
+  Value<int?> boxesPerLayer,
   Value<String?> stackingPattern,
   Value<String?> location,
   Value<String> locationImages,
@@ -8255,6 +8410,7 @@ typedef $$BatchesTableUpdateCompanionBuilder = BatchesCompanion Function({
   Value<int> initialBoxes,
   Value<int> frozenBoxes,
   Value<int> boxesPerBoard,
+  Value<int?> boxesPerLayer,
   Value<String?> stackingPattern,
   Value<String?> location,
   Value<String> locationImages,
@@ -8269,8 +8425,8 @@ final class $$BatchesTableReferences
     extends BaseReferences<_$AppDatabase, $BatchesTable, BatchRecord> {
   $$BatchesTableReferences(super.$_db, super.$_table, super.$_typedResult);
 
-  static $ProductsTable _productIdTable(_$AppDatabase db) => db.products
-      .createAlias($_aliasNameGenerator(db.batches.productId, db.products.id));
+  static $ProductsTable _productIdTable(_$AppDatabase db) =>
+      db.products.createAlias('batches__product_id__products__id');
 
   $$ProductsTableProcessedTableManager get productId {
     final $_column = $_itemColumn<int>('product_id')!;
@@ -8286,8 +8442,7 @@ final class $$BatchesTableReferences
   static MultiTypedResultKey<$OrderItemsTable, List<OrderItem>>
       _orderItemsRefsTable(_$AppDatabase db) =>
           MultiTypedResultKey.fromTable(db.orderItems,
-              aliasName:
-                  $_aliasNameGenerator(db.batches.id, db.orderItems.batchId));
+              aliasName: 'batches__id__order_items__batch_id');
 
   $$OrderItemsTableProcessedTableManager get orderItemsRefs {
     final manager = $$OrderItemsTableTableManager($_db, $_db.orderItems)
@@ -8301,8 +8456,7 @@ final class $$BatchesTableReferences
   static MultiTypedResultKey<$StockMovementsTable, List<StockMovement>>
       _stockMovementsRefsTable(_$AppDatabase db) =>
           MultiTypedResultKey.fromTable(db.stockMovements,
-              aliasName: $_aliasNameGenerator(
-                  db.batches.id, db.stockMovements.batchId));
+              aliasName: 'batches__id__stock_movements__batch_id');
 
   $$StockMovementsTableProcessedTableManager get stockMovementsRefs {
     final manager = $$StockMovementsTableTableManager($_db, $_db.stockMovements)
@@ -8316,8 +8470,7 @@ final class $$BatchesTableReferences
   static MultiTypedResultKey<$StocktakeItemsTable, List<StocktakeItemRecord>>
       _stocktakeItemsRefsTable(_$AppDatabase db) =>
           MultiTypedResultKey.fromTable(db.stocktakeItems,
-              aliasName: $_aliasNameGenerator(
-                  db.batches.id, db.stocktakeItems.batchId));
+              aliasName: 'batches__id__stocktake_items__batch_id');
 
   $$StocktakeItemsTableProcessedTableManager get stocktakeItemsRefs {
     final manager = $$StocktakeItemsTableTableManager($_db, $_db.stocktakeItems)
@@ -8358,6 +8511,9 @@ class $$BatchesTableFilterComposer
 
   ColumnFilters<int> get boxesPerBoard => $composableBuilder(
       column: $table.boxesPerBoard, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get boxesPerLayer => $composableBuilder(
+      column: $table.boxesPerLayer, builder: (column) => ColumnFilters(column));
 
   ColumnFilters<String> get stackingPattern => $composableBuilder(
       column: $table.stackingPattern,
@@ -8501,6 +8657,10 @@ class $$BatchesTableOrderingComposer
       column: $table.boxesPerBoard,
       builder: (column) => ColumnOrderings(column));
 
+  ColumnOrderings<int> get boxesPerLayer => $composableBuilder(
+      column: $table.boxesPerLayer,
+      builder: (column) => ColumnOrderings(column));
+
   ColumnOrderings<String> get stackingPattern => $composableBuilder(
       column: $table.stackingPattern,
       builder: (column) => ColumnOrderings(column));
@@ -8577,6 +8737,9 @@ class $$BatchesTableAnnotationComposer
 
   GeneratedColumn<int> get boxesPerBoard => $composableBuilder(
       column: $table.boxesPerBoard, builder: (column) => column);
+
+  GeneratedColumn<int> get boxesPerLayer => $composableBuilder(
+      column: $table.boxesPerLayer, builder: (column) => column);
 
   GeneratedColumn<String> get stackingPattern => $composableBuilder(
       column: $table.stackingPattern, builder: (column) => column);
@@ -8721,6 +8884,7 @@ class $$BatchesTableTableManager extends RootTableManager<
             Value<int> initialBoxes = const Value.absent(),
             Value<int> frozenBoxes = const Value.absent(),
             Value<int> boxesPerBoard = const Value.absent(),
+            Value<int?> boxesPerLayer = const Value.absent(),
             Value<String?> stackingPattern = const Value.absent(),
             Value<String?> location = const Value.absent(),
             Value<String> locationImages = const Value.absent(),
@@ -8739,6 +8903,7 @@ class $$BatchesTableTableManager extends RootTableManager<
             initialBoxes: initialBoxes,
             frozenBoxes: frozenBoxes,
             boxesPerBoard: boxesPerBoard,
+            boxesPerLayer: boxesPerLayer,
             stackingPattern: stackingPattern,
             location: location,
             locationImages: locationImages,
@@ -8757,6 +8922,7 @@ class $$BatchesTableTableManager extends RootTableManager<
             required int initialBoxes,
             Value<int> frozenBoxes = const Value.absent(),
             required int boxesPerBoard,
+            Value<int?> boxesPerLayer = const Value.absent(),
             Value<String?> stackingPattern = const Value.absent(),
             Value<String?> location = const Value.absent(),
             Value<String> locationImages = const Value.absent(),
@@ -8775,6 +8941,7 @@ class $$BatchesTableTableManager extends RootTableManager<
             initialBoxes: initialBoxes,
             frozenBoxes: frozenBoxes,
             boxesPerBoard: boxesPerBoard,
+            boxesPerLayer: boxesPerLayer,
             stackingPattern: stackingPattern,
             location: location,
             locationImages: locationImages,
@@ -8919,9 +9086,9 @@ final class $$OrdersTableReferences
   $$OrdersTableReferences(super.$_db, super.$_table, super.$_typedResult);
 
   static MultiTypedResultKey<$OrderItemsTable, List<OrderItem>>
-      _orderItemsRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
-          db.orderItems,
-          aliasName: $_aliasNameGenerator(db.orders.id, db.orderItems.orderId));
+      _orderItemsRefsTable(_$AppDatabase db) =>
+          MultiTypedResultKey.fromTable(db.orderItems,
+              aliasName: 'orders__id__order_items__order_id');
 
   $$OrderItemsTableProcessedTableManager get orderItemsRefs {
     final manager = $$OrderItemsTableTableManager($_db, $_db.orderItems)
@@ -8935,8 +9102,7 @@ final class $$OrdersTableReferences
   static MultiTypedResultKey<$StockMovementsTable, List<StockMovement>>
       _stockMovementsRefsTable(_$AppDatabase db) =>
           MultiTypedResultKey.fromTable(db.stockMovements,
-              aliasName: $_aliasNameGenerator(
-                  db.orders.id, db.stockMovements.orderId));
+              aliasName: 'orders__id__stock_movements__order_id');
 
   $$StockMovementsTableProcessedTableManager get stockMovementsRefs {
     final manager = $$StockMovementsTableTableManager($_db, $_db.stockMovements)
@@ -9313,8 +9479,8 @@ final class $$OrderItemsTableReferences
     extends BaseReferences<_$AppDatabase, $OrderItemsTable, OrderItem> {
   $$OrderItemsTableReferences(super.$_db, super.$_table, super.$_typedResult);
 
-  static $OrdersTable _orderIdTable(_$AppDatabase db) => db.orders
-      .createAlias($_aliasNameGenerator(db.orderItems.orderId, db.orders.id));
+  static $OrdersTable _orderIdTable(_$AppDatabase db) =>
+      db.orders.createAlias('order_items__order_id__orders__id');
 
   $$OrdersTableProcessedTableManager get orderId {
     final $_column = $_itemColumn<int>('order_id')!;
@@ -9328,8 +9494,7 @@ final class $$OrderItemsTableReferences
   }
 
   static $ProductsTable _productIdTable(_$AppDatabase db) =>
-      db.products.createAlias(
-          $_aliasNameGenerator(db.orderItems.productId, db.products.id));
+      db.products.createAlias('order_items__product_id__products__id');
 
   $$ProductsTableProcessedTableManager get productId {
     final $_column = $_itemColumn<int>('product_id')!;
@@ -9342,8 +9507,8 @@ final class $$OrderItemsTableReferences
         manager.$state.copyWith(prefetchedData: [item]));
   }
 
-  static $BatchesTable _batchIdTable(_$AppDatabase db) => db.batches
-      .createAlias($_aliasNameGenerator(db.orderItems.batchId, db.batches.id));
+  static $BatchesTable _batchIdTable(_$AppDatabase db) =>
+      db.batches.createAlias('order_items__batch_id__batches__id');
 
   $$BatchesTableProcessedTableManager get batchId {
     final $_column = $_itemColumn<int>('batch_id')!;
@@ -9808,8 +9973,7 @@ final class $$StockMovementsTableReferences
       super.$_db, super.$_table, super.$_typedResult);
 
   static $BatchesTable _batchIdTable(_$AppDatabase db) =>
-      db.batches.createAlias(
-          $_aliasNameGenerator(db.stockMovements.batchId, db.batches.id));
+      db.batches.createAlias('stock_movements__batch_id__batches__id');
 
   $$BatchesTableProcessedTableManager get batchId {
     final $_column = $_itemColumn<int>('batch_id')!;
@@ -9822,8 +9986,8 @@ final class $$StockMovementsTableReferences
         manager.$state.copyWith(prefetchedData: [item]));
   }
 
-  static $OrdersTable _orderIdTable(_$AppDatabase db) => db.orders.createAlias(
-      $_aliasNameGenerator(db.stockMovements.orderId, db.orders.id));
+  static $OrdersTable _orderIdTable(_$AppDatabase db) =>
+      db.orders.createAlias('stock_movements__order_id__orders__id');
 
   $$OrdersTableProcessedTableManager? get orderId {
     final $_column = $_itemColumn<int>('order_id');
@@ -11510,8 +11674,7 @@ final class $$StocktakeSessionsTableReferences extends BaseReferences<
   static MultiTypedResultKey<$StocktakeItemsTable, List<StocktakeItemRecord>>
       _stocktakeItemsRefsTable(_$AppDatabase db) =>
           MultiTypedResultKey.fromTable(db.stocktakeItems,
-              aliasName: $_aliasNameGenerator(
-                  db.stocktakeSessions.id, db.stocktakeItems.sessionId));
+              aliasName: 'stocktake_sessions__id__stocktake_items__session_id');
 
   $$StocktakeItemsTableProcessedTableManager get stocktakeItemsRefs {
     final manager = $$StocktakeItemsTableTableManager($_db, $_db.stocktakeItems)
@@ -11763,6 +11926,7 @@ typedef $$StocktakeItemsTableCreateCompanionBuilder = StocktakeItemsCompanion
   required String dateBatch,
   Value<int> initialBoxes,
   Value<int> boxesPerBoard,
+  Value<int?> boxesPerLayer,
   required int currentBoxes,
   Value<int> status,
   Value<String?> note,
@@ -11779,6 +11943,7 @@ typedef $$StocktakeItemsTableUpdateCompanionBuilder = StocktakeItemsCompanion
   Value<String> dateBatch,
   Value<int> initialBoxes,
   Value<int> boxesPerBoard,
+  Value<int?> boxesPerLayer,
   Value<int> currentBoxes,
   Value<int> status,
   Value<String?> note,
@@ -11791,8 +11956,8 @@ final class $$StocktakeItemsTableReferences extends BaseReferences<
       super.$_db, super.$_table, super.$_typedResult);
 
   static $StocktakeSessionsTable _sessionIdTable(_$AppDatabase db) =>
-      db.stocktakeSessions.createAlias($_aliasNameGenerator(
-          db.stocktakeItems.sessionId, db.stocktakeSessions.id));
+      db.stocktakeSessions
+          .createAlias('stocktake_items__session_id__stocktake_sessions__id');
 
   $$StocktakeSessionsTableProcessedTableManager get sessionId {
     final $_column = $_itemColumn<int>('session_id')!;
@@ -11807,8 +11972,7 @@ final class $$StocktakeItemsTableReferences extends BaseReferences<
   }
 
   static $ProductsTable _productIdTable(_$AppDatabase db) =>
-      db.products.createAlias(
-          $_aliasNameGenerator(db.stocktakeItems.productId, db.products.id));
+      db.products.createAlias('stocktake_items__product_id__products__id');
 
   $$ProductsTableProcessedTableManager get productId {
     final $_column = $_itemColumn<int>('product_id')!;
@@ -11822,8 +11986,7 @@ final class $$StocktakeItemsTableReferences extends BaseReferences<
   }
 
   static $BatchesTable _batchIdTable(_$AppDatabase db) =>
-      db.batches.createAlias(
-          $_aliasNameGenerator(db.stocktakeItems.batchId, db.batches.id));
+      db.batches.createAlias('stocktake_items__batch_id__batches__id');
 
   $$BatchesTableProcessedTableManager get batchId {
     final $_column = $_itemColumn<int>('batch_id')!;
@@ -11863,6 +12026,9 @@ class $$StocktakeItemsTableFilterComposer
 
   ColumnFilters<int> get boxesPerBoard => $composableBuilder(
       column: $table.boxesPerBoard, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get boxesPerLayer => $composableBuilder(
+      column: $table.boxesPerLayer, builder: (column) => ColumnFilters(column));
 
   ColumnFilters<int> get currentBoxes => $composableBuilder(
       column: $table.currentBoxes, builder: (column) => ColumnFilters(column));
@@ -11966,6 +12132,10 @@ class $$StocktakeItemsTableOrderingComposer
       column: $table.boxesPerBoard,
       builder: (column) => ColumnOrderings(column));
 
+  ColumnOrderings<int> get boxesPerLayer => $composableBuilder(
+      column: $table.boxesPerLayer,
+      builder: (column) => ColumnOrderings(column));
+
   ColumnOrderings<int> get currentBoxes => $composableBuilder(
       column: $table.currentBoxes,
       builder: (column) => ColumnOrderings(column));
@@ -12066,6 +12236,9 @@ class $$StocktakeItemsTableAnnotationComposer
 
   GeneratedColumn<int> get boxesPerBoard => $composableBuilder(
       column: $table.boxesPerBoard, builder: (column) => column);
+
+  GeneratedColumn<int> get boxesPerLayer => $composableBuilder(
+      column: $table.boxesPerLayer, builder: (column) => column);
 
   GeneratedColumn<int> get currentBoxes => $composableBuilder(
       column: $table.currentBoxes, builder: (column) => column);
@@ -12174,6 +12347,7 @@ class $$StocktakeItemsTableTableManager extends RootTableManager<
             Value<String> dateBatch = const Value.absent(),
             Value<int> initialBoxes = const Value.absent(),
             Value<int> boxesPerBoard = const Value.absent(),
+            Value<int?> boxesPerLayer = const Value.absent(),
             Value<int> currentBoxes = const Value.absent(),
             Value<int> status = const Value.absent(),
             Value<String?> note = const Value.absent(),
@@ -12189,6 +12363,7 @@ class $$StocktakeItemsTableTableManager extends RootTableManager<
             dateBatch: dateBatch,
             initialBoxes: initialBoxes,
             boxesPerBoard: boxesPerBoard,
+            boxesPerLayer: boxesPerLayer,
             currentBoxes: currentBoxes,
             status: status,
             note: note,
@@ -12204,6 +12379,7 @@ class $$StocktakeItemsTableTableManager extends RootTableManager<
             required String dateBatch,
             Value<int> initialBoxes = const Value.absent(),
             Value<int> boxesPerBoard = const Value.absent(),
+            Value<int?> boxesPerLayer = const Value.absent(),
             required int currentBoxes,
             Value<int> status = const Value.absent(),
             Value<String?> note = const Value.absent(),
@@ -12219,6 +12395,7 @@ class $$StocktakeItemsTableTableManager extends RootTableManager<
             dateBatch: dateBatch,
             initialBoxes: initialBoxes,
             boxesPerBoard: boxesPerBoard,
+            boxesPerLayer: boxesPerLayer,
             currentBoxes: currentBoxes,
             status: status,
             note: note,
@@ -12461,8 +12638,8 @@ final class $$DeliveryPlanRecordsTableReferences extends BaseReferences<
   static MultiTypedResultKey<$DeliveryPlanItemsTable, List<DeliveryPlanItem>>
       _deliveryPlanItemsRefsTable(_$AppDatabase db) =>
           MultiTypedResultKey.fromTable(db.deliveryPlanItems,
-              aliasName: $_aliasNameGenerator(
-                  db.deliveryPlanRecords.id, db.deliveryPlanItems.recordId));
+              aliasName:
+                  'delivery_plan_records__id__delivery_plan_items__record_id');
 
   $$DeliveryPlanItemsTableProcessedTableManager get deliveryPlanItemsRefs {
     final manager =
@@ -12761,9 +12938,9 @@ final class $$DeliveryPlanItemsTableReferences extends BaseReferences<
   $$DeliveryPlanItemsTableReferences(
       super.$_db, super.$_table, super.$_typedResult);
 
-  static $DeliveryPlanRecordsTable _recordIdTable(_$AppDatabase db) =>
-      db.deliveryPlanRecords.createAlias($_aliasNameGenerator(
-          db.deliveryPlanItems.recordId, db.deliveryPlanRecords.id));
+  static $DeliveryPlanRecordsTable _recordIdTable(_$AppDatabase db) => db
+      .deliveryPlanRecords
+      .createAlias('delivery_plan_items__record_id__delivery_plan_records__id');
 
   $$DeliveryPlanRecordsTableProcessedTableManager get recordId {
     final $_column = $_itemColumn<int>('record_id')!;

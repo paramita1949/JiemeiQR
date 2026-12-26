@@ -1142,8 +1142,9 @@ class _InventoryRowCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final boardText = BoardCalculator.format(
-      boxes: row.availableBoxes,
+      boxes: row.currentBoxes,
       boxesPerBoard: row.batch.boxesPerBoard,
+      boxesPerLayer: row.batch.boxesPerLayer ?? row.product.boxesPerLayer,
     );
     final lowStockThreshold = row.batch.boxesPerBoard * 10;
     final isLowStock =
@@ -1255,7 +1256,7 @@ class _InventoryRowCard extends StatelessWidget {
                   textColor: const Color(0xFF92400E),
                   backgroundColor: const Color(0xFFFFF7ED),
                 ),
-              _MetricChip(text: boardText),
+              _MetricChip(text: '现存点数 $boardText'),
               _MetricChip(
                 text:
                     '${row.batch.boxesPerBoard}箱/板 · ${row.product.piecesPerBox}件/箱',

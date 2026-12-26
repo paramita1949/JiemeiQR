@@ -46,6 +46,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Issuer tests failed' }
       - name: Static analysis
         run: flutter analyze
+      - name: Layer quantity regressions
+        run: >-
+          flutter test --dart-define=JIEMEI_BACKUP_DISTRIBUTION_KEY=00000000000000000000000000000001
+          test/layer_quantity_test.dart test/layer_business_test.dart test/layer_ui_test.dart test/layer_picking_test.dart
+          test/inbound_date_schema_test.dart test/location_photos_contract_test.dart
       - name: Windows core tests
         run: >-
           flutter test test/desktop_separation_contract_test.dart test/desktop_order_query_test.dart

@@ -678,31 +678,32 @@ class _OrderEditScreenState extends State<OrderEditScreen> {
                           ),
                         ),
                         if (!isWindowsDesktop) const SizedBox(width: 10),
-                        if (!isWindowsDesktop) Expanded(
-                          child: FilledButton.icon(
-                            style: FilledButton.styleFrom(
-                              minimumSize: const Size(0, 46),
-                              elevation: 0,
-                              backgroundColor: const Color(0xFF2860E5),
-                              foregroundColor: Colors.white,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(18),
+                        if (!isWindowsDesktop)
+                          Expanded(
+                            child: FilledButton.icon(
+                              style: FilledButton.styleFrom(
+                                minimumSize: const Size(0, 46),
+                                elevation: 0,
+                                backgroundColor: const Color(0xFF2860E5),
+                                foregroundColor: Colors.white,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(18),
+                                ),
                               ),
-                            ),
-                            onPressed: () => Navigator.of(context).pop(
-                              _OcrCapturePlan(
-                                source: ImageSource.camera,
-                                provider: provider,
-                                geminiModel: geminiModel,
-                                modelscopeModel: modelscopeModel,
-                                paddleOcrModel: paddleOcrModel,
-                                promptPreset: promptPreset,
+                              onPressed: () => Navigator.of(context).pop(
+                                _OcrCapturePlan(
+                                  source: ImageSource.camera,
+                                  provider: provider,
+                                  geminiModel: geminiModel,
+                                  modelscopeModel: modelscopeModel,
+                                  paddleOcrModel: paddleOcrModel,
+                                  promptPreset: promptPreset,
+                                ),
                               ),
+                              icon: const Icon(Icons.photo_camera_outlined),
+                              label: const Text('拍照识别'),
                             ),
-                            icon: const Icon(Icons.photo_camera_outlined),
-                            label: const Text('拍照识别'),
                           ),
-                        ),
                       ],
                     ),
                   ],
@@ -1231,6 +1232,7 @@ class _OrderEditScreenState extends State<OrderEditScreen> {
     return BoardCalculator.format(
       boxes: boxes,
       boxesPerBoard: batch.batch.boxesPerBoard,
+      boxesPerLayer: batch.batch.boxesPerLayer,
     );
   }
 

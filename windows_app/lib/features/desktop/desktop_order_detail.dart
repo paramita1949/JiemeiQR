@@ -1,3 +1,4 @@
+import 'package:qrscan_windows/shared/utils/board_calculator.dart';
 import 'package:qrscan_windows/shared/widgets/batch_identity.dart';
 import 'dart:math' as math;
 import 'package:qrscan_windows/data/location_photos.dart';
@@ -754,6 +755,13 @@ class _DesktopOrderDetailState extends State<DesktopOrderDetail> {
                         label: const Text('库存详情')),
                   _stockRow('总数', r.totalPieces.toString()),
                   _stockRow('实物箱数', r.currentBoxes.toString()),
+                  _stockRow(
+                      '库存点数',
+                      BoardCalculator.format(
+                          boxes: r.currentBoxes,
+                          boxesPerBoard: r.batch.boxesPerBoard,
+                          boxesPerLayer: r.batch.boxesPerLayer ??
+                              r.product.boxesPerLayer)),
                   _stockRow('占用 / 冻结', '${r.reservedBoxes} / ${r.frozenBoxes}'),
                   _stockRow('可用箱数', r.availableBoxes.toString()),
                   _stockRow('库位', r.batch.location ?? '未填写'),

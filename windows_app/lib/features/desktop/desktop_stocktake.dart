@@ -1,3 +1,4 @@
+import 'package:qrscan_windows/shared/utils/board_calculator.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:qrscan_windows/data/app_database.dart';
@@ -436,6 +437,10 @@ class _StocktakeItemEditorState extends State<_StocktakeItemEditor> {
                     Text(
                         '账面 ${widget.item.currentBoxes} 箱 · 已统计 $count 箱 · 差额 ${count - widget.item.currentBoxes} 箱',
                         key: const ValueKey('stocktake-count')),
+                    Text(
+                        '账面点数：${BoardCalculator.format(boxes: widget.item.currentBoxes, boxesPerBoard: widget.item.boxesPerBoard, boxesPerLayer: widget.item.boxesPerLayer)}'),
+                    Text(
+                        '已统计：${BoardCalculator.format(boxes: count, boxesPerBoard: widget.item.boxesPerBoard, boxesPerLayer: widget.item.boxesPerLayer)}'),
                     const SizedBox(height: 12),
                     SegmentedButton<int>(
                         segments: const [

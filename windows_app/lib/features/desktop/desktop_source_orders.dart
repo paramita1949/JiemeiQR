@@ -86,11 +86,13 @@ class DesktopSourceOrdersDialog extends StatelessWidget {
                             DesktopBoxQuantity(
                                 boxes: row.boxes,
                                 boxesPerBoard: row.boxesPerBoard,
+                                boxesPerLayer: row.boxesPerLayer,
                                 pieces: row.pieces),
                             DesktopStockRemainder(
                                 actual: row.actualInventoryBoxes,
                                 reserved: row.availableAfterReserveBoxes,
-                                boxesPerBoard: row.boxesPerBoard),
+                                boxesPerBoard: row.boxesPerBoard,
+                                boxesPerLayer: row.boxesPerLayer),
                             if (onOpenBatch != null)
                               TextButton.icon(
                                   onPressed: onOpenBatch,
@@ -163,7 +165,8 @@ class DesktopSourceOrdersDialog extends StatelessWidget {
                                                 key: ValueKey(
                                                     'desktop-source-quantity-${l.orderId}'),
                                                 boxes: l.totalBoxes,
-                                                boxesPerBoard: l.boxesPerBoard),
+                                                boxesPerBoard: l.boxesPerBoard,
+                                                boxesPerLayer: l.boxesPerLayer),
                                             onTap: () => onOpenOrder != null
                                                 ? onOpenOrder!(l.orderId)
                                                 : Navigator.pop(

@@ -1,3 +1,4 @@
+import 'package:qrscan_windows/shared/utils/board_calculator.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'desktop_preferences.dart';
@@ -282,7 +283,13 @@ class _DesktopInventoryState extends State<DesktopInventory> {
           columns.map(_label).toList(),
           rows
               .map((r) => columns
-                  .map((c) => c.number ? _value(r, c) ?? '' : _display(r, c))
+                  .map((c) => c.number &&
+                          !(c == _InventoryColumn.loose &&
+                              (r.batch.boxesPerLayer ??
+                                      r.product.boxesPerLayer) !=
+                                  null)
+                      ? _value(r, c) ?? ''
+                      : _display(r, c))
                   .toList())
               .toList(),
           columnWidths: columns
@@ -428,7 +435,11 @@ class _DesktopInventoryState extends State<DesktopInventory> {
       return value == null ? '—' : '$value版';
     }
     if (column == _InventoryColumn.loose) {
-      return value == null ? '—' : '$value箱';
+      return value == null
+          ? '—'
+          : BoardCalculator.formatLoose(
+              boxes: value as int,
+              boxesPerLayer: r.batch.boxesPerLayer ?? r.product.boxesPerLayer);
     }
     return value == null || value == '' ? '—' : value.toString();
   }

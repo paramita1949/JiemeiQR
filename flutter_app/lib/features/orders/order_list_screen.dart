@@ -2260,6 +2260,7 @@ class _RestockAggregateCard extends StatelessWidget {
                               text: BoardCalculator.format(
                                 boxes: row.totalBoxes,
                                 boxesPerBoard: row.boxesPerBoard,
+                                boxesPerLayer: row.boxesPerLayer,
                               ),
                               style: TextStyle(color: restockColor),
                             ),
@@ -2305,7 +2306,7 @@ class _RestockWaybillSheet extends StatelessWidget {
     );
     final location = aggregate.location?.trim();
     final summaryText =
-        '合计 ${aggregate.totalBoxes}箱 · ${BoardCalculator.format(boxes: aggregate.totalBoxes, boxesPerBoard: aggregate.boxesPerBoard)}'
+        '合计 ${aggregate.totalBoxes}箱 · ${BoardCalculator.format(boxes: aggregate.totalBoxes, boxesPerBoard: aggregate.boxesPerBoard, boxesPerLayer: aggregate.boxesPerLayer)}'
         '${location == null || location.isEmpty ? '' : ' · 库位 $location'}';
     return Container(
       key: const Key('restockWaybillSheet'),
@@ -2431,7 +2432,7 @@ class _RestockWaybillSheet extends StatelessWidget {
                                     ),
                                     const SizedBox(height: 6),
                                     Text(
-                                      '${line.totalBoxes}箱 · ${BoardCalculator.format(boxes: line.totalBoxes, boxesPerBoard: line.boxesPerBoard)}',
+                                      '${line.totalBoxes}箱 · ${BoardCalculator.format(boxes: line.totalBoxes, boxesPerBoard: line.boxesPerBoard, boxesPerLayer: line.boxesPerLayer)}',
                                       style: const TextStyle(
                                         color: Color(0xFF1D4ED8),
                                         fontSize: 12,
@@ -2484,10 +2485,12 @@ class _RestockRemainText extends StatelessWidget {
     final reservedRemainText = BoardCalculator.format(
       boxes: aggregate.availableAfterReserveBoxes,
       boxesPerBoard: aggregate.boxesPerBoard,
+      boxesPerLayer: aggregate.boxesPerLayer,
     );
     final actualRemainText = BoardCalculator.format(
       boxes: aggregate.actualInventoryBoxes,
       boxesPerBoard: aggregate.boxesPerBoard,
+      boxesPerLayer: aggregate.boxesPerLayer,
     );
     final lowThresholdBoxes = aggregate.boxesPerBoard * 10;
     final isLow = aggregate.availableAfterReserveBoxes < lowThresholdBoxes;

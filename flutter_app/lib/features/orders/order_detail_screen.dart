@@ -1021,10 +1021,12 @@ class _LineCard extends StatelessWidget {
     final boardText = BoardCalculator.format(
       boxes: line.item.boxes,
       boxesPerBoard: line.batch.boxesPerBoard,
+      boxesPerLayer: line.batch.boxesPerLayer ?? line.product.boxesPerLayer,
     );
     final remainText = BoardCalculator.format(
       boxes: line.availableAfterReserveBoxes,
       boxesPerBoard: line.batch.boxesPerBoard,
+      boxesPerLayer: line.batch.boxesPerLayer ?? line.product.boxesPerLayer,
     );
     final lowStockThresholdBoxes = line.batch.boxesPerBoard * 10;
     final isLowStock = line.availableAfterReserveBoxes < lowStockThresholdBoxes;
@@ -1114,9 +1116,8 @@ class _LineCard extends StatelessWidget {
             spacing: 8,
             runSpacing: 8,
             children: [
-              _MetricChip(text: '${line.item.boxes}箱'),
               _MetricChip(
-                text: boardText,
+                text: '${line.item.boxes}箱＝$boardText',
                 textColor: const Color(0xFFDC2626),
                 backgroundColor: const Color(0xFFFEE2E2),
               ),
