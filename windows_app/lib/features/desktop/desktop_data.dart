@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:qrscan_windows/data/daos/order_dao.dart';
 import 'package:drift/drift.dart';
 import 'package:flutter/material.dart' show DateTimeRange;
@@ -76,6 +78,16 @@ class DesktopChartPoint {
   final int outbound;
 }
 
+class DesktopPickingSource {
+  const DesktopPickingSource(this.orderId, this.waybill, this.merchant,
+      this.date, this.status, this.scannerGun, this.boxes);
+  final int orderId, boxes;
+  final String waybill, merchant;
+  final DateTime date;
+  final OrderStatus status;
+  final String? scannerGun;
+}
+
 class DesktopPickingRow {
   const DesktopPickingRow(
       {required this.productCode,
@@ -86,6 +98,7 @@ class DesktopPickingRow {
       required this.boxes,
       required this.pieces,
       required this.orderIds,
+      this.sources = const [],
       this.location,
       this.boxesPerBoard = 1,
       this.boxesPerLayer,
@@ -103,6 +116,7 @@ class DesktopPickingRow {
   final int? boxesPerLayer;
   final String? location;
   final List<int> orderIds;
+  final List<DesktopPickingSource> sources;
   final List<String> batchCodeVariants, merchantNames;
   String get key => '$productCode|$actualBatch|$dateBatch';
 }
@@ -117,6 +131,10 @@ class DesktopOrderRow {
       required this.urgent,
       required this.boxes,
       required this.lines,
+      this.pickedLines = 0,
+      this.batchCount = 0,
+      this.scannerGun,
+      this.requiresTs = false,
       DateTime? createdAt})
       : createdAt = createdAt ?? date;
   final int id;
@@ -126,7 +144,9 @@ class DesktopOrderRow {
   final OrderStatus status;
   final bool urgent;
   final int boxes;
-  final int lines;
+  final int lines, pickedLines, batchCount;
+  final String? scannerGun;
+  final bool requiresTs;
 }
 
 /// Read-only queries. The shell never owns, closes, or replaces this database.
@@ -393,11 +413,19 @@ class DesktopData {
     }
     return database
         .customSelect(
-            '''SELECT p.code,MAX(p.name) AS name,MIN(b.id) AS batch_id,b.actual_batch,b.date_batch,
-      SUM(i.boxes) AS boxes,SUM(i.boxes*i.pieces_per_box) AS pieces,GROUP_CONCAT(DISTINCT o.id) AS order_ids,
-      GROUP_CONCAT(DISTINCT o.merchant_name) AS merchants
-      FROM orders o JOIN order_items i ON i.order_id=o.id JOIN products p ON p.id=i.product_id JOIN batches b ON b.id=i.batch_id
-      WHERE ${conditions.join(' AND ')} GROUP BY p.code,b.actual_batch,b.date_batch ORDER BY p.code,b.date_batch,b.actual_batch''',
+            '''WITH sources AS (
+        SELECT p.code,MAX(p.name) AS name,MIN(b.id) AS batch_id,b.actual_batch,b.date_batch,
+          o.id AS order_id,o.waybill_no,o.merchant_name,o.order_date,o.status,o.scanner_gun,
+          SUM(i.boxes) AS boxes,SUM(i.boxes*i.pieces_per_box) AS pieces
+        FROM orders o JOIN order_items i ON i.order_id=o.id
+        JOIN products p ON p.id=i.product_id JOIN batches b ON b.id=i.batch_id
+        WHERE ${conditions.join(' AND ')}
+        GROUP BY p.code,b.actual_batch,b.date_batch,o.id
+      )
+      SELECT code,MAX(name) AS name,MIN(batch_id) AS batch_id,actual_batch,date_batch,
+        SUM(boxes) AS boxes,SUM(pieces) AS pieces,
+        json_group_array(json_array(order_id,waybill_no,merchant_name,order_date,status,scanner_gun,boxes)) AS sources
+      FROM sources GROUP BY code,actual_batch,date_batch ORDER BY code,date_batch,actual_batch''',
             variables: variables,
             readsFrom: {
               database.orders,
@@ -424,6 +452,23 @@ class DesktopData {
           r.read<String>('actual_batch'),
           r.read<String>('date_batch')
         )];
+        final sources = (jsonDecode(r.read<String>('sources')) as List)
+            .cast<List<dynamic>>()
+            .map((v) => DesktopPickingSource(
+                v[0] as int,
+                v[1] as String,
+                v[2] as String,
+                DateTime.fromMillisecondsSinceEpoch((v[3] as int) * 1000),
+                OrderStatus.values[v[4] as int],
+                v[5] as String?,
+                v[6] as int))
+            .toList()
+          ..sort((a, b) {
+            final boxes = b.boxes.compareTo(a.boxes);
+            if (boxes != 0) return boxes;
+            final date = b.date.compareTo(a.date);
+            return date != 0 ? date : b.orderId.compareTo(a.orderId);
+          });
         return DesktopPickingRow(
             productCode: r.read<String>('code'),
             productName: r.read<String>('name'),
@@ -432,15 +477,15 @@ class DesktopData {
             dateBatch: r.read<String>('date_batch'),
             boxes: r.read<int>('boxes'),
             pieces: r.read<int>('pieces'),
-            orderIds:
-                r.read<String>('order_ids').split(',').map(int.parse).toList(),
+            orderIds: sources.map((s) => s.orderId).toList(),
+            sources: sources,
             location: m?.location,
             boxesPerBoard: m?.boxesPerBoard ?? 1,
             boxesPerLayer: m?.boxesPerLayer,
             batchCodeVariants: m?.batchCodeVariants ?? const [],
             availableAfterReserveBoxes: m?.availableAfterReserveBoxes ?? 0,
             actualInventoryBoxes: m?.actualInventoryBoxes ?? 0,
-            merchantNames: r.read<String>('merchants').split(','));
+            merchantNames: sources.map((s) => s.merchant).toSet().toList());
       }).toList();
     });
   }
@@ -475,8 +520,12 @@ class DesktopData {
         .customSelect(
             '''
       SELECT o.id, o.waybill_no, o.merchant_name, o.order_date, o.created_at, o.status,
-        o.is_urgent, COUNT(i.id) AS lines, COALESCE(SUM(i.boxes), 0) AS boxes
+        o.is_urgent, o.scanner_gun, COUNT(i.id) AS lines, COALESCE(SUM(i.boxes), 0) AS boxes,
+        COUNT(DISTINCT i.batch_id) AS batch_count,
+        COUNT(CASE WHEN i.is_picked = 1 THEN 1 END) AS picked_lines,
+        COALESCE(MAX(b.ts_required), 0) AS requires_ts
       FROM orders o LEFT JOIN order_items i ON i.order_id = o.id
+      LEFT JOIN batches b ON b.id = i.batch_id
       ${conditions.isEmpty ? '' : 'WHERE ${conditions.join(' AND ')}'}
       GROUP BY o.id
       ORDER BY ${sort.sql}
@@ -501,6 +550,10 @@ class DesktopData {
                   urgent: row.read<bool>('is_urgent'),
                   boxes: row.read<int>('boxes'),
                   lines: row.read<int>('lines'),
+                  pickedLines: row.read<int>('picked_lines'),
+                  batchCount: row.read<int>('batch_count'),
+                  scannerGun: row.readNullable<String>('scanner_gun'),
+                  requiresTs: row.read<bool>('requires_ts'),
                 ))
             .toList(growable: false));
   }

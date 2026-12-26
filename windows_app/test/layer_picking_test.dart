@@ -54,8 +54,7 @@ void main() {
                       .copyWith(textScaler: TextScaler.linear(scale)),
                   child: child!),
               home: Scaffold(
-                  body: DesktopPickingSummary(
-                      picked: false, rows: rows, onOpenOrders: (_) {}))));
+                  body: DesktopPickingSummary(picked: false, rows: rows))));
           await t.pumpAndSettle();
           final preparation =
               quantity == 56 ? '56箱＝1板＋16箱（2层）' : '57箱＝1板＋17箱（2层+1箱）';

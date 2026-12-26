@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:qrscan_windows/shared/utils/board_calculator.dart';
 import 'desktop_data.dart';
 import 'desktop_select.dart';
+import 'desktop_source_orders.dart';
 import 'desktop_order_components.dart';
 
 Set<int> desktopLocationFloors(String? location) {
@@ -43,7 +44,8 @@ class DesktopPickingSummary extends StatefulWidget {
       {super.key,
       required this.picked,
       required this.rows,
-      required this.onOpenOrders,
+      this.onOpenOrder,
+      this.onOpenBatch,
       this.loading = false,
       this.failed = false,
       this.merchantOptions = const [],
@@ -51,7 +53,7 @@ class DesktopPickingSummary extends StatefulWidget {
       this.onMerchantsChanged});
   final bool picked, loading, failed;
   final List<DesktopPickingRow> rows;
-  final ValueChanged<DesktopPickingRow> onOpenOrders;
+  final ValueChanged<int>? onOpenOrder, onOpenBatch;
   final List<String> merchantOptions;
   final Set<String> selectedMerchants;
   final ValueChanged<Set<String>>? onMerchantsChanged;
@@ -62,15 +64,25 @@ class DesktopPickingSummary extends StatefulWidget {
 class _DesktopPickingSummaryState extends State<DesktopPickingSummary> {
   int? _floor;
   final _scroll = ScrollController();
+  final _horizontal = ScrollController();
+  final _expanded = <String>{};
+
+  void _toggle(String key) => setState(() {
+        if (!_expanded.remove(key)) _expanded.add(key);
+      });
   @override
   void dispose() {
     _scroll.dispose();
+    _horizontal.dispose();
     super.dispose();
   }
 
   @override
   void didUpdateWidget(DesktopPickingSummary old) {
     super.didUpdateWidget(old);
+    if (old.rows != widget.rows) {
+      _expanded.retainAll(widget.rows.map((r) => r.key));
+    }
     if (_floor != null &&
         !widget.rows
             .any((r) => desktopLocationFloors(r.location).contains(_floor))) {
@@ -114,9 +126,10 @@ class _DesktopPickingSummaryState extends State<DesktopPickingSummary> {
         final widths = [
           for (var i = 0; i < titles.length; i++)
             desktopOrderColumnWidth(context, [titles[i], ...values[i]],
-                minimum: 100,
-                fontSize: i == 6 ? 18 : 16,
-                maximum: i == 1 ? 240 : double.infinity)
+                    minimum: i == 0 ? 116 : 100,
+                    fontSize: i == 2 || i == 6 ? 18 : 16,
+                    maximum: i == 1 ? 240 : double.infinity) +
+                (i == 0 ? 22 : 0)
         ];
         Widget cell(int i, Widget child) => SizedBox(
             width: widths[i],
@@ -133,11 +146,15 @@ class _DesktopPickingSummaryState extends State<DesktopPickingSummary> {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontSize: 16)));
+        final tableWidth = widths.fold<double>(0, (n, w) => n + w);
+        final sourceWidth =
+            math.min(640.0, math.min(tableWidth, bounds.maxWidth));
         return SingleChildScrollView(
+            controller: _horizontal,
             key: const ValueKey('desktop-summary-horizontal'),
             scrollDirection: Axis.horizontal,
             child: SizedBox(
-                width: widths.fold<double>(0, (n, w) => n + w),
+                width: tableWidth,
                 height: bounds.maxHeight,
                 child: Column(children: [
                   Container(
@@ -156,83 +173,132 @@ class _DesktopPickingSummaryState extends State<DesktopPickingSummary> {
                               Divider(height: 1, color: c.outlineVariant),
                           itemBuilder: (context, i) {
                             final r = rows[i];
-                            return Material(
+                            final expanded = _expanded.contains(r.key);
+                            final header = Material(
                                 color: i.isOdd
                                     ? c.surfaceContainerLowest
                                     : c.surface,
-                                child: InkWell(
-                                    key: ValueKey(
-                                        'desktop-summary-row-${r.key}'),
-                                    onTap: () => widget.onOpenOrders(r),
-                                    child: SizedBox(
-                                        height: math.max(
-                                            88,
-                                            MediaQuery.textScalerOf(context)
-                                                        .scale(18) *
-                                                    4 +
-                                                20),
-                                        child: Row(children: [
-                                          cell(0, text(r.productCode)),
-                                          cell(1, text(r.productName)),
-                                          cell(
-                                              2,
-                                              Tooltip(
-                                                  message: r.actualBatch,
-                                                  child: DesktopBatchIdentity(
-                                                      batch: r.actualBatch,
-                                                      date: r.dateBatch,
-                                                      variants:
-                                                          r.batchCodeVariants,
-                                                      showDate: false))),
-                                          cell(3, text(r.dateBatch)),
-                                          cell(
-                                              4,
-                                              Tooltip(
-                                                  message: r.boxesPerBoard > 0
-                                                      ? BoardCalculator.format(
-                                                          boxes: r.boxes,
-                                                          boxesPerBoard:
-                                                              r.boxesPerBoard,
-                                                          boxesPerLayer:
-                                                              r.boxesPerLayer)
-                                                      : '板数换算未设置',
-                                                  child: Text(r.boxesPerBoard >
-                                                          0
-                                                      ? '${r.boxes ~/ r.boxesPerBoard} 板'
-                                                      : '—'))),
-                                          cell(
-                                              5,
-                                              text(r.boxesPerLayer == null
-                                                  ? '${r.boxes} 箱'
-                                                  : BoardCalculator
-                                                      .formatQuantity(
-                                                          boxes: r.boxes,
+                                child: Semantics(
+                                    expanded: expanded,
+                                    button: true,
+                                    child: InkWell(
+                                        key: ValueKey(
+                                            'desktop-summary-row-${r.key}'),
+                                        onTap: () => _toggle(r.key),
+                                        child: SizedBox(
+                                            height: math.max(
+                                                88,
+                                                MediaQuery.textScalerOf(context)
+                                                            .scale(18) *
+                                                        4 +
+                                                    20),
+                                            child: Row(children: [
+                                              cell(
+                                                  0,
+                                                  Row(children: [
+                                                    Icon(
+                                                        expanded
+                                                            ? Icons.expand_less
+                                                            : Icons.expand_more,
+                                                        color: c.primary,
+                                                        size: 18),
+                                                    const SizedBox(width: 4),
+                                                    Flexible(
+                                                        child: text(
+                                                            r.productCode)),
+                                                  ])),
+                                              cell(1, text(r.productName)),
+                                              cell(
+                                                  2,
+                                                  Tooltip(
+                                                      message: r.actualBatch,
+                                                      child: DesktopBatchIdentity(
+                                                          batch: r.actualBatch,
+                                                          date: r.dateBatch,
+                                                          variants: r
+                                                              .batchCodeVariants,
+                                                          showDate: false))),
+                                              cell(3, text(r.dateBatch)),
+                                              cell(
+                                                  4,
+                                                  Tooltip(
+                                                      message: r.boxesPerBoard >
+                                                              0
+                                                          ? BoardCalculator.format(
+                                                              boxes: r.boxes,
+                                                              boxesPerBoard: r
+                                                                  .boxesPerBoard,
+                                                              boxesPerLayer: r
+                                                                  .boxesPerLayer)
+                                                          : '板数换算未设置',
+                                                      child: Text(r
+                                                                  .boxesPerBoard >
+                                                              0
+                                                          ? '${r.boxes ~/ r.boxesPerBoard} 板'
+                                                          : '—'))),
+                                              cell(
+                                                  5,
+                                                  text(r.boxesPerLayer == null
+                                                      ? '${r.boxes} 箱'
+                                                      : BoardCalculator
+                                                          .formatQuantity(
+                                                              boxes: r.boxes,
+                                                              boxesPerBoard: r
+                                                                  .boxesPerBoard,
+                                                              boxesPerLayer: r
+                                                                  .boxesPerLayer))),
+                                              cell(
+                                                  6,
+                                                  Tooltip(
+                                                      message:
+                                                          '库位 ${r.location ?? '未填写'}',
+                                                      child: DesktopStockRemainder(
+                                                          actual: r
+                                                              .actualInventoryBoxes,
+                                                          reserved: r
+                                                              .availableAfterReserveBoxes,
                                                           boxesPerBoard:
                                                               r.boxesPerBoard,
                                                           boxesPerLayer: r
                                                               .boxesPerLayer))),
-                                          cell(
-                                              6,
-                                              Tooltip(
-                                                  message:
-                                                      '库位 ${r.location ?? '未填写'}',
-                                                  child: DesktopStockRemainder(
-                                                      actual: r
-                                                          .actualInventoryBoxes,
-                                                      reserved: r
-                                                          .availableAfterReserveBoxes,
-                                                      boxesPerBoard:
-                                                          r.boxesPerBoard,
-                                                      boxesPerLayer:
-                                                          r.boxesPerLayer))),
-                                          cell(
-                                              7,
-                                              TextButton(
-                                                  onPressed: () =>
-                                                      widget.onOpenOrders(r),
-                                                  child: Text(
-                                                      '${r.orderIds.length} 单'))),
-                                        ]))));
+                                              cell(
+                                                  7,
+                                                  Text('${r.orderIds.length} 单',
+                                                      style: TextStyle(
+                                                          color: c.primary,
+                                                          fontWeight: FontWeight
+                                                              .w600))),
+                                            ])))));
+                            if (!expanded) return header;
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                header,
+                                ListenableBuilder(
+                                    listenable: _horizontal,
+                                    child: SizedBox(
+                                        width: sourceWidth,
+                                        child: DesktopInlineSourceOrders(
+                                            key: const ValueKey(
+                                                'desktop-source-orders'),
+                                            row: r,
+                                            onOpenOrder: widget.onOpenOrder,
+                                            onOpenBatch: widget.onOpenBatch ==
+                                                    null
+                                                ? null
+                                                : () => widget
+                                                    .onOpenBatch!(r.batchId))),
+                                    builder: (context, child) => Padding(
+                                        padding: EdgeInsets.only(
+                                            left: _horizontal.hasClients
+                                                ? _horizontal.offset.clamp(0.0,
+                                                    tableWidth - sourceWidth)
+                                                : 0),
+                                        child: Align(
+                                            alignment: Alignment.topLeft,
+                                            child: child))),
+                              ],
+                            );
                           }))
                 ])));
       });
@@ -250,6 +316,8 @@ class _DesktopPickingSummaryState extends State<DesktopPickingSummary> {
         .toSet()
         .toList()
       ..sort();
+    final allExpanded =
+        rows.isNotEmpty && rows.every((r) => _expanded.contains(r.key));
     final boxes = rows.fold<int>(0, (n, r) => n + r.boxes),
         pieces = rows.fold<int>(0, (n, r) => n + r.pieces),
         orders = rows.expand((r) => r.orderIds).toSet().length;
@@ -297,7 +365,18 @@ class _DesktopPickingSummaryState extends State<DesktopPickingSummary> {
                       DesktopMerchantMenu(
                           options: widget.merchantOptions,
                           selected: widget.selectedMerchants,
-                          onChanged: widget.onMerchantsChanged!)
+                          onChanged: widget.onMerchantsChanged!),
+                    if (rows.isNotEmpty && !widget.loading && !widget.failed)
+                      TextButton(
+                          onPressed: () => setState(() {
+                                final keys = rows.map((r) => r.key);
+                                if (allExpanded) {
+                                  _expanded.removeAll(keys);
+                                } else {
+                                  _expanded.addAll(keys);
+                                }
+                              }),
+                          child: Text(allExpanded ? '全部收起' : '全部展开'))
                   ])),
           Expanded(
               child: widget.loading

@@ -158,21 +158,23 @@ void main() {
         expect(t.widget<DesktopDatePanel>(datePanel).title, '订单日期');
         expect(t.widget<DesktopDatePanel>(datePanel).showInputs, isFalse);
         expect(t.widget<DesktopDatePanel>(datePanel).createdDate, isFalse);
-        await t.ensureVisible(find.descendant(
-            of: datePanel, matching: find.text('创建日期')));
+        await t.ensureVisible(
+            find.descendant(of: datePanel, matching: find.text('创建日期')));
         await t.pumpAndSettle();
         // ensureVisible deliberately scrolls the whole narrow workbench.
         // Freeze geometry after that setup, before either date interaction.
         final initial = t.getRect(left);
-        final listPosition = t.state<ScrollableState>(find.descendant(
-            of: left, matching: find.byType(Scrollable))).position;
+        final listPosition = t
+            .state<ScrollableState>(
+                find.descendant(of: left, matching: find.byType(Scrollable)))
+            .position;
         final initialListOffset = listPosition.pixels;
-        await t.tap(find.descendant(
-            of: datePanel, matching: find.text('创建日期')));
+        await t
+            .tap(find.descendant(of: datePanel, matching: find.text('创建日期')));
         await t.pumpAndSettle();
         expect(t.widget<DesktopDatePanel>(datePanel).createdDate, isTrue);
-        await t.tap(find.descendant(
-            of: datePanel, matching: find.text('运单日期')));
+        await t
+            .tap(find.descendant(of: datePanel, matching: find.text('运单日期')));
         await t.pumpAndSettle();
         expect(t.widget<DesktopDatePanel>(datePanel).createdDate, isFalse);
         expect(t.getRect(left), initial);
@@ -223,6 +225,8 @@ void main() {
         await t.pumpAndSettle();
         expect(find.byKey(const ValueKey('desktop-source-orders')),
             findsOneWidget);
+        expect(
+            find.byKey(const ValueKey('desktop-picked-board')), findsOneWidget);
         final sourceSize =
             t.getSize(find.byKey(const ValueKey('desktop-source-orders')));
         expect(sourceSize.width, lessThanOrEqualTo(640));

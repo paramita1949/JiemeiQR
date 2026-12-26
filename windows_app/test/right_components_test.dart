@@ -29,9 +29,8 @@ void main() {
             boxesPerBoard: 40)
     ];
     await t.pumpWidget(MaterialApp(
-        home: Scaffold(
-            body: DesktopPickingSummary(
-                picked: false, rows: rows, onOpenOrders: (_) {}))));
+        home:
+            Scaffold(body: DesktopPickingSummary(picked: false, rows: rows))));
     expect(
         t
             .widget<Text>(

@@ -93,7 +93,7 @@ void main() {
     expect(find.text('TS'), findsOneWidget);
     await close(t);
   });
-  testWidgets('分列表头保持批号日期与板箱独立，整行来源回调', (t) async {
+  testWidgets('分列表头保持批号日期与板箱独立，整行展开并收起来源', (t) async {
     const row = DesktopPickingRow(
         productCode: 'PRODUCT-CODE',
         productName: '花露水',
@@ -104,11 +104,7 @@ void main() {
         pieces: 996,
         boxesPerBoard: 40,
         orderIds: [1, 2]);
-    final opened = <DesktopPickingRow>[];
-    await mount(
-        t,
-        DesktopPickingSummary(
-            picked: false, rows: const [row], onOpenOrders: opened.add));
+    await mount(t, const DesktopPickingSummary(picked: false, rows: [row]));
     for (final title in ['产品码', '品名', '批号', '日期批号', '拣货板数', '拣货箱数', '来源']) {
       expect(find.text(title), findsOneWidget);
       expect(
@@ -119,7 +115,11 @@ void main() {
     expect(find.text('83 箱'), findsNWidgets(2));
     await t.tap(find.text('PRODUCT-CODE'));
     await t.pump();
-    expect(opened, [row]);
+    final source = find.byKey(const ValueKey('desktop-source-orders'));
+    expect(source, findsOneWidget);
+    await t.tap(find.text('PRODUCT-CODE'));
+    await t.pump();
+    expect(source, findsNothing);
     await close(t);
   });
   for (final width in [
@@ -149,21 +149,18 @@ void main() {
                       onPicked: (_, __) {},
                       onEdit: (_) {})),
               Expanded(
-                  child: DesktopPickingSummary(
-                      picked: false,
-                      rows: [
-                        DesktopPickingRow(
-                            productCode: detail.lines.first.product.code,
-                            productName: detail.lines.first.product.name,
-                            batchId: detail.lines.first.batch.id,
-                            actualBatch: 'FDVCZEZ',
-                            dateBatch: '2026.12.22',
-                            boxes: 1000,
-                            pieces: 12000,
-                            orderIds: [id],
-                            boxesPerBoard: 40)
-                      ],
-                      onOpenOrders: (_) {}))
+                  child: DesktopPickingSummary(picked: false, rows: [
+                DesktopPickingRow(
+                    productCode: detail.lines.first.product.code,
+                    productName: detail.lines.first.product.name,
+                    batchId: detail.lines.first.batch.id,
+                    actualBatch: 'FDVCZEZ',
+                    dateBatch: '2026.12.22',
+                    boxes: 1000,
+                    pieces: 12000,
+                    orderIds: [id],
+                    boxesPerBoard: 40)
+              ]))
             ]),
             width: width,
             scale: scale,

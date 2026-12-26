@@ -4,8 +4,6 @@ import 'desktop_monthly_report.dart';
 import 'desktop_daily_orders.dart';
 import 'desktop_order_preview.dart';
 import 'desktop_order_components.dart';
-import 'desktop_source_orders.dart';
-import 'package:qrscan_windows/data/daos/order_dao.dart';
 import 'desktop_picking_summary.dart';
 import 'desktop_select.dart';
 import 'desktop_status_badge.dart';
@@ -599,9 +597,6 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
   int _offset = 0, _generation = 0, _detailRevision = 0;
   bool _loading = true, _failed = false;
   String _view = 'unpicked-view';
-  DesktopPickingRow? _sourceRow;
-  Future<List<OrderRestockWaybillLine>>? _sourceFuture;
-  String _sourceView = 'unpicked-view';
   final _listScroll = ScrollController();
   StreamSubscription<List<DesktopPickingRow>>? _unpickedSubscription,
       _pickedSubscription;
@@ -999,42 +994,6 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
             task: widget.taskContext,
             orderId: selected,
             onFinished: (deleted) => _onOrderFinished(selected, deleted));
-    final sourceRow = _sourceRow;
-    final source = sourceRow == null
-        ? null
-        : DesktopSourceOrdersDialog(
-            key: ValueKey('desktop-source-panel-${sourceRow.key}'),
-            row: sourceRow,
-            future: _sourceFuture!,
-            inline: true,
-            sourceOptions:
-                _sourceView == 'picked-view' ? _pickedRows : _unpickedRows,
-            onSwitchSource: _openSummaryOrders,
-            onClose: () => setState(() {
-                  _sourceRow = null;
-                  _view = _sourceView;
-                }),
-            onOpenOrder: (id) => setState(() {
-                  _sourceRow = null;
-                  _view = 'orders';
-                  _selected = id;
-                  _externalSelection = true;
-                  _detailRevision++;
-                  _rememberContext();
-                }),
-            onOpenBatch: widget.onOpenBatch == null
-                ? null
-                : () => widget.onOpenBatch!(sourceRow.batchId));
-    final detail = sourceRow == null
-        ? orderDetail
-        : LayoutBuilder(
-            builder: (context, area) => area.maxWidth >= 920
-                ? Row(children: [
-                    Expanded(child: source!),
-                    const SizedBox(width: 12),
-                    SizedBox(width: 480, child: orderDetail)
-                  ])
-                : source!);
     final right = Material(
         key: const ValueKey('desktop-right-workspace'),
         color: colors.surface,
@@ -1078,15 +1037,17 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
                                   _summaryMerchants = v;
                                   _watchSummaries();
                                 }),
-                            onOpenOrders: _openSummaryOrders),
+                            onOpenOrder: _openOrderFromSummary,
+                            onOpenBatch: widget.onOpenBatch),
                         DesktopPickingSummary(
                             key: const ValueKey('right-picked'),
                             picked: true,
                             rows: _pickedRows,
                             loading: _pickedLoading,
                             failed: _summaryFailed,
-                            onOpenOrders: _openSummaryOrders),
-                        detail
+                            onOpenOrder: _openOrderFromSummary,
+                            onOpenBatch: widget.onOpenBatch),
+                        orderDetail
                       ])))
         ]));
     return LayoutBuilder(builder: (context, c) {
@@ -1181,29 +1142,13 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
     }, onError: failed);
   }
 
-  Future<void> _openSummaryOrders(DesktopPickingRow row) async {
-    final picked = (_sourceRow == null ? _view : _sourceView) == 'picked-view';
-    final future = OrderDao(widget.database)
-        .orderRestockWaybillLines(
-            productCode: row.productCode,
-            actualBatch: row.actualBatch,
-            dateBatch: row.dateBatch,
-            status: picked ? _status : (_status ?? OrderStatus.pending),
-            dateRange: _range,
-            unfinishedOnly:
-                picked && _range == null && _status != OrderStatus.done,
-            urgentOnly: _urgentOnly,
-            pickedOnly: picked,
-            merchantNames: picked ? const [] : _summaryMerchants.toList())
-        .then((lines) =>
-            lines.where((l) => row.orderIds.contains(l.orderId)).toList());
-    setState(() {
-      if (_sourceRow == null) _sourceView = _view;
-      _sourceRow = row;
-      _sourceFuture = future;
-      _view = 'orders';
-    });
-  }
+  void _openOrderFromSummary(int id) => setState(() {
+        _view = 'orders';
+        _selected = id;
+        _externalSelection = true;
+        _detailRevision++;
+        _rememberContext();
+      });
 
   void _onOrderFinished(int orderId, bool deleted) {
     // A watched deletion may already have selected the next row. Do not
@@ -1300,6 +1245,34 @@ class _DesktopOrderWorkbenchState extends State<DesktopOrderWorkbench> {
                                                 color: colors
                                                     .onPrimaryContainer))))
                               ]),
+                              const SizedBox(height: 6),
+                              DefaultTextStyle.merge(
+                                style: Theme.of(context).textTheme.bodySmall,
+                                child:
+                                    Wrap(spacing: 8, runSpacing: 3, children: [
+                                  Text(row.lines == 0
+                                      ? '暂无明细'
+                                      : '拣货 ${row.pickedLines}/${row.lines} 项'),
+                                  Text('${row.batchCount} 个批号'),
+                                  if (row.scannerGun?.trim().isNotEmpty == true)
+                                    Text('扫码枪 ${row.scannerGun}'),
+                                  if (row.requiresTs)
+                                    Tooltip(
+                                        message: '订单含需 TS 的批次',
+                                        child: Text('TS',
+                                            style: TextStyle(
+                                                color: colors.primary,
+                                                fontWeight: FontWeight.w700))),
+                                ]),
+                              ),
+                              const SizedBox(height: 4),
+                              LinearProgressIndicator(
+                                  value: row.lines == 0
+                                      ? 0
+                                      : row.pickedLines / row.lines,
+                                  semanticsLabel: '拣货进度',
+                                  minHeight: 4,
+                                  borderRadius: BorderRadius.circular(2)),
                             ])))));
       });
   String _createdText(DateTime d) =>
