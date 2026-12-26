@@ -361,6 +361,8 @@ class _DesktopDatePanelState extends State<DesktopDatePanel> {
                                                   .colorScheme
                                                   .error)))),
                             DesktopRangeCalendar(
+                                onShiftDay:
+                                    widget.showDayNavigation ? _shiftDay : null,
                                 value: _draft,
                                 initialDate: _calendarSelection ??
                                     desktopDay(DateTime.now()),
@@ -397,25 +399,6 @@ class _DesktopDatePanelState extends State<DesktopDatePanel> {
                                   }
                                 }),
                             const SizedBox(height: 4),
-                            if (widget.showDayNavigation)
-                              Wrap(spacing: 8, children: [
-                                Tooltip(
-                                    message: '上一天',
-                                    child: TextButton(
-                                      key: const ValueKey(
-                                          'desktop-date-previous-day'),
-                                      onPressed: () => _shiftDay(-1),
-                                      child: const Text('向前'),
-                                    )),
-                                Tooltip(
-                                    message: '下一天',
-                                    child: TextButton(
-                                      key: const ValueKey(
-                                          'desktop-date-next-day'),
-                                      onPressed: () => _shiftDay(1),
-                                      child: const Text('向后'),
-                                    )),
-                              ]),
                             if (!widget.immediateSelection)
                               Wrap(
                                   alignment: WrapAlignment.end,
@@ -448,10 +431,12 @@ class DesktopRangeCalendar extends StatefulWidget {
       required this.initialDate,
       required this.firstDate,
       required this.lastDate,
-      required this.onDateChanged});
+      required this.onDateChanged,
+      this.onShiftDay});
   final DateTimeRange? value;
   final DateTime initialDate, firstDate, lastDate;
   final ValueChanged<DateTime> onDateChanged;
+  final ValueChanged<int>? onShiftDay;
   @override
   State<DesktopRangeCalendar> createState() => _DesktopRangeCalendarState();
 }
@@ -499,6 +484,26 @@ class _DesktopRangeCalendarState extends State<DesktopRangeCalendar> {
     final days = DateTime(_month.year, _month.month + 1, 0).day;
     final rows = (first + days + 6) ~/ 7;
     final today = desktopDay(DateTime.now());
+    final hasDayControls = widget.onShiftDay != null;
+    Widget dayButton(
+            String label, String tooltip, String direction, int delta) =>
+        Tooltip(
+            message: tooltip,
+            child: TextButton(
+                key: ValueKey('desktop-date-$direction-day'),
+                style: TextButton.styleFrom(
+                    minimumSize: const Size(36, 38),
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+                onPressed: () => widget.onShiftDay!(delta),
+                child: Text(label)));
+    final monthButtonStyle = hasDayControls
+        ? IconButton.styleFrom(
+            fixedSize: const Size(32, 40),
+            minimumSize: const Size(32, 40),
+            padding: EdgeInsets.zero,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap)
+        : null;
     return Column(
         key: const ValueKey('desktop-range-calendar'),
         mainAxisSize: MainAxisSize.min,
@@ -510,6 +515,13 @@ class _DesktopRangeCalendarState extends State<DesktopRangeCalendar> {
                     children: [
                   TextButton(
                       key: const ValueKey('desktop-date-year'),
+                      style: hasDayControls
+                          ? TextButton.styleFrom(
+                              minimumSize: const Size(0, 40),
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 6),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap)
+                          : null,
                       onPressed: _year,
                       child: Text('${_month.year}年')),
                   DropdownButton<int>(
@@ -522,10 +534,16 @@ class _DesktopRangeCalendarState extends State<DesktopRangeCalendar> {
                       ],
                       onChanged: (m) {
                         if (m != null) _setMonth(DateTime(_month.year, m));
-                      })
+                      }),
+                  if (hasDayControls)
+                    Row(mainAxisSize: MainAxisSize.min, children: [
+                      dayButton('向前', '上一天', 'previous', -1),
+                      dayButton('向后', '下一天', 'next', 1),
+                    ]),
                 ])),
             IconButton(
                 tooltip: '上个月',
+                style: monthButtonStyle,
                 icon: const Icon(Icons.chevron_left),
                 onPressed: _month.year == widget.firstDate.year &&
                         _month.month == widget.firstDate.month
@@ -533,6 +551,7 @@ class _DesktopRangeCalendarState extends State<DesktopRangeCalendar> {
                     : () => _setMonth(DateTime(_month.year, _month.month - 1))),
             IconButton(
                 tooltip: '下个月',
+                style: monthButtonStyle,
                 icon: const Icon(Icons.chevron_right),
                 onPressed: _month.year == widget.lastDate.year &&
                         _month.month == widget.lastDate.month

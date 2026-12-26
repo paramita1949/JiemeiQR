@@ -71,11 +71,22 @@ void main() {
             final before =
                 find.byKey(const ValueKey('desktop-date-previous-day'));
             final after = find.byKey(const ValueKey('desktop-date-next-day'));
-            final below = t.getRect(before).top >= calendar.bottom;
+            final month = find.byKey(const ValueKey('desktop-date-month'));
+            final monthBack = find.byTooltip('上个月');
+            final inHeader = t.getRect(before).top <
+                t.getRect(dateDay(DateTime(2026, 6, 1))).top;
             print(
-                'dayButtonsBelow=$below chinese=${find.text('向前').evaluate().isNotEmpty}');
-            expect(below, isTrue);
-            expect(t.getRect(after).top, greaterThanOrEqualTo(calendar.bottom));
+                'dayButtonsInHeader=$inHeader chinese=${find.text('向前').evaluate().isNotEmpty}');
+            expect(inHeader, isTrue);
+            expect(t.getRect(after).top, t.getRect(before).top);
+            if (scale == 1) {
+              expect(t.getRect(before).left,
+                  greaterThanOrEqualTo(t.getRect(month).right));
+              expect(t.getRect(after).right,
+                  lessThanOrEqualTo(t.getRect(monthBack).left));
+              expect(t.getRect(before).center.dy,
+                  closeTo(t.getRect(month).center.dy, 1));
+            }
             expect(find.widgetWithText(TextButton, '向前'), findsOneWidget);
             expect(find.widgetWithText(TextButton, '向后'), findsOneWidget);
           }

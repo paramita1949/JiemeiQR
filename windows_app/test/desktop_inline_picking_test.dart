@@ -151,6 +151,10 @@ void main() {
           findsOneWidget);
       final bars = progress(order);
       expect(bars, findsNWidgets(2));
+      final bar = t.widget<LinearProgressIndicator>(bars.first);
+      // ignore: avoid_print
+      print('greenProgress=${bar.color == const Color(0xFF15803D)}');
+      expect(bar.color, const Color(0xFF15803D));
       double? value(Finder node) => t
           .widget<LinearProgressIndicator>(find.descendant(
               of: node, matching: find.byType(LinearProgressIndicator)))

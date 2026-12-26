@@ -137,6 +137,10 @@ class DesktopOrderBatchTrack extends StatelessWidget {
             Text('TS', style: label.copyWith(color: colors.primary)),
           LinearProgressIndicator(
               value: batch.fraction,
+              color: theme.brightness == Brightness.dark
+                  ? const Color(0xFF4ADE80)
+                  : const Color(0xFF15803D),
+              backgroundColor: colors.outlineVariant,
               semanticsLabel:
                   '批号 ${batch.batch}${batch.requiresTs ? '，TS' : ''} 拣货进度',
               minHeight: 5,
