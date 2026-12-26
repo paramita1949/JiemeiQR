@@ -40,7 +40,6 @@ void main() {
           name: '日期测试',
           actualBatch: 'A',
           dateBatch: '2029.1.8',
-          currentBoxes: 90,
           boxesPerBoard: 40,
           piecesPerBox: 12,
           tsRequired: false);

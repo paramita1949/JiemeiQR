@@ -38,7 +38,10 @@ class _DesktopBaseEditorState extends State<DesktopBaseEditor> {
   final _fields = <String, TextEditingController>{};
   bool _ts = false, _saving = false, _photoBusy = false;
   List<String> _locationImages = [];
-  String? _error;
+  final _focus = <String, FocusNode>{};
+  Map<String, String> _invalid = {};
+  String? _duplicateCode, _scanError;
+  Stream<({int initialBoxes, int currentPieces})>? _quantities;
   DateTime? _receivedAt;
   String get _draftKey => 'base-editor-${widget.entry?.batch.id ?? 'new'}';
   int get _generation => widget.task.databaseGeneration;
@@ -48,6 +51,9 @@ class _DesktopBaseEditorState extends State<DesktopBaseEditor> {
     super.initState();
     _startedGeneration = _generation;
     final e = widget.entry, p = e?.product ?? widget.product;
+    if (e != null) {
+      _quantities = ProductDao(widget.database).watchBaseQuantities(e.batch.id);
+    }
     final raw = widget.task.drafts[_draftKey];
     final draft = raw is Map ? raw : <String, Object?>{};
     final initial = {
@@ -55,8 +61,7 @@ class _DesktopBaseEditorState extends State<DesktopBaseEditor> {
       'name': p?.name ?? '',
       'batch': e?.batch.actualBatch ?? '',
       'dateBatch': e?.batch.dateBatch ?? '',
-      'pieces':
-          e == null ? '' : (e.currentBoxes * e.product.piecesPerBox).toString(),
+      if (e == null) 'pieces': '',
       'boxesPerBoard':
           (e?.batch.boxesPerBoard ?? p?.boxesPerBoard ?? 40).toString(),
       'boxesPerLayer':
@@ -80,6 +85,7 @@ class _DesktopBaseEditorState extends State<DesktopBaseEditor> {
       final c = TextEditingController(
           text: draft[field.key] as String? ?? field.value);
       _fields[field.key] = c;
+      _focus[field.key] = FocusNode();
       c.addListener(_remember);
     }
   }
@@ -98,6 +104,9 @@ class _DesktopBaseEditorState extends State<DesktopBaseEditor> {
   void dispose() {
     for (final c in _fields.values) {
       c.dispose();
+    }
+    for (final node in _focus.values) {
+      node.dispose();
     }
     super.dispose();
   }
@@ -118,35 +127,64 @@ class _DesktopBaseEditorState extends State<DesktopBaseEditor> {
                         child: const Text('继续保存'))
                   ])) ??
       false;
-  Future<void> _save(bool same) async {
-    if (_photoBusy) return;
-    final pieces = int.tryParse(_text('pieces')),
-        unit = int.tryParse(_text('piecesPerBox')),
-        board = int.tryParse(_text('boxesPerBoard')),
-        frozen = int.tryParse(_text('frozen'));
-    if (['code', 'name', 'batch', 'dateBatch'].any((f) => _text(f).isEmpty) ||
-        pieces == null ||
-        unit == null ||
-        board == null ||
-        frozen == null ||
-        pieces <= 0 ||
-        unit <= 0 ||
-        board <= 0 ||
-        frozen < 0 ||
-        pieces % unit != 0) {
-      setState(() => _error = '填写产品、批号与日期批号；数量须为整箱正数，规格为正整数，冻结非负');
-      return;
+  Map<String, String> _validate() {
+    final errors = <String, String>{};
+    for (final field in ['code', 'name', 'batch', 'dateBatch']) {
+      if (_text(field).isEmpty) errors[field] = '必填';
     }
+    if (_duplicateCode == _text('code')) errors['code'] = '产品编号已存在';
+    final board = int.tryParse(_text('boxesPerBoard'));
+    final unit = int.tryParse(_text('piecesPerBox'));
+    final frozen = int.tryParse(_text('frozen'));
     final layer = int.tryParse(_text('boxesPerLayer'));
+    if (widget.entry == null) {
+      final pieces = int.tryParse(_text('pieces'));
+      if (pieces == null || pieces <= 0) {
+        errors['pieces'] = '入库数量须为正整数';
+      } else if (unit != null && unit > 0 && pieces % unit != 0) {
+        errors['pieces'] = '入库数量必须是整箱';
+      }
+    }
+    if (frozen == null || frozen < 0) errors['frozen'] = '请输入非负整数';
+    if (board == null || board <= 0) errors['boxesPerBoard'] = '请输入正整数';
+    if (unit == null || unit <= 0) errors['piecesPerBox'] = '请输入正整数';
     if (_text('boxesPerLayer').isNotEmpty &&
-        (layer == null || layer <= 0 || layer > board)) {
-      setState(() => _error = '每层箱数须为正整数，且不大于每板箱数');
+        (layer == null ||
+            layer <= 0 ||
+            (board != null && board > 0 && layer > board))) {
+      errors['boxesPerLayer'] = '每层箱数须为正整数，且不大于每板箱数';
+    }
+    return errors;
+  }
+
+  void _showErrors(Map<String, String> errors) {
+    setState(() => _invalid = errors);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _invalid.isEmpty) return;
+      final node = _focus[_invalid.keys.first];
+      node?.requestFocus();
+      final fieldContext = node?.context;
+      if (fieldContext != null) {
+        Scrollable.ensureVisible(fieldContext, alignment: .25);
+      }
+    });
+  }
+
+  Future<void> _save(bool same) async {
+    if (_saving || _photoBusy) return;
+    final errors = _validate();
+    if (errors.isNotEmpty) {
+      _showErrors(errors);
       return;
     }
+    final unit = int.parse(_text('piecesPerBox'));
+    final board = int.parse(_text('boxesPerBoard'));
+    final frozen = int.parse(_text('frozen'));
+    final layer = int.tryParse(_text('boxesPerLayer'));
     widget.task.businessSaving = true;
     setState(() {
       _saving = true;
-      _error = null;
+      _invalid = {};
     });
     final dao = ProductDao(widget.database);
     try {
@@ -167,7 +205,6 @@ class _DesktopBaseEditorState extends State<DesktopBaseEditor> {
               name: _text('name'),
               actualBatch: _text('batch'),
               dateBatch: _text('dateBatch'),
-              currentBoxes: pieces ~/ unit,
               receivedAt: Value(_receivedAt),
               frozenBoxes: frozen,
               boxesPerBoard: board,
@@ -189,7 +226,7 @@ class _DesktopBaseEditorState extends State<DesktopBaseEditor> {
             productId: product,
             actualBatch: _text('batch'),
             dateBatch: _text('dateBatch'),
-            initialBoxes: pieces ~/ unit,
+            initialBoxes: int.parse(_text('pieces')) ~/ unit,
             receivedAt: _receivedAt,
             frozenBoxes: frozen,
             boxesPerBoard: board,
@@ -202,9 +239,15 @@ class _DesktopBaseEditorState extends State<DesktopBaseEditor> {
       widget.task.drafts.remove(_draftKey);
       if (mounted) widget.onSaved(id, same);
     } on ProductCodeAlreadyExistsException {
-      if (mounted) setState(() => _error = '产品编号重复，请修正；未保存');
+      if (mounted) {
+        _duplicateCode = _text('code');
+        _showErrors(_validate());
+      }
     } catch (_) {
-      if (mounted) setState(() => _error = '保存失败，数量或规格无效，输入仍保留；请核对后重试');
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('保存失败，输入已保留，请重试')));
+      }
     } finally {
       widget.task.businessSaving = false;
       if (mounted) setState(() => _saving = false);
@@ -222,27 +265,91 @@ class _DesktopBaseEditorState extends State<DesktopBaseEditor> {
         final pieces = int.tryParse(_text('pieces')) ?? 0,
             unit = int.tryParse(_text('piecesPerBox')) ?? 0,
             board = int.tryParse(_text('boxesPerBoard')) ?? 0;
-        final boxes = unit > 0 ? pieces ~/ unit : 0;
+        final boxes = unit > 0 && pieces >= 0 ? pieces ~/ unit : 0;
         return Container(
             padding: const EdgeInsets.all(12),
             color: Theme.of(context).colorScheme.surfaceContainerLow,
-            child: Text(unit > 0 && board > 0
+            child: Text(unit > 0 && board > 0 && pieces >= 0
                 ? '数量换算：${BoardCalculator.formatQuantity(boxes: boxes, boxesPerBoard: board, boxesPerLayer: int.tryParse(_text('boxesPerLayer')))} · ${pieces % unit} 件余数'
                 : '填写规格后自动换算板箱'));
       });
-  Widget _input(String field, String label, {bool number = false}) => TextField(
-      key: ValueKey('base-$field'),
-      controller: _fields[field],
-      enabled: !_saving,
-      keyboardType: number ? TextInputType.number : TextInputType.text,
-      decoration: InputDecoration(labelText: label));
+  InputDecoration _decoration(String label, String? error) {
+    if (error == null) return InputDecoration(labelText: label);
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final base = theme.inputDecorationTheme.border;
+    final border = (base is OutlineInputBorder
+            ? base
+            : OutlineInputBorder(borderRadius: BorderRadius.circular(8)))
+        .copyWith(borderSide: BorderSide(color: colors.error, width: 1.5));
+    return InputDecoration(
+        labelText: label,
+        labelStyle: TextStyle(color: colors.error),
+        floatingLabelStyle: TextStyle(color: colors.error),
+        enabledBorder: border,
+        focusedBorder: border,
+        filled: true,
+        fillColor: colors.errorContainer.withValues(alpha: .35));
+  }
+
+  Widget _input(String field, String label, {bool number = false}) {
+    final error = _invalid[field];
+    final input = TextField(
+        key: ValueKey('base-$field'),
+        controller: _fields[field],
+        focusNode: _focus[field],
+        enabled: !_saving,
+        keyboardType: number ? TextInputType.number : TextInputType.text,
+        onChanged: (_) {
+          if (field == 'code') _duplicateCode = null;
+          if (_invalid.isNotEmpty) setState(() => _invalid = _validate());
+        },
+        decoration: _decoration(label, error));
+    return Tooltip(message: error ?? '', child: input);
+  }
+
+  Widget _quantity(String key, String label, String value) => InputDecorator(
+      key: ValueKey(key),
+      decoration: InputDecoration(
+          labelText: label,
+          filled: false,
+          border: Theme.of(context).inputDecorationTheme.border ??
+              const OutlineInputBorder(),
+          floatingLabelBehavior: FloatingLabelBehavior.always),
+      child: Text(value));
+
+  Widget _existingQuantities(BaseInfoEntry entry) => StreamBuilder<
+          ({int initialBoxes, int currentPieces})>(
+      stream: _quantities,
+      initialData: (
+        initialBoxes: entry.batch.initialBoxes,
+        currentPieces: entry.currentBoxes * entry.product.piecesPerBox
+      ),
+      builder: (context, snapshot) => _pair(
+          _quantity('base-initial-quantity', '入库数（箱）',
+              '${snapshot.data?.initialBoxes ?? entry.batch.initialBoxes}'),
+          _quantity(
+              'base-current-quantity',
+              '实物数量（件）',
+              snapshot.hasError
+                  ? '—'
+                  : '${snapshot.data?.currentPieces ?? entry.currentBoxes * entry.product.piecesPerBox}')));
+
   Widget _pair(Widget a, Widget b) => Padding(
       padding: const EdgeInsets.only(bottom: 12),
-      child: Row(children: [
-        Expanded(child: a),
-        const SizedBox(width: 12),
-        Expanded(child: b)
-      ]));
+      child: LayoutBuilder(builder: (context, bounds) {
+        if (bounds.maxWidth <
+            MediaQuery.textScalerOf(context).scale(144) * 2 + 12) {
+          return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [a, const SizedBox(height: 12), b]);
+        }
+        return Row(children: [
+          Expanded(child: a),
+          const SizedBox(width: 12),
+          Expanded(child: b)
+        ]);
+      }));
   @override
   Widget build(BuildContext context) => Card(
       key: const ValueKey('desktop-base-editor'),
@@ -305,14 +412,20 @@ class _DesktopBaseEditorState extends State<DesktopBaseEditor> {
                           child: Text(
                               '入库日期：${_receivedAt == null ? '未填写' : _receivedAt!.toIso8601String().substring(0, 10)}')),
                       const SizedBox(height: 12),
-                      _pair(_input('pieces', '实物数量（件）', number: true),
-                          _input('frozen', '冻结箱数', number: true)),
+                      if (widget.entry != null)
+                        _existingQuantities(widget.entry!)
+                      else ...[
+                        _input('pieces', '入库数量（件）', number: true),
+                        const SizedBox(height: 12),
+                      ],
                       _pair(_input('boxesPerBoard', '每板箱数', number: true),
                           _input('piecesPerBox', '每箱件数', number: true)),
-                      _input('boxesPerLayer', '每层箱数（可留空）', number: true),
-                      const SizedBox(height: 12),
-                      _summary(),
-                      const SizedBox(height: 12),
+                      _pair(_input('boxesPerLayer', '每层箱数（可留空）', number: true),
+                          _input('frozen', '冻结箱数', number: true)),
+                      if (widget.entry == null) ...[
+                        _summary(),
+                        const SizedBox(height: 12),
+                      ],
                       _input('location', '库位'),
                       LocationPhotos(
                           images: _locationImages,
@@ -336,33 +449,36 @@ class _DesktopBaseEditorState extends State<DesktopBaseEditor> {
                           title: const Text('TS要求'),
                           subtitle: const Text('开启时按原规则同步同产品批号'),
                           contentPadding: EdgeInsets.zero),
-                      TextField(
-                          key: const ValueKey('base-scan-input'),
-                          decoration: const InputDecoration(
-                              labelText: '粘贴或扫码枪输入箱码，回车提取'),
-                          onSubmitted: (v) {
-                            final result = BaseInfoScanParser.extract(v);
-                            if (result == null) {
-                              setState(() => _error = '箱码无法提取，原输入未替换');
-                              return;
-                            }
-                            _fields['batch']!.text = result.batch;
-                            if (result.productCode != null) {
-                              _fields['code']!.text = result.productCode!;
-                            }
-                          }),
-                      const SizedBox(height: 12),
-                      const SizedBox.shrink(),
-                      if (_error != null)
-                        Padding(
-                            padding: const EdgeInsets.only(top: 12),
-                            child: Semantics(
-                                liveRegion: true,
-                                child: Text(_error!,
-                                    style: TextStyle(
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .error)))),
+                      Tooltip(
+                          message: _scanError ?? '',
+                          child: TextField(
+                              key: const ValueKey('base-scan-input'),
+                              enabled: !_saving,
+                              decoration:
+                                  _decoration('粘贴或扫码枪输入箱码，回车提取', _scanError),
+                              onChanged: (_) {
+                                if (_scanError != null) {
+                                  setState(() => _scanError = null);
+                                }
+                              },
+                              onSubmitted: (v) {
+                                final result = BaseInfoScanParser.extract(v);
+                                if (result == null) {
+                                  setState(() => _scanError = '箱码无法提取，原输入未替换');
+                                  return;
+                                }
+                                _fields['batch']!.text = result.batch;
+                                if (result.productCode != null) {
+                                  _fields['code']!.text = result.productCode!;
+                                  _duplicateCode = null;
+                                }
+                                setState(() {
+                                  _scanError = null;
+                                  if (_invalid.isNotEmpty) {
+                                    _invalid = _validate();
+                                  }
+                                });
+                              })),
                     ]))),
         Padding(
             padding: const EdgeInsets.all(12),

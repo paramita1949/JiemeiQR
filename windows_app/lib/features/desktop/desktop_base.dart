@@ -21,7 +21,7 @@ class DesktopBaseWorkspace extends StatefulWidget {
 }
 
 class _DesktopBaseWorkspaceState extends State<DesktopBaseWorkspace> {
-  late Future<(List<Product>, List<InventoryDetailRow>)> _future;
+  late Stream<(List<Product>, List<InventoryDetailRow>)> _rows;
   String _search = '';
   int _revision = 0;
   String? _error;
@@ -39,12 +39,21 @@ class _DesktopBaseWorkspaceState extends State<DesktopBaseWorkspace> {
     _load();
   }
 
-  void _load() => _future = () async {
-        return (
-          await ProductDao(widget.database).allProducts(),
-          await StockDao(widget.database).inventoryDetailRows()
-        );
-      }();
+  void _load() {
+    final db = widget.database;
+    _rows = db
+        .customSelect('SELECT 1', readsFrom: {
+          db.products,
+          db.batches,
+          db.stockMovements,
+        })
+        .watch()
+        .asyncMap((_) async => (
+              await ProductDao(db).allProducts(),
+              await StockDao(db).inventoryDetailRows(),
+            ));
+  }
+
   Future<bool> _leaveDraft() async {
     final keys = widget.task.drafts.keys
         .where((k) => k.startsWith('base-editor-'))
@@ -157,9 +166,9 @@ class _DesktopBaseWorkspaceState extends State<DesktopBaseWorkspace> {
                             style: Theme.of(context).textTheme.bodySmall),
                       ]))));
   @override
-  Widget build(BuildContext context) => FutureBuilder<
+  Widget build(BuildContext context) => StreamBuilder<
           (List<Product>, List<InventoryDetailRow>)>(
-      future: _future,
+      stream: _rows,
       builder: (context, s) {
         if (s.hasError) {
           return Center(
@@ -195,6 +204,14 @@ class _DesktopBaseWorkspaceState extends State<DesktopBaseWorkspace> {
                 currentBoxes: selected.currentBoxes);
         return LayoutBuilder(builder: (context, c) {
           final wide = c.maxWidth >= 1100;
+          final ledgerWidth =
+              (c.maxWidth - 44 - (wide ? 260 : 0)) * (wide ? 4 / 9 : 4 / 10);
+          final qtyWidth = MediaQuery.textScalerOf(context).scale(76);
+          final twoColumns = ledgerWidth >= 180 + qtyWidth * 2;
+          Widget quantity(String value, {Key? key}) => SizedBox(
+              key: key,
+              width: qtyWidth,
+              child: Text(value, textAlign: TextAlign.right));
           return Padding(
               key: const ValueKey('desktop-base-workspace'),
               padding: const EdgeInsets.all(16),
@@ -344,15 +361,16 @@ class _DesktopBaseWorkspaceState extends State<DesktopBaseWorkspace> {
                                         color: Theme.of(context)
                                             .colorScheme
                                             .surfaceContainerLow,
-                                        child: const Row(children: [
-                                          Expanded(
+                                        child: Row(children: [
+                                          const Expanded(
                                               child: Padding(
                                                   padding:
                                                       EdgeInsets.only(left: 12),
                                                   child:
                                                       Text('产品 / 批号 / 日期批号'))),
-                                          SizedBox(
-                                              width: 72, child: Text('实物件数'))
+                                          if (twoColumns) quantity('入库箱数'),
+                                          quantity('实物件数'),
+                                          const SizedBox(width: 16),
                                         ])),
                                     Expanded(
                                         child: ListView.builder(
@@ -385,9 +403,22 @@ class _DesktopBaseWorkspaceState extends State<DesktopBaseWorkspace> {
                                                           prefix:
                                                               '${r.product.code} · '),
                                                       subtitle: Text(
-                                                          '${r.batch.dateBatch} · ${r.batch.location ?? '无库位'}'),
-                                                      trailing: Text(
-                                                          '${r.totalPieces}'),
+                                                          '${r.batch.dateBatch} · ${r.batch.location ?? '无库位'}'
+                                                          '${twoColumns ? '' : ' · 入库 ${r.batch.initialBoxes} 箱'}'),
+                                                      trailing: Row(
+                                                          mainAxisSize:
+                                                              MainAxisSize.min,
+                                                          children: [
+                                                            if (twoColumns)
+                                                              quantity(
+                                                                  '${r.batch.initialBoxes}',
+                                                                  key: ValueKey(
+                                                                      'base-ledger-initial-${r.batch.id}')),
+                                                            quantity(
+                                                                '${r.totalPieces}',
+                                                                key: ValueKey(
+                                                                    'base-ledger-current-${r.batch.id}')),
+                                                          ]),
                                                       onTap: () => _choose(
                                                           product: r.product.id,
                                                           batch: r.batch.id)));

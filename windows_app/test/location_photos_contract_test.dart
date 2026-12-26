@@ -52,7 +52,6 @@ void main() {
           name: '测试成品',
           actualBatch: 'B1',
           dateBatch: 'D1',
-          currentBoxes: 10,
           boxesPerBoard: 40,
           piecesPerBox: 12,
           tsRequired: false,

@@ -110,7 +110,6 @@ void main() {
         name: '规格',
         actualBatch: 'B',
         dateBatch: '2026.12.26',
-        currentBoxes: 100,
         boxesPerBoard: 80,
         piecesPerBox: 12,
         tsRequired: false,

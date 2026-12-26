@@ -455,6 +455,33 @@ class ProductDao {
     );
   }
 
+  /// The receipt is immutable after creation; current pieces follow stock movements.
+  Stream<({int initialBoxes, int currentPieces})> watchBaseQuantities(
+      int batchId) {
+    return _database
+        .customSelect('''
+      SELECT b.initial_boxes,
+        (b.initial_boxes + COALESCE(SUM(CASE
+          WHEN m.type IN (${StockMovementType.initial.index}, ${StockMovementType.inAdjust.index}) THEN m.boxes
+          ELSE -m.boxes END), 0)) * p.pieces_per_box AS current_pieces
+      FROM batches b JOIN products p ON p.id = b.product_id
+      LEFT JOIN stock_movements m ON m.batch_id = b.id
+      WHERE b.id = ? GROUP BY b.id
+    ''', variables: [
+          Variable.withInt(batchId)
+        ], readsFrom: {
+          _database.batches,
+          _database.products,
+          _database.stockMovements
+        })
+        .watch()
+        .where((rows) => rows.isNotEmpty)
+        .map((rows) => (
+              initialBoxes: rows.single.read<int>('initial_boxes'),
+              currentPieces: rows.single.read<int>('current_pieces')
+            ));
+  }
+
   Future<DeleteBatchResult> deleteBatchWithRelations(int batchId) async {
     return _database.transaction(() async {
       final batch = await (_database.select(_database.batches)
@@ -511,7 +538,6 @@ class ProductDao {
     required String name,
     required String actualBatch,
     required String dateBatch,
-    required int currentBoxes,
     Value<DateTime?> receivedAt = const Value.absent(),
     int? frozenBoxes,
     required int boxesPerBoard,
@@ -522,7 +548,6 @@ class ProductDao {
     List<String>? locationImages,
     String? remark,
   }) async {
-    _validatePositive(currentBoxes, 'currentBoxes');
     _validatePositive(boxesPerBoard, 'boxesPerBoard');
     _validatePositive(piecesPerBox, 'piecesPerBox');
     if (boxesPerLayer.present) {
@@ -530,35 +555,26 @@ class ProductDao {
     }
 
     await _database.transaction(() async {
-      final entry = await getBaseInfoEntry(batchId);
-      if (entry == null) {
+      final batch = await (_database.select(_database.batches)
+            ..where((table) => table.id.equals(batchId)))
+          .getSingleOrNull();
+      if (batch == null) {
         throw StateError('Batch $batchId does not exist.');
       }
-      final effectiveFrozenBoxes = frozenBoxes ?? entry.batch.frozenBoxes;
+      final effectiveFrozenBoxes = frozenBoxes ?? batch.frozenBoxes;
       _validateNonNegative(effectiveFrozenBoxes, 'frozenBoxes');
-      final oldProductId = entry.product.id;
-      final oldDateBatch = entry.batch.dateBatch;
-      final oldActualBatch = entry.batch.actualBatch;
+      final oldDateBatch = batch.dateBatch;
+      final oldActualBatch = batch.actualBatch;
       final duplicateCode = await (_database.select(_database.products)
             ..where((table) =>
-                table.code.equals(code) &
-                table.id.isNotValue(entry.product.id)))
+                table.code.equals(code) & table.id.isNotValue(batch.productId)))
           .getSingleOrNull();
       if (duplicateCode != null) {
         throw ProductCodeAlreadyExistsException(code);
       }
-      final movements = await (_database.select(_database.stockMovements)
-            ..where((table) => table.batchId.equals(batchId)))
-          .get();
-      final movementDelta = movements.fold<int>(
-        0,
-        (sum, movement) => sum + _movementDelta(movement),
-      );
-      final initialBoxes = currentBoxes - movementDelta;
-      _validatePositive(initialBoxes, 'initialBoxes');
-
+      // A metadata edit is not a stock movement or a new receipt.
       await (_database.update(_database.products)
-            ..where((table) => table.id.equals(entry.product.id)))
+            ..where((table) => table.id.equals(batch.productId)))
           .write(
         ProductsCompanion(
           code: Value(code),
@@ -575,7 +591,6 @@ class ProductDao {
         BatchesCompanion(
           actualBatch: Value(actualBatch),
           dateBatch: Value(dateBatch),
-          initialBoxes: Value(initialBoxes),
           receivedAt: receivedAt,
           frozenBoxes: Value(effectiveFrozenBoxes),
           boxesPerBoard: Value(boxesPerBoard),
@@ -591,17 +606,17 @@ class ProductDao {
       );
       if (tsRequired) {
         await _syncProductTsRequired(
-          productId: entry.product.id,
+          productId: batch.productId,
           tsRequired: true,
         );
       }
       if (oldActualBatch != actualBatch || oldDateBatch != dateBatch) {
         await _markAmbiguousDateOrderItems(
-          productId: oldProductId,
+          productId: batch.productId,
           dateBatch: oldDateBatch,
         );
         await _markAmbiguousDateOrderItems(
-          productId: entry.product.id,
+          productId: batch.productId,
           dateBatch: dateBatch,
         );
       }

@@ -1,5 +1,5 @@
 import 'desktop_navigation_helper.dart';
-import 'package:drift/drift.dart' hide Column;
+import 'package:drift/drift.dart' hide Column, isNull;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -90,7 +90,7 @@ void main() {
   });
 
   testWidgets(
-      'base edit stays same task corrects stock remark and date batch string',
+      'base edit keeps receipt and stock while updating layer, remark and batch',
       (t) async {
     await db.into(db.stockMovements).insert(StockMovementsCompanion.insert(
         batchId: batch,
@@ -105,22 +105,28 @@ void main() {
     await t.pumpAndSettle();
     expect(find.byType(DesktopBaseWorkspace), findsOneWidget);
     expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byKey(const ValueKey('base-pieces')), findsNothing);
     expect(
-        t
-            .widget<TextField>(find.byKey(const ValueKey('base-pieces')))
-            .controller!
-            .text,
-        '960');
-    await input(t, 'pieces', '1080');
+        find.descendant(
+            of: find.byKey(const ValueKey('base-current-quantity')),
+            matching: find.text('960')),
+        findsOneWidget);
+    expect(
+        find.descendant(
+            of: find.byKey(ValueKey('base-ledger-initial-$batch')),
+            matching: find.text('100')),
+        findsOneWidget);
+    await input(t, 'boxesPerLayer', '8');
     await input(t, 'dateBatch', 'CODE-261218');
     await input(t, 'remark', '统一备注');
     await t.tap(find.byKey(const ValueKey('base-save')));
     await t.pumpAndSettle();
     final saved = (await db.select(db.batches).get()).single;
-    expect(saved.initialBoxes, 110);
+    expect(saved.initialBoxes, 100);
+    expect(saved.boxesPerLayer, 8);
     expect(saved.dateBatch, 'CODE-261218');
     expect(saved.remark, '统一备注');
-    expect(await StockDao(db).currentBoxesForBatch(batch), 90);
+    expect(await StockDao(db).currentBoxesForBatch(batch), 80);
     expect((await db.select(db.stockMovements).get()).single.boxes, 20);
     expect(c.active.task.dirty, false);
     await t.tap(find.text('关联库存'));
@@ -191,7 +197,17 @@ void main() {
     await input(t, 'pieces', '13');
     await t.tap(find.byKey(const ValueKey('base-save')));
     await t.pumpAndSettle();
-    expect(find.textContaining('数量须为整箱'), findsOneWidget);
+    final qty = find.byKey(const ValueKey('base-pieces'));
+    final error = Theme.of(t.element(qty)).colorScheme.error;
+    expect(t.widget<TextField>(qty).decoration!.enabledBorder?.borderSide.color,
+        error);
+    expect(
+        t
+            .widget<TextField>(find.byKey(const ValueKey('base-dateBatch')))
+            .decoration!
+            .enabledBorder,
+        isNull);
+    expect(find.textContaining('数量须为整箱'), findsNothing);
     expect((await db.select(db.batches).get()).length, 1);
     await input(t, 'pieces', '120');
     await t.tap(find.byKey(const ValueKey('base-save')));

@@ -174,7 +174,8 @@ class _BaseInfoEditScreenState extends State<BaseInfoEditScreen> {
                       _TextField(
                         key: const Key('stockPiecesField'),
                         controller: _stockPiecesController,
-                        label: '数量',
+                        label: _isEditing ? '实物数量（件）' : '入库数量（件）',
+                        readOnly: _isEditing,
                         keyboardType: TextInputType.number,
                         prefixIcon: Icons.numbers_outlined,
                         validator: _validateStockPieces,
@@ -428,7 +429,8 @@ class _BaseInfoEditScreenState extends State<BaseInfoEditScreen> {
       final actualBatch = _actualBatchController.text.trim();
       final dateBatch = _dateBatchController.text.trim();
       final piecesPerBox = int.parse(_piecesPerBoxController.text);
-      final stockPieces = int.parse(_stockPiecesController.text);
+      final stockPieces =
+          _isEditing ? 0 : int.parse(_stockPiecesController.text);
       final initialBoxes = stockPieces ~/ piecesPerBox;
       final frozenBoxes = int.tryParse(
               _frozenBoxesController.text.trim().isEmpty
@@ -454,7 +456,6 @@ class _BaseInfoEditScreenState extends State<BaseInfoEditScreen> {
           name: _productNameController.text.trim(),
           actualBatch: actualBatch,
           dateBatch: dateBatch,
-          currentBoxes: initialBoxes,
           frozenBoxes: frozenBoxes,
           boxesPerBoard: int.parse(_boxesPerBoardController.text),
           boxesPerLayer:
@@ -1164,6 +1165,7 @@ class _TextField extends StatelessWidget {
     this.keyboardType,
     this.maxLines = 1,
     this.requiredField = true,
+    this.readOnly = false,
     this.validator,
     this.onChanged,
     this.fillColor = const Color(0xFFF6F8FC),
@@ -1175,7 +1177,7 @@ class _TextField extends StatelessWidget {
   final String label;
   final TextInputType? keyboardType;
   final int maxLines;
-  final bool requiredField;
+  final bool requiredField, readOnly;
   final String? Function(String?)? validator;
   final ValueChanged<String>? onChanged;
   final Color fillColor;
@@ -1188,8 +1190,10 @@ class _TextField extends StatelessWidget {
       controller: controller,
       keyboardType: keyboardType,
       maxLines: maxLines,
+      readOnly: readOnly,
       onChanged: onChanged,
       validator: (value) {
+        if (readOnly) return null;
         final customError = validator?.call(value);
         if (customError != null) {
           return customError;
